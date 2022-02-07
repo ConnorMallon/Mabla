@@ -8,74 +8,36 @@ using Gridap.CellData
 using Optim
 
 export Integration, ExperimentData
-export compute_measures_misfit_error, compute_pde_residual, minimize_cost
+export compute_measures_misfit_error, compute_pde_residual_norm, minimize_cost
 
 """
-Store the integration.  
+  compute_measures_misfit_error(uf, measurepoints, measurevalues)
 
-`f` is the integrand, and `domain` is the integration domain.
+Compute the error caused by measures misfit.
+  `uf` is a solution function in FE space,
+  `measurepoints` are the coordinates where the measurements were performed,
+  `measurevalues` the corresponding measurements.
+The error vector is the difference between the values evaluated at measuring
+ points and `measurevalues`. The `norm` of the vector is the misfit error.
 """
-struct Integration
-	f
-	domain::Measure
+function compute_measures_misfit_error(
+  uf::FEFunction,
+  measurepoints::VectorValue{D,T},
+  measurevalues::Vector{Float64})::Float64 where {D,T}
+
+	err_measure = uf(measurepoints) - measurevalues
+	return norm(err_measure .⋅ err_measure)
 end
 
 """
-Store data from experiment/measurement.  
+compute_pde_residual_norm(resfunc, V0)
 
-`point` is a coordinate, and `value` is the measurement at `point`.
+Compute the Euclidean norm of the PDE residual vector.
+`resfunc` is the residual function and `V0` is the test FE space.
 """
-struct ExperimentData
-	point::VectorValue
-	value::Float64
-end
-
-"""
-  compute_measures_misfit_error(uf, measures)
-
-Compute the error caused by measures misfit.  
-The FEFunction `uf` is a solution in FE space, `measures` is the experimental data.
-The error vector is the difference between the values evaluated at measuring points
-and the actual measured data. The L2 norm of the vector is returned as misfit error.
-"""
-function compute_measures_misfit_error(uf::FEFunction, measures::Vector{ExperimentData})::Float64
-	points = zeros(Point,length(measures))
-	u_measure = zeros(length(measures))
-	for i in eachindex(measures)
-	  points[i] = measures[i].point
-	  u_measure[i] = measures[i].value
-	end
-
-	err_measure = uf(points) - u_measure
-	return sqrt(sum(err_measure.*err_measure))
-end
-
-"""
-  compute_pde_residual(u_guess, Ug, V0, bilterm, srcterm, neuterms)  
-
-Compute the PDE residual.  
-The global matrix `A` and vector `b` are determined by `Ug`, `V0`, `bilterm`,
-`srcterm` and `neuterms`, where `Ug` is the trial FE space, `V0` is the test FE space,
-`bilterm`, `srcterm`, `neuterms` are integrations for bilinear term, source term
-and Neumann boundary condition terms, respectively.  
-
-Once `A` and `b` are determined, the residual is computed as the L2 Norm of `A*u_guess - b`.
-"""
-function compute_pde_residual(u_guess::Vector{Float64}, Ug::TrialFESpace, V0::FESpace,
-	bilterm::Integration, srcterm::Integration, neuterms::Vector{Integration})::Float64
-
-	matcontri = integrate(bilterm.f, bilterm.domain)
-	neucontri = DomainContribution()
-	for nf in neuterms
-		neucontri += integrate(nf.f, nf.domain)
-	end
-	srccontri = integrate(srcterm.f, srcterm.domain)
-	assem = SparseMatrixAssembler(Ug,V0)
-	data = collect_cell_matrix_and_vector(Ug,V0,matcontri,srccontri+neucontri,zero(Ug))
-
-	A, b = assemble_matrix_and_vector(assem,data)
-	residual = A*u_guess - b
-	return sqrt(sum(residual .* residual))
+function compute_pde_residual_norm(resfunc::Function, V0::FESpace)::Float64
+  residual = assemble_vector(resfunc, V0)
+	return norm(residual .⋅ residual)
 end
 
 """
