@@ -7,7 +7,6 @@ using Gridap.Fields
 using Gridap.CellData
 using Optim
 
-export Integration, ExperimentData
 export compute_measures_misfit_error, compute_pde_residual_norm, minimize_cost
 
 """
