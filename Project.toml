@@ -4,8 +4,8 @@ authors = ["Santiago Badia <santiago.badia@gmail.com>"]
 version = "0.1.0"
 
 [deps]
-Flux = "587475ba-b771-5e3f-ad9e-33799f191a9c"
 Gridap = "56d4f2e9-7ea1-5844-9cf6-b9c51ca7ce8e"
+Optim = "429524aa-4258-5aef-a3af-852621145aeb"
 
 [compat]
 julia = "1.7"
