@@ -23,5 +23,5 @@ docs/site/
 # environment.
 Manifest.toml
 
-# IDE settings, not needed
+# IDE settings
 .vscode

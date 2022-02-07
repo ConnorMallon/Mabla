@@ -18,7 +18,8 @@ Compute the error caused by measures misfit.
   `measurepoints` are the coordinates where the measurements were performed,
   `measurevalues` the corresponding measurements.
 The error vector is the difference between the values evaluated at measuring
- points and `measurevalues`. The `norm` of the vector is the misfit error.
+ points and `measurevalues`. The squared `norm` of
+ the error vector is the misfit error.
 """
 function compute_measures_misfit_error(uf, measurepoints, measurevalues)
   err_measure = uf(measurepoints) - measurevalues
@@ -28,7 +29,7 @@ end
 """
   compute_pde_residual_norm_squared(resfunc, V0)
 
-Compute the Euclidean norm of the PDE residual vector.
+Compute the squared Euclidean norm of the PDE residual vector.
 `resfunc` is the residual function and `V0` is the test FE space.
 """
 function compute_pde_residual_norm_squared(resfunc::Function, V0::FESpace)

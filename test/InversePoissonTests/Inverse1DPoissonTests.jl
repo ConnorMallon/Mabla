@@ -6,7 +6,7 @@ using Gridap
 
 
 # parameters for the exact solution
-u_analytic(x) = x^2 + x + 2.0
+u_analytic(x) = x[1]*x[1] + x[1] + 2.0
 g_sln(x) = 2
 h_sln(x) = 9
 μ_sln = 3
@@ -56,7 +56,7 @@ u_sln = [u_analytic(x) for x in range(domain...,axial_npar+1)][2:axial_npar+1]
 
 # measurements
 measurepoints = [Point(0.2,), Point(0.3,), Point(0.4,), Point(0.5,), Point(0.7,), Point(0.9,)]
-measurevalues = [u_analytic(p[1]) for p in measurepoints]
+measurevalues = [u_analytic(p) for p in measurepoints]
 
 # model, finite element space and boundaries definition
 oned_model = construct_model(axial_npar, domain)
