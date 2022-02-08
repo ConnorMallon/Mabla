@@ -5,23 +5,15 @@ using Test
 using Gridap
 
 
-u_sln(x) = x^2 + x + 2.0
-axial_npar = 10
-g(x) = 2
-h(x) = 9
+# parameters for the exact solution
+u_analytic(x) = x^2 + x + 2.0
+g_sln(x) = 2
+h_sln(x) = 9
+μ_sln = 3
 f(x) = -6
-μ = 3
-domain = (0.0,1.0)
-ord = 1
-deg = 2
 
-β = 0.5
 
-u = [u_sln(x) for x in range(domain...,axial_npar+1)][2:axial_npar+1]
-measurepoints = [Point(0.2,), Point(0.3,), Point(0.4,), Point(0.5,), Point(0.7,), Point(0.9,)]
-measurevalues = [u_sln(p[1]) for p in measurepoints]
-
-function construct_model(axial_npar::Int64, domain)
+function construct_model(axial_npar, domain)
   partition = (axial_npar,)
   model = CartesianDiscreteModel(domain,partition)
   labels = get_face_labeling(model)
@@ -30,39 +22,54 @@ function construct_model(axial_npar::Int64, domain)
   return model
 end
 
-function compute_total_cost(g,μ,h,u,
-  order,degree,axial_npar::Int64,domain,
-  measurepoints,measurevalues)::Float64
 
-  model = construct_model(axial_npar,domain)
-  reffe = ReferenceFE(lagrangian,Float64,order)
-  V0 = TestFESpace(model,reffe; conformity=:H1,dirichlet_tags="dirichlet")
+function compute_total_cost(g,μ,h,u, V0,dΩ,dΓ, β,measurepoints,measurevalues)
   Ug = TrialFESpace(V0,g)
-  Ω = Triangulation(model)
-  dΩ = Measure(Ω,degree)
-  Γ = BoundaryTriangulation(model,tags=["neumann"])
-  dΓ = Measure(Γ,degree)
   uf = FEFunction(Ug,u)
-  err_measure = uf(measurepoints) - measurevalues
-  err_norm = norm(err_measure .⋅ err_measure)
 
-  res(v) = integrate(μ*∇(uf)⋅∇(v),dΩ) - integrate(f*v,dΩ) - integrate(h*v,dΓ)
-  res_norm = compute_pde_residual_norm(res, V0)
+  err_norm = compute_measures_misfit_error(uf, measurepoints, measurevalues)
+
+  res(v) = ∫(μ*∇(uf)⋅∇(v))*dΩ - ∫(f*v)*dΩ - ∫(h*v)*dΓ
+  res_norm = compute_pde_residual_norm_squared(res, V0)
 
   return err_norm + β*res_norm
 end
 
-function J(x,ord,deg,axial_npar,domain,measurepoints,measurevalues)::Float64
+function J(x, V0,dΩ,dΓ, β,measurepoints,measurevalues)
   g = x[1]
   μ = x[2]
   h = x[3]
   u = x[4:length(x)]
-  return compute_total_cost(g,μ,h,u, ord,deg,axial_npar,domain,
-  measurepoints,measurevalues)
+  return compute_total_cost(g,μ,h,u, V0,dΩ,dΓ, β,measurepoints,measurevalues)
 end
 
+
+# parameters for modeling and discretization
+domain = (0.0,1.0)
+polyord = 1
+degree = 2
+axial_npar = 10
+u_sln = [u_analytic(x) for x in range(domain...,axial_npar+1)][2:axial_npar+1]
+
+# regularization parameter
+β = 0.5
+
+# measurements
+measurepoints = [Point(0.2,), Point(0.3,), Point(0.4,), Point(0.5,), Point(0.7,), Point(0.9,)]
+measurevalues = [u_analytic(p[1]) for p in measurepoints]
+
+# model, finite element space and boundaries definition
+oned_model = construct_model(axial_npar, domain)
+reffe = ReferenceFE(lagrangian,Float64,polyord)
+V0 = TestFESpace(oned_model,reffe; conformity=:H1,dirichlet_tags="dirichlet")
+dirichlet_domain = Triangulation(oned_model)
+dΩ = Measure(dirichlet_domain,degree)
+neumann_domain = BoundaryTriangulation(oned_model,tags=["neumann"])
+dΓ = Measure(neumann_domain,degree)
+
+
 @testset "1D inverse Poisson cost computation with exact solution" begin
-  cost = compute_total_cost(g,μ,h,u,ord,deg,axial_npar,domain,
+  cost = compute_total_cost(g_sln,μ_sln,h_sln,u_sln, V0,dΩ,dΓ,β,
                             measurepoints,measurevalues)
   @test cost < 1e-10
 end
@@ -72,8 +79,9 @@ end
   upper = fill(100.0, axial_npar+3)
   x0 = 5*rand(axial_npar+3)
 
-  # minimizer = minimize_cost(u -> J(u, ord,deg,axial_npar,domain,measurepoints,measurevalues), x0, lower, upper, 50000)
-  # @test J(minimizer, ord,deg,axial_npar,domain,measurepoints,measurevalues) < 1e-6
+  # minimizer = minimize_cost(u -> J(u, V0,dΩ,dΓ, β,measurepoints,measurevalues),
+  # x0, lower, upper, 50000)
+  # @test J(minimizer, V0,dΩ,dΓ, β,measurepoints,measurevalues) < 1e-6
 
   println(x0)
   @test length(x0) == axial_npar+3
