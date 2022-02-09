@@ -1,7 +1,8 @@
-using GridapML
+module GridapMLRunTests
+
 using Test
 
-@testset "GridapML.jl" begin
-    # Write your tests here.
-	@test 1 == 1
-end
+@time @testset "InversePoisson" begin include("InversePoissonTests/runtests.jl") end
+
+
+end # module
