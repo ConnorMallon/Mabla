@@ -9,7 +9,7 @@ using Gridap
 u_analytic(x) = x[1]*x[1] + x[1] + 2.0
 μ_sln = 3
 g_sln(x) = u_analytic(x)
-h_sln(nᵧ) = μ_sln * (∇(u_analytic) ⋅ nᵧ)
+h_sln(x) = μ_sln * ∇(u_analytic)(x)
 f(x) = -μ_sln*Δ(u_analytic)(x)
 
 
@@ -70,7 +70,7 @@ nᵧ = get_normal_vector(neumann_domain)
 
 
 @testset "1D inverse Poisson cost computation with exact solution" begin
-  cost = compute_total_cost(g_sln,μ_sln,h_sln(nᵧ),u_sln, V0,dΩ,dΓ,β,
+  cost = compute_total_cost(g_sln,μ_sln,h_sln⋅nᵧ,u_sln, V0,dΩ,dΓ,β,
                             measurepoints,measurevalues)
   @test cost < 1e-10
 end
