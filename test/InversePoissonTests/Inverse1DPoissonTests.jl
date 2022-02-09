@@ -7,10 +7,10 @@ using Gridap
 
 # parameters for the exact solution
 u_analytic(x) = x[1]*x[1] + x[1] + 2.0
-g_sln(x) = 2
-h_sln(x) = 9
 μ_sln = 3
-f(x) = -6
+g_sln(x) = u_analytic(x)
+h_sln(nᵧ) = μ_sln * (∇(u_analytic) ⋅ nᵧ)
+f(x) = -μ_sln*Δ(u_analytic)(x)
 
 
 function construct_model(axial_npar, domain)
@@ -62,14 +62,15 @@ measurevalues = [u_analytic(p) for p in measurepoints]
 oned_model = construct_model(axial_npar, domain)
 reffe = ReferenceFE(lagrangian,Float64,polyord)
 V0 = TestFESpace(oned_model,reffe; conformity=:H1,dirichlet_tags="dirichlet")
-dirichlet_domain = Triangulation(oned_model)
-dΩ = Measure(dirichlet_domain,degree)
+whole_domain = Triangulation(oned_model)
+dΩ = Measure(whole_domain,degree)
 neumann_domain = BoundaryTriangulation(oned_model,tags=["neumann"])
 dΓ = Measure(neumann_domain,degree)
+nᵧ = get_normal_vector(neumann_domain)
 
 
 @testset "1D inverse Poisson cost computation with exact solution" begin
-  cost = compute_total_cost(g_sln,μ_sln,h_sln,u_sln, V0,dΩ,dΓ,β,
+  cost = compute_total_cost(g_sln,μ_sln,h_sln(nᵧ),u_sln, V0,dΩ,dΓ,β,
                             measurepoints,measurevalues)
   @test cost < 1e-10
 end
@@ -79,9 +80,9 @@ end
   upper = fill(100.0, axial_npar+3)
   x0 = 5*rand(axial_npar+3)
 
-  # minimizer = minimize_cost(u -> J(u, V0,dΩ,dΓ, β,measurepoints,measurevalues),
-  # x0, lower, upper, 50000)
-  # @test J(minimizer, V0,dΩ,dΓ, β,measurepoints,measurevalues) < 1e-6
+  minimizer = minimize_cost(u -> J(u, V0,dΩ,dΓ, β,measurepoints,measurevalues),
+  x0, lower, upper, 50000)
+  @test J(minimizer, V0,dΩ,dΓ, β,measurepoints,measurevalues) < 1e-6
 
   println(x0)
   @test length(x0) == axial_npar+3
