@@ -447,4 +447,29 @@ ERROR: Need an adjoint for constructor SVector{3, Float64}. Gradient is of type 
 
 h(x) = laplacian(f, x)
 
+function lap(f::Function, x::SVector)
+           Gridap.TensorValues.tr(ForwardDiff.jacobian(y -> ForwardDiff.gradient(f, y), x))
+       end
+lap (generic function with 1 method)
+
+julia> lap(f, SVector(0.1, 0.2))
+0.0
+
+julia> f(x::SVector) = sum(x.^3)
+f (generic function with 2 methods)
+
+julia> lap(f, SVector(0.1, 0.2))
+1.8000000000000003
+
+julia>
+
+julia> lf(x) = lap(f, x)
+lf (generic function with 1 method)
+
+julia> lf(SVector(0.1, 0.2))
+1.8000000000000003
+
+julia> Flux.gradient(lf, SVector(0.1, 0.2))
+([6.0, 6.0],)
+
  =#
