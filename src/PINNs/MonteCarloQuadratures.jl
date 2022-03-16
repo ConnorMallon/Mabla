@@ -94,12 +94,14 @@ function _generate_montecarlo_quadrature(
 
   # TO-DO: to see how we can extract the range from p
 
-  rand_points = rand(random_dist, (D, num_points))
+  # generating random vector on the fly
+  # rand_points = rand(random_dist, (D, num_points))
+
   x = Vector{Point{D,T}}(undef, num_points)
   w = fill(one(T) / T(num_points), num_points)
 
   for i in 1:num_points
-    x[i] = convert(Point{D, T}, rand_points[:, i])
+    x[i] = convert(Point{D, T}, rand(random_dist, D))
   end
 
   msg = "$(D)-dim MonteCarlo Quadrature with $(num_points) random evaluation points in each cell"
