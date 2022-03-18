@@ -3,7 +3,6 @@ using Distributions
 using Plots
 using Flux
 using ForwardDiff, ReverseDiff
-using StaticArrays
 using ChainRules, ChainRulesCore
 using DiffResults
 
@@ -11,24 +10,48 @@ struct MonteCarlo <: Gridap.ReferenceFEs.QuadratureName end
 # check subtypes of QuadratureName, our method should be updated there
 const montecarlo = MonteCarlo()
 
-# function build_distribution(p::Polytope,::DistributionType,args...)
-# end
+function _build_distribution(p::Polytope{D},
+                              ::Type{T}, args...; kwargs...) where {D,T<:Distribution{<:Univariate}}
+   if (D==0)
+    return
+   end
+   T(args...; kwargs...)
+end
+
+function _build_distribution(p::Polytope{D},
+                              ::Type{T}, args...; kwargs...) where {D,T<: Union{<:Uniform}}
+  if (D==0)
+    return
+  end
+  # Note: We are assuming here that the bounding box is
+  #       an n-cube s.t. all dimensions are of the same length.
+
+  # Note: we are assuming that the code that is consuming the distribution
+  #       is going to use the same distribution generate the point in each
+  #       direction
+  pmin,pmax=Gridap.ReferenceFEs.get_bounding_box(p)
+  T(pmin[1],pmax[1],args...; kwargs...)
+end
+
+
 
 # TO-DO: what kind of extra keyword args may we need
 #        to fully customize the png process
-function Gridap.ReferenceFEs.Quadrature(
-  p::Polytope{D},
+function Gridap.ReferenceFEs.Quadrature(p::Polytope{D},
   ::MonteCarlo,
-  num_points_x_dir::NTuple{D,<:Integer};
-  dist::Type{<:Distribution{Univariate}} = Uniform,
-  T = Float64) where {D}
+  num_points_x_dir::NTuple{D,<:Integer},
+  dist_args...;
+  dist_type::Type{<:Distribution{Univariate}} = Uniform,
+  T = Float64,
+  dist_kwargs...) where {D}
+
+  random_dist = _build_distribution(p,dist_type,dist_args...; dist_kwargs...)
 
   msg = """\n
   `MonteCarlo` quadrature rule only available for n-cubes.
   """
   @assert is_n_cube(p) msg
   if is_n_cube(p)
-    random_dist = dist(0, 1)
     _generate_montecarlo_quadrature(T, p, num_points_x_dir, random_dist)
   else
     @assert false
@@ -61,48 +84,41 @@ function _generate_montecarlo_quadrature(
 end
 
 function _generate_random_values(T::Type{<:AbstractFloat}, N, random_dist)
-  # Returns a vector if size N with random values within range
-  # TO-DO: leverage random_Dist -- Done!
-  rand(random_dist, N) # returns a vector
+  # Returns a vector of size N with random values within range
+  rand(random_dist, N)
 end
 
-# strictly for an n-cube reference cell
+# Strictly for an n-cube reference cell
 function Gridap.ReferenceFEs.Quadrature(
   p::Polytope,
   ::MonteCarlo,
-  num_points::Integer;
-  dist::Type{<:Distribution{Univariate}} = Uniform,
-  T = Float64)
+  num_points::Integer,
+  dist_args...;
+  dist_type::Type{<:Distribution{Univariate}} = Uniform,
+  T = Float64,
+  dist_kwargs...)
+
+  random_dist = _build_distribution(p,dist_type,dist_args...; dist_kwargs...)
 
   msg = """\n
   `MonteCarlo` quadrature rule only available for n-cubes.
   """
   @assert is_n_cube(p) msg
   if is_n_cube(p)
-    random_dist = dist(0, 1)
     _generate_montecarlo_quadrature(T, p, num_points, random_dist)
   else
     @assert false
   end
 end
 
-# strictly for an n-cube reference cell
+# Strictly for an n-cube reference cell
 function _generate_montecarlo_quadrature(
   T::Type{<:AbstractFloat},
   p::Polytope,
-  num_points::Integer,
+  total_num_points::Integer,
   random_dist)
 
-  # TO-DO: to see how we can extract the range from p
-
-  # generating random vector on the fly
-  # rand_points = rand(random_dist, (D, num_points))
-
-  D = num_dims(p) # Dimension of the reference cell
-
-  total_num_points = num_points^D
-  # Need to fix for Polytope{0} and run it in 1D
-
+  D=num_cell_dims(p)
   x = Vector{Point{D,T}}(undef, total_num_points)
   w = fill(one(T) / T(total_num_points), total_num_points)
 
@@ -110,7 +126,15 @@ function _generate_montecarlo_quadrature(
     x[i] = convert(Point{D, T}, rand(random_dist, D))
   end
 
-  msg = "MonteCarlo Quadrature with $(num_points) random evaluation points for each reference cell direction"
+  msg = "MonteCarlo Quadrature with $(total_num_points) random evaluation points"
+  Gridap.ReferenceFEs.GenericQuadrature(x, w, msg)
+end
+
+function _vertex_quadrature(::Type{T}) where T
+  x = [zero(Point{0,T})]
+  w = [one(T)]
+
+  msg = "MonteCarlo Quadrature with a single point on 0-dim domain"
   Gridap.ReferenceFEs.GenericQuadrature(x, w, msg)
 end
 
@@ -119,13 +143,13 @@ function _generate_montecarlo_quadrature(
   p::Polytope{0},
   num_points::Integer,
   random_dist)
-
-  x = [zero(Point(0,T))]
-  w = [one(T)]
-
-  msg = "When the polytope dimension is Zero we have 0.0 as our ref. quad point"
-  Gridap.ReferenceFEs.GenericQuadrature(x, w, msg)
+  return _vertex_quadrature(T)
 end
 
-# TO DO: have to automatically select the Quadrature for the polytope dimension
-# See how Gridap does this
+function _generate_montecarlo_quadrature(
+  T::Type{<:AbstractFloat},
+  p::Polytope{0},
+  num_points::Tuple{Int},
+  random_dist)
+  return _vertex_quadrature(T)
+end

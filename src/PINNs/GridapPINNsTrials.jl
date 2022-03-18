@@ -1,73 +1,96 @@
-model = CartesianDiscreteModel((0, 2, 0, 2), (1, 1))
-Ω = get_triangulation(model)
-Γ = BoundaryTriangulation(model)
+using Gridap
+using Flux
+using Distributions
 
-num_rand_points = 10
-qΩ = Gridap.ReferenceFEs.Quadrature(QUAD, montecarlo, num_rand_points, dist = Uniform)
-qΓ = Gridap.ReferenceFEs.Quadrature(SEGMENT, montecarlo, num_rand_points, dist = Uniform)
-cqΩ = CellQuadrature(Ω, qΩ)
-cqΓ = CellQuadrature(Γ, qΓ)
-dΩ = Measure(cqΩ)
-dΓ = Measure(cqΓ)
+include("MonteCarloQuadratures.jl")
 
-poly(x) = [x[1]^3, x[2]^3, x[1]^2 * x[2], x[1] * x[2]^2, x[1]^4, x[2]^4, ]
-# this also works for Point{D,T}
-num_poly_features = length(poly(Point{2,Float64}(0.0, 0.0)))
-# NNmodel = Chain(poly, Dense(num_poly_features, 1, identity, bias = false))
-NNmodel = Chain(Dense(2, 10, tanh), Dense(10, 1, identity))
-# NNfunc(x) = sum(NNmodel(x)) # works for Point on when there are poly features
-NNfunc(x) = sum(NNmodel(collect(x.data))) # now works for Point
-# can also use SVector(Tuple(Point(0.1,0.2)))
-# or SVector(Point(0.1,0.2).data)
+function run()
+    model = CartesianDiscreteModel((0, 1), (1,))
+    Ω = get_triangulation(model)
+    Γ = BoundaryTriangulation(model)
 
-# Zygote/Flux graident works with Gridap+Flux model
-# TO DO: also test Gridap+Flux AD with Flux.destructure
-θ, dsNNmodel = Flux.destructure(NNmodel) # destructured NN model
-# dsNNfunc(θ, x) = dsNNmodel(θ)(x)[1]
-dsNNfunc(θ, x) = dsNNmodel(θ)(collect(x.data))[1]
+    num_rand_points = 10
+    qΩ = Gridap.ReferenceFEs.Quadrature(SEGMENT, montecarlo, num_rand_points, dist_type = Uniform)
+    qΓ = Gridap.ReferenceFEs.Quadrature(VERTEX, montecarlo, num_rand_points, dist_type = Uniform)
+    cqΩ = CellQuadrature(Ω, qΩ)
+    cqΓ = CellQuadrature(Γ, qΓ)
+    dΩ = Measure(cqΩ)
+    dΓ = Measure(cqΓ)
 
-# Let's suppose we are solving the strong form of PDE
-# Lu = f in Ω and u = g on ∂Ω. A Dirichlet boundary value problem
-# Let L = -Δ, Laplacian, making the PDE Poisson problem.
+    function poly(x)
+      [1, x[1], x[1]^2 ]
+    end
+    # this also works for Point{D,T}
+    num_poly_features = length(poly(Point{2,Float64}(0.0, 0.0)))
+    NNmodel = Chain(poly, Dense(num_poly_features, 1, identity, bias = false))
+    #NNmodel = Chain(Dense(2, 10, tanh), Dense(10, 1, identity))
+    # NNfunc(x) = sum(NNmodel(x)) # works for Point on when there are poly features
+    NNfunc(x) = sum(NNmodel(collect(x.data))) # now works for Point
+    # can also use SVector(Tuple(Point(0.1,0.2)))
+    # or SVector(Point(0.1,0.2).data)
 
-# for the manufactured solution sin(πx)sin(πy)
-function f(x)
-  2 * π^2 * sin(π * x[1]) * sin(π * x[2])
+    # Zygote/Flux graident works with Gridap+Flux model
+    # TO DO: also test Gridap+Flux AD with Flux.destructure
+    θ, dsNNmodel = Flux.destructure(NNmodel) # destructured NN model
+    # dsNNfunc(θ, x) = dsNNmodel(θ)(x)[1]
+    dsNNfunc(θ, x) = dsNNmodel(θ)(collect(x.data))[1]
+
+    # Let's suppose we are solving the strong form of PDE
+    # Lu = f in Ω and u = g on ∂Ω. A Dirichlet boundary value problem
+    # Let L = -Δ, Laplacian, making the PDE Poisson problem.
+
+    function u_exact(x)
+      -2-2*x[1]-x[1]*x[1]
+      #sin(πx)sin(πy)
+    end
+
+    function f(x)
+      -Δ(u_exact)(x)
+    end
+
+    function g(x)
+      u_exact(x)
+    end
+
+    pderes(x) = (f(x) + Δ(NNfunc)(x))*(f(x) + Δ(NNfunc)(x))
+    bcres(x) = (NNfunc(x) - g(x))*(NNfunc(x) - g(x))
+
+    strong_res() = ∑(∫(pderes) * dΩ + ∫(bcres) * dΓ)
+    # as NNfunc is an implicit function of NN parameters, so is strong_res
+    # strong residual is our loss function, we can also take sqrt of it
+
+    function pderes_ds(θ,x)
+      k=(f(x) + Δ(t->dsNNfunc(θ,t), x))
+      return k*k
+    end
+    function bcres_ds(θ,x)
+      k=(dsNNfunc(θ, x) - g(x))
+      return k*k
+    end
+    strong_res_ds(θ) = sqrt( ∑(∫(x->pderes_ds(θ,x))*dΩ + ∫(x->bcres_ds(θ,x))*dΓ) )
+
+    # TO DO: do everything, even integrations in Float32
+    # check if there is speedup and reduced memory usage
+    # Parameters for optimization
+
+    num_epochs = 40_000
+    par = Flux.params(NNmodel)
+    opt = ADAM(0.0001)
+
+    history_strong_res = zeros(Float64, num_epochs + 1)
+    grad_result = DiffResults.GradientResult(θ)
+
+    for i in 1:num_epochs
+      grad_result = ForwardDiff.gradient!(grad_result, p -> strong_res_ds(p), θ)
+      history_strong_res[i] = DiffResults.value(grad_result)
+      println("Strong residual at epoch (", i-1, "): ", history_strong_res[i])
+      Flux.Optimise.update!(opt, θ, DiffResults.gradient(grad_result))
+    end
+    history_strong_res[num_epochs+1] = strong_res_ds(θ)
+    return θ
 end
 
-function g(x) # Homogenous Dirichlet BC, satisfies the manufactured solution
-  0.0
-end
-
-pderes(x) = (f(x) + Δ(NNfunc)(x))*(f(x) + Δ(NNfunc)(x))
-bcres(x) = (NNfunc(x) - g(x))*(NNfunc(x) - g(x))
-
-strong_res() = ∑(∫(pderes) * dΩ + ∫(bcres) * dΓ)
-# as NNfunc is an implicit function of NN parameters, so is strong_res
-# strong residual is our loss function, we can also take sqrt of it
-
-pderes_ds(θ,x) = (f(x) + Δ(t->dsNNfunc(θ,t), x))*(f(x) + Δ(t->dsNNfunc(θ,t), x))
-bcres_ds(θ,x) = (dsNNfunc(θ, x) - g(x))*(dsNNfunc(θ, x) - g(x))
-strong_res_ds(θ) = sqrt( ∑(∫(x->pderes_ds(θ,x))*dΩ + ∫(x->bcres_ds(θ,x))*dΓ) )
-
-# TO DO: do everything, even integrations in Float32
-# check if there is speedup and reduced memory usage
-# Parameters for optimization
-
-num_epochs = 40_000
-par = Flux.params(NNmodel)
-opt = ADAM(0.0001)
-
-history_strong_res = zeros(Float64, num_epochs + 1)
-grad_result = DiffResults.GradientResult(θ)
-
-for i in 1:num_epochs
-  grad_result = ForwardDiff.gradient!(grad_result, p -> strong_res_ds(p), θ)
-  history_strong_res[i] = DiffResults.value(grad_result)
-  println("Strong residual at epoch (", i-1, "): ", history_strong_res[i])
-  Flux.Optimise.update!(opt, θ, DiffResults.gradient(grad_result))
-end
-history_strong_res[num_epochs+1] = strong_res_ds(θ)
+run()
 
 # julia> pderes(Point(0.1,0.2))
 # 15.791073260216223
