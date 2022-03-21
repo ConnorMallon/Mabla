@@ -5,6 +5,7 @@ using Gridap
 using Flux
 
 include("InverseProblems/InverseProblems.jl")
+include("ReverseDiff/ReverseDiff.jl")
 
 # Write your package code here.
 
