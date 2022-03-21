@@ -1,8 +1,7 @@
-module GridapMLRunTests
-
+using Mabla
 using Test
 
-@time @testset "InversePoisson" begin include("InversePoissonTests/runtests.jl") end
-
-
-end # module
+@testset "Mabla.jl" begin
+    # Write your tests here.
+	@test 1 == 1
+end

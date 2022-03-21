@@ -1,4 +1,4 @@
-module GridapML
+module InverseProblems
 
 using Gridap
 using Gridap.FESpaces
@@ -6,6 +6,7 @@ using Gridap.Geometry
 using Gridap.Fields
 using Gridap.CellData
 using Optim
+
 
 export compute_measures_misfit_error, compute_pde_residual_norm_squared
 export minimize_cost
