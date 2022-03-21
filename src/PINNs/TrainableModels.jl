@@ -79,3 +79,10 @@ end
 cell_array_of_flux_models=lazy_map(MetaFluxModel(), array_of_array_of_params)
 cf=CellField(cell_array_of_flux_models,Triangulation,ReferenceDomain())
 ∫(cf)dΩ
+
+# TO DO: We would also need to cell-wise boolean function, which if true, asks
+# to perform NN training for PDE solution on this cell. Otherwise NN on this
+# cell need not be trained after training with the existing FE solution. This
+# can be decided based on the aposteriori error estimates of the coarse FE
+# solution. Based on the error estimates, we could also h-refine cell before
+# having a NN on this cell
