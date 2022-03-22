@@ -1,16 +1,16 @@
-struct ObsOperatorArgs
+struct ObservationOperatorArgs
   obs_points::AbstractVector{<:Gridap.Point}
   obs_values::AbstractArray
   trial_fe_space::TrialFESpace
 end
 
-function (obs_op_args::ObsOperatorArgs)(u)
+function (obs_op_args::ObservationOperatorArgs)(u)
   uh = FEFunction(obs_op_args.trial_fe_space, u)
   e = uh(obs_op_args.obs_points) - obs_op_args.obs_values
   (e ⋅ e) * 0.5
 end
 
-function ChainRulesCore.rrule(obs_op_args::ObsOperatorArgs, u)
+function ChainRulesCore.rrule(obs_op_args::ObservationOperatorArgs, u)
   uh = FEFunction(obs_op_args.trial_fe_space, u)
   cache1, cache2 = Gridap.Fields.return_cache(uh, obs_op_args.obs_points)
   _, _, _, _, _, cell_map = cache1
@@ -32,7 +32,7 @@ function ChainRulesCore.rrule(obs_op_args::ObsOperatorArgs, u)
     cell_to_points, cell_to_weights, cell_to_dof_values, cell_to_dof_ids)
 
   function u_to_J_pullback(J̄)
-    obs_op_args_tangent = Tangent{ObsOperatorArgs}(;
+    obs_op_args_tangent = Tangent{ObservationOperatorArgs}(;
       obs_points=NoTangent(), obs_values=NoTangent(), trial_fe_space=NoTangent())
     return obs_op_args_tangent, J̄ .* ū
   end

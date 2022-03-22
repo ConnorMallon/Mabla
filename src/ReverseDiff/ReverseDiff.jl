@@ -15,11 +15,16 @@ import ChainRulesCore: Tangent, NoTangent
 
 import FillArrays: Fill
 
+<<<<<<< HEAD
 include("ObsOperatorArgs.jl")
 export ObsOperatorArgs
+=======
+include("ObservationOperatorArgs.jl")
+export ObservationOperatorArgs
+>>>>>>> add rrule for obs operator
 
-include("ParamFunctionArgs.jl")
-export ParamFunctionArgs
+include("ParameterizedFunctionArgs.jl")
+export ParameterizedFunctionArgs
 
 include("ResidualAssemblyArgs.jl")
 export ResidualAssemblyArgs
