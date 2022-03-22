@@ -15,11 +15,11 @@ import ChainRulesCore: Tangent, NoTangent
 
 import FillArrays: Fill
 
-include("ObsOperatorArgs.jl")
-export ObsOperatorArgs
+include("ObservationOperatorArgs.jl")
+export ObservationOperatorArgs
 
-include("ParamFunctionArgs.jl")
-export ParamFunctionArgs
+include("ParameterizedFunctionArgs.jl")
+export ParameterizedFunctionArgs
 
 include("ResidualAssemblyArgs.jl")
 export ResidualAssemblyArgs

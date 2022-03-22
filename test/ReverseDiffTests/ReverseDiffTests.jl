@@ -165,11 +165,11 @@ uh = FEFunction(Ug, u⃗);
 # ## Cost Function
 function J(u⃗, p⃗)
   uh = TrialFunctionArgs(Ug)(u⃗)
-  ph = ParamFunctionArgs(P, pf)(p⃗)
+  ph = ParameterizedFunctionArgs(P, pf)(p⃗)
   rh = ResidualCalculatorArgs(uh_ph_to_rh)(uh, ph)
   r⃗ = ResidualAssemblyArgs(V0)(rh)
   res_err = (r⃗ ⋅ r⃗) * 0.5
-  obs_err = ObsOperatorArgs(obs_points, obs_values, Ug)(u⃗)
+  obs_err = ObservationOperatorArgs(obs_points, obs_values, Ug)(u⃗)
   res_err + obs_err
 end
 
