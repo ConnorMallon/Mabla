@@ -1,14 +1,17 @@
 using Mabla.ReverseDiff
 using Gridap
+using Test
+
+import Gridap.CellData: make_inverse_table, _point_to_cell!
 import Gridap.FESpaces: interpolate_everywhere!
 import FillArrays: Fill
 import Gridap.Arrays: autodiff_array_jacobian
+import SparseArrays: sparse
 
-using Test
 
 # ## FE Model Definition
 domain = (0, 1, 0, 1)
-npar = 10
+npar = 15
 ncells = (npar, npar)
 model = CartesianDiscreteModel(domain, ncells)
 f(x) = x[1] + x[2]
@@ -46,14 +49,93 @@ function interpolate_param_function(pf, params, Ph)
   return interpolate_everywhere!(x -> pf(params, x), free_vals, fixed_vals, Ph)
 end
 
+# ## Observation Points and Values
+δx, δy = 1.0 / npar * 0.9, 1.0 / npar * 1.1
+û(x) = x[1]^3 + x[2]^3
+obs_points = [[Point(x, y) for x in 0:δx:1.0, y in 0:δy:1.0]...]
+obs_values = [û(x) for x in obs_points];
+
 # ## Reference Gradient Functions
-# ### Gradient of `J` with respect to `u⃗`
-function ∂J_∂u⃗_by_hand(u⃗)
+# ### Gradient of `J` w.r.t. `u⃗` contributed by PDE residual
+function ∂J_∂u⃗_res_by_hand(u⃗)
   ph = interpolate_param_function(pf, p⃗, P)
   uh = FEFunction(Ug, u⃗)
   A = assemble_matrix(a(du, ph, dv), Ug, V0)
   r⃗ = assemble_vector(r(uh, ph, dv), V0)
-  2 .* A' * r⃗
+  A' * r⃗
+end
+
+# ### Gradient of `J` w.r.t. `u⃗` contributed by observation misfit
+function get_dofs_weights_matrix(f, points)
+  cache, _ = Gridap.Fields.return_cache(uh, obs_points)
+  _, _, _, _, _, cell_map = cache
+
+  x_to_cell(x) = _point_to_cell!(cache, x)
+  point_to_cell = map(x_to_cell, obs_points)
+  cell_to_points, _ = make_inverse_table(point_to_cell, length(cell_map))
+  cell_to_xs = lazy_map(Broadcasting(Reindex(points)), cell_to_points)
+  cell_to_f = get_array(f)
+  cell_to_weights = lazy_map(get_points_weights_in_cell, cell_to_f, cell_to_xs)
+  assemble_dof_weights_matrix(cell_to_weights, cell_to_points, f.fe_space)
+end
+
+function get_points_weights_in_cell(cell_f, cell_xs)
+  cell_weights = Array{Vector{Float64}}(undef, length(cell_xs))
+  _, ck, cf = Gridap.Arrays.return_cache(cell_f, cell_xs)
+  lxes = map((ci, fi) -> Gridap.Fields.evaluate!(ci, fi, cell_xs), cf, cell_f.fields)
+  for j in eachindex(cell_xs)
+    lxj = map(ls -> ls[j], lxes)
+    fields = cell_f.op.fields
+    pweights = Gridap.Fields.evaluate!(ck[1], fields, lxj...)
+    cell_weights[j] = zeros(size(pweights))
+    cell_weights[j] .= pweights
+  end
+  return cell_weights
+end
+
+function assemble_dof_weights_matrix(cell_to_weights, cell_to_points, Ug)
+  cells_dof_ids = get_cell_dof_ids(Ug)
+  idxdofs, idxdofspoints, dofentries = Int64[], Int64[], Float64[]
+  idxdirs, idxdirspoints, direntries = Int64[], Int64[], Float64[]
+  num_points = 0
+  for icell in eachindex(cell_to_weights)
+    cell_dof_ids = cells_dof_ids[icell]
+    cell_weights = cell_to_weights[icell]
+    cell_points = cell_to_points[icell]
+    for icw in eachindex(cell_weights)
+      num_points += 1
+      point_weights = cell_weights[icw]
+      ipoint = cell_points[icw]
+      if isempty(point_weights)
+        continue
+      end
+
+      for ipw in eachindex(point_weights)
+        if cell_dof_ids[ipw] > 0
+          append!(idxdofs, cell_dof_ids[ipw])
+          append!(idxdofspoints, ipoint)
+          append!(dofentries, point_weights[ipw])
+        else
+          append!(idxdirs, -cell_dof_ids[ipw])
+          append!(idxdirspoints, ipoint)
+          append!(direntries, point_weights[ipw])
+        end
+      end
+    end
+  end
+
+  ndofs, ndirs = num_free_dofs(Ug), num_dirichlet_dofs(Ug)
+  FW = sparse(idxdofspoints, idxdofs, dofentries, num_points, ndofs)
+  DW = sparse(idxdirspoints, idxdirs, direntries, num_points, ndirs)
+  return FW, DW
+end
+
+function ∂J_∂u⃗_obs_by_hand(u⃗)
+  uh = FEFunction(Ug, u⃗)
+  FW, DW = get_dofs_weights_matrix(uh, obs_points)
+  e⃗ = zeros(length(obs_values))
+  e⃗ .= FW * uh.free_values .+ DW * uh.dirichlet_values .- obs_values
+  FW' * e⃗
 end
 
 # ### Gradient of `J` with respect to `p⃗`
@@ -72,14 +154,13 @@ function ∂J_∂p⃗_by_hand(p⃗)
   rh = FEFunction(V0, r⃗)
   cell_rh_dofs = get_cell_dof_values(rh)
 
-  ∂J_∂p⃗ = sum(lazy_map(*, lazy_map(transpose, ∂rh_∂p⃗), cell_rh_dofs))
-  @. ∂J_∂p⃗ = 2 * ∂J_∂p⃗
-  ∂J_∂p⃗
+  sum(lazy_map(*, lazy_map(transpose, ∂rh_∂p⃗), cell_rh_dofs))
 end
 
 # ## Initial Values for Parameters and Free DoFs
 u⃗ = 1 / npar .* ones(num_free_dofs(Ug))
-p⃗ = [1.0, 5.0, 3.0];
+p⃗ = [1.0, 5.0, 3.0]
+uh = FEFunction(Ug, u⃗);
 
 # ## Cost Function
 function J(u⃗, p⃗)
@@ -87,15 +168,21 @@ function J(u⃗, p⃗)
   ph = ParamFunctionArgs(P, pf)(p⃗)
   rh = ResidualCalculatorArgs(uh_ph_to_rh)(uh, ph)
   r⃗ = ResidualAssemblyArgs(V0)(rh)
-  r⃗ ⋅ r⃗
+  res_err = (r⃗ ⋅ r⃗) * 0.5
+  obs_err = ObsOperatorArgs(obs_points, obs_values, Ug)(u⃗)
+  res_err + obs_err
 end
 
-# ## Validation and Comparison
+# ## Validation
 ϵ = 1e-10
 
-# ### Validate `Zygote` gradient equals gradient by hand
-@testset "take gradient of cost function w.r.t u and p using reverse diff" begin
-  ∂J_∂u⃗_hand = ∂J_∂u⃗_by_hand(u⃗)
+@testset "justification for hand-computed observation misfit gradient" begin
+  FW, DW = get_dofs_weights_matrix(uh, obs_points)
+  @test uh(obs_points) ≈ FW * uh.free_values + DW * uh.dirichlet_values
+end
+
+@testset "justification for gradient of cost function using reverse diff" begin
+  ∂J_∂u⃗_hand = ∂J_∂u⃗_res_by_hand(u⃗) + ∂J_∂u⃗_obs_by_hand(u⃗)
   ∂J_∂p⃗_hand = ∂J_∂p⃗_by_hand(p⃗)
 
   import Zygote: gradient as zy_grad
