@@ -69,7 +69,7 @@ end
 # ### Gradient of `J` w.r.t. `u⃗` contributed by observation misfit
 function get_dofs_weights_matrix(f, points)
   Ω = get_triangulation(uh)
-  cache = _point_to_cell_cache(Ω)
+  cache = _point_to_cell_cache(KDTreeSearch(), Ω)
   x_to_cell(x) = _point_to_cell!(cache, x)
   point_to_cell = map(x_to_cell, obs_points)
   cell_to_points, _ = make_inverse_table(point_to_cell, num_cells(Ω))
