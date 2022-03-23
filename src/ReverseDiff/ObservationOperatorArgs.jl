@@ -1,6 +1,6 @@
 struct ObservationOperatorArgs
   obs_points::AbstractVector{<:Gridap.Point}
-  obs_values::AbstractArray
+  obs_values::AbstractVector
   trial_fe_space::TrialFESpace
 end
 
@@ -12,14 +12,11 @@ end
 
 function ChainRulesCore.rrule(obs_op_args::ObservationOperatorArgs, u)
   uh = FEFunction(obs_op_args.trial_fe_space, u)
-  cache1, cache2 = Gridap.Fields.return_cache(uh, obs_op_args.obs_points)
-  _, _, _, _, _, cell_map = cache1
-  _, _, _, f₀ = cache2
-  @check uh === f₀ "Wrong cache"
-
-  x_to_cell(x) = _point_to_cell!(cache1, x)
+  Ω = get_triangulation(uh)
+  cache = _point_to_cell_cache(Ω)
+  x_to_cell(x) = _point_to_cell!(cache, x)
   point_to_cell = map(x_to_cell, obs_op_args.obs_points)
-  cell_to_points, _ = make_inverse_table(point_to_cell, length(cell_map))
+  cell_to_points, _ = make_inverse_table(point_to_cell, num_cells(Ω))
   cell_to_xs = lazy_map(Broadcasting(Reindex(obs_op_args.obs_points)), cell_to_points)
   cell_to_f = get_array(uh)
   cell_to_weights = lazy_map(get_points_weights_in_cell, cell_to_f, cell_to_xs)

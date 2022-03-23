@@ -5,3 +5,7 @@ using Test
     # Write your tests here.
 	@test 1 == 1
 end
+
+@testset "ReverseDiffTests" begin
+  include("ReverseDiffTests/runtests.jl")
+end

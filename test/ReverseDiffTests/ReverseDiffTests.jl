@@ -2,7 +2,7 @@ using Mabla.ReverseDiff
 using Gridap
 using Test
 
-import Gridap.CellData: make_inverse_table, _point_to_cell!
+import Gridap.CellData: make_inverse_table, _point_to_cell!, _point_to_cell_cache
 import Gridap.FESpaces: interpolate_everywhere!
 import FillArrays: Fill
 import Gridap.Arrays: autodiff_array_jacobian
@@ -68,12 +68,11 @@ end
 
 # ### Gradient of `J` w.r.t. `u⃗` contributed by observation misfit
 function get_dofs_weights_matrix(f, points)
-  cache, _ = Gridap.Fields.return_cache(uh, obs_points)
-  _, _, _, _, _, cell_map = cache
-
+  Ω = get_triangulation(uh)
+  cache = _point_to_cell_cache(Ω)
   x_to_cell(x) = _point_to_cell!(cache, x)
   point_to_cell = map(x_to_cell, obs_points)
-  cell_to_points, _ = make_inverse_table(point_to_cell, length(cell_map))
+  cell_to_points, _ = make_inverse_table(point_to_cell, num_cells(Ω))
   cell_to_xs = lazy_map(Broadcasting(Reindex(points)), cell_to_points)
   cell_to_f = get_array(f)
   cell_to_weights = lazy_map(get_points_weights_in_cell, cell_to_f, cell_to_xs)

@@ -9,7 +9,7 @@ end
 function ChainRulesCore.rrule(trial_f_args::TrialFunctionArgs, u)
   uh = trial_f_args(u)
   function u_to_uh_pullback(ūh)
-    Ω, V0 = uh.cell_field.trian, uh.fe_space.space
+    Ω, V0 = get_triangulation(uh), get_fe_space(uh)
     term = DomainContribution()
     add_contribution!(term, Ω, ūh)
     trial_f_args_tangent = Tangent{TrialFunctionArgs}(;
