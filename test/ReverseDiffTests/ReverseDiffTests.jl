@@ -3,6 +3,7 @@ using Gridap
 using Test
 
 import Gridap.CellData: make_inverse_table, _point_to_cell!, _point_to_cell_cache
+import Gridap.CellData: KDTreeSearch
 import Gridap.FESpaces: interpolate_everywhere!
 import FillArrays: Fill
 import Gridap.Arrays: autodiff_array_jacobian
