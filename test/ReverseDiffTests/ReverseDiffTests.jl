@@ -7,6 +7,7 @@ import Gridap.FESpaces: interpolate_everywhere!
 import FillArrays: Fill
 import Gridap.Arrays: autodiff_array_jacobian
 import SparseArrays: sparse
+import Zygote
 
 
 # ## FE Model Definition
@@ -35,8 +36,8 @@ dΩ = Measure(Ω, order * 2)
 
 a(uh, ph, vh) = ∫(∇(vh) ⋅ (ph * ∇(uh)))dΩ
 l(vh) = ∫(f * vh)dΩ
-r(uh, ph, vh) = a(uh, ph, vh) - l(vh)
-uh_ph_to_rh(uh, ph) = r(uh, ph, dv)
+rh(uh, ph, vh) = a(uh, ph, vh) - l(vh)
+uh_ph_to_rh(uh, ph) = rh(uh, ph, dv)
 
 # ## Definition of Parametric Function
 # ### Parametric function definition
@@ -61,7 +62,7 @@ function ∂J_∂u⃗_res_by_hand(u⃗)
   ph = interpolate_param_function(pf, p⃗, P)
   uh = FEFunction(Ug, u⃗)
   A = assemble_matrix(a(du, ph, dv), Ug, V0)
-  r⃗ = assemble_vector(r(uh, ph, dv), V0)
+  r⃗ = assemble_vector(rh(uh, ph, dv), V0)
   A' * r⃗
 end
 
@@ -146,13 +147,12 @@ function ∂J_∂p⃗_by_hand(p⃗)
   ph = p_to_ph(p⃗)
 
   function cell_params_to_residual(cell_params)
-    get_array(r(uh, p_to_ph(cell_params.value), dv))
+    get_array(rh(uh, p_to_ph(cell_params.value), dv))
   end
 
   ∂rh_∂p⃗ = autodiff_array_jacobian(cell_params_to_residual, cell_params)
-  r⃗ = assemble_vector(r(uh, ph, dv), V0)
-  rh = FEFunction(V0, r⃗)
-  cell_rh_dofs = get_cell_dof_values(rh)
+  r⃗ = assemble_vector(rh(uh, ph, dv), V0)
+  cell_rh_dofs = get_cell_dof_values(FEFunction(V0, r⃗))
 
   sum(lazy_map(*, lazy_map(transpose, ∂rh_∂p⃗), cell_rh_dofs))
 end
@@ -176,21 +176,29 @@ end
 # ## Validation
 ϵ = 1e-10
 
-@testset "justification for hand-computed observation misfit gradient" begin
+@testset "hand-computed observation misfit gradient should be correct" begin
   FW, DW = get_dofs_weights_matrix(uh, obs_points)
   @test uh(obs_points) ≈ FW * uh.free_values + DW * uh.dirichlet_values
 end
 
-@testset "justification for gradient of cost function using reverse diff" begin
+@testset "it should compute correct gradient of cost function using reverse diff" begin
   ∂J_∂u⃗_hand = ∂J_∂u⃗_res_by_hand(u⃗) + ∂J_∂u⃗_obs_by_hand(u⃗)
   ∂J_∂p⃗_hand = ∂J_∂p⃗_by_hand(p⃗)
 
-  import Zygote: gradient as zy_grad
-  ∂J_∂u⃗_zyge, ∂J_∂p⃗_zyge = zy_grad(J, u⃗, p⃗)
+  ∂J_∂u⃗_zyge, ∂J_∂p⃗_zyge = Zygote.gradient(J, u⃗, p⃗)
 
   @test ∂J_∂u⃗_hand ≈ ∂J_∂u⃗_zyge
   @test ∂J_∂p⃗_hand ≈ ∂J_∂p⃗_zyge
 
   @test sum(abs.(∂J_∂u⃗_hand - ∂J_∂u⃗_zyge)) < ϵ
   @test sum(abs.(∂J_∂p⃗_hand - ∂J_∂p⃗_zyge)) < ϵ
+end
+
+@testset "it should evaluate cost function correctly" begin
+  ph = interpolate_param_function(pf, p⃗, P)
+  r⃗ = assemble_vector(rh(uh, ph, dv), V0)
+  e⃗ = uh(obs_points) - obs_values
+  J_hand = 0.5(r⃗ ⋅ r⃗ + e⃗ ⋅ e⃗)
+  J_zygt = Zygote.withgradient(J, u⃗, p⃗).val
+  @test J_hand - J_zygt < ϵ
 end

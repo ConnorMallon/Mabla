@@ -4,7 +4,6 @@ end
 
 function (res_cal_args::ResidualCalculatorArgs)(uh, ph)
   res_cal_args.residual_func_of_uh_and_ph(uh, ph)
-  return FEFunction(trial_func_args.fe_space, u)
 end
 
 function ChainRulesCore.rrule(res_cal_args::ResidualCalculatorArgs, uh, ph)
