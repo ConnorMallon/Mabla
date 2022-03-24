@@ -14,4 +14,8 @@ include("PINNs/MonteCarloQuadratures.jl")
 export MonteCarloQuadrature
 export montecarlo
 
+include("PINNs/TrainableModels.jl")
+export FluxModel
+
+
 end
