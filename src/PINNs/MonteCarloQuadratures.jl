@@ -1,10 +1,3 @@
-using Gridap
-using Distributions
-using Plots
-using Flux
-using ForwardDiff, ReverseDiff
-using ChainRules, ChainRulesCore
-using DiffResults
 
 struct MonteCarlo <: Gridap.ReferenceFEs.QuadratureName end
 # check subtypes of QuadratureName, our method should be updated there
