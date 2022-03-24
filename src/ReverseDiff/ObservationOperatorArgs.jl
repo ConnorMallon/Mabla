@@ -1,73 +1,70 @@
 struct ObservationOperatorArgs
   obs_points::AbstractVector{<:Gridap.Point}
-  obs_values::AbstractVector
   trial_fe_space::TrialFESpace
+  cell_to_points
+  cell_to_weights
+
+  function ObservationOperatorArgs(points, Ug)
+    Ω = get_triangulation(Ug)
+    cell_basis = get_data(get_fe_basis(Ug.space))
+    cache = _point_to_cell_cache(KDTreeSearch(), Ω)
+    x_to_cell(x) = _point_to_cell!(cache, x)
+    point_to_cell = map(x_to_cell, points)
+    cell_to_points, _ = make_inverse_table(point_to_cell, num_cells(Ω))
+    cell_to_xs = lazy_map(Broadcasting(Reindex(points)), cell_to_points)
+    cell_map = get_cell_map(Ω)
+    inv_map = lazy_map(inverse_map, cell_map)
+    cell_xs_at_ref_space = lazy_map(evaluate, inv_map, cell_to_xs)
+    cell_to_weights = lazy_map(evaluate, cell_basis, cell_xs_at_ref_space)
+    new(points, Ug, cell_to_points, cell_to_weights)
+  end
 end
 
 function (obs_op_args::ObservationOperatorArgs)(u)
   uh = FEFunction(obs_op_args.trial_fe_space, u)
-  e = uh(obs_op_args.obs_points) - obs_op_args.obs_values
-  (e ⋅ e) * 0.5
+  analytic_vals = zeros(Float64, length(obs_op_args.obs_points))
+  evaluate!(analytic_vals, obs_op_args.cell_to_points,
+    obs_op_args.cell_to_weights, get_cell_dof_values(uh))
+  analytic_vals
+end
+
+function evaluate!(analytic_vals, cell_to_points, cell_to_weights, cell_to_dof_values)
+  cell_evals = lazy_map(*, cell_to_weights, cell_to_dof_values)
+  cache = array_cache(cell_evals)
+  for icell in eachindex(cell_evals)
+    ipoints = cell_to_points[icell]
+    cevals = getindex!(cache, cell_evals, icell)
+    for i in eachindex(cevals)
+      analytic_vals[ipoints[i]] = cevals[i]
+    end
+  end
 end
 
 function ChainRulesCore.rrule(obs_op_args::ObservationOperatorArgs, u)
-  uh = FEFunction(obs_op_args.trial_fe_space, u)
-  Ω = get_triangulation(uh)
-  cache = _point_to_cell_cache(KDTreeSearch(), Ω)
-  x_to_cell(x) = _point_to_cell!(cache, x)
-  point_to_cell = map(x_to_cell, obs_op_args.obs_points)
-  cell_to_points, _ = make_inverse_table(point_to_cell, num_cells(Ω))
-  cell_to_xs = lazy_map(Broadcasting(Reindex(obs_op_args.obs_points)), cell_to_points)
-  cell_to_f = get_array(uh)
-  cell_to_weights = lazy_map(get_points_weights_in_cell, cell_to_f, cell_to_xs)
-  cell_to_dof_values = get_cell_dof_values(uh)
-  cell_to_dof_ids = get_cell_dof_ids(obs_op_args.trial_fe_space)
+  function u_to_av_pullback(av̄)
+    cell_to_dof_ids = get_cell_dof_ids(obs_op_args.trial_fe_space)
+    ū = zeros(Float64, num_free_dofs(obs_op_args.trial_fe_space))
+    cache = array_cache(obs_op_args.cell_to_weights)
+    for icell in eachindex(obs_op_args.cell_to_weights)
+      weights = getindex!(cache, obs_op_args.cell_to_weights, icell)
+      points = obs_op_args.cell_to_points[icell]
+      dof_ids = cell_to_dof_ids[icell]
 
-  obs_err = zeros(length(obs_op_args.obs_points))
-  ū = zeros(num_free_dofs(obs_op_args.trial_fe_space))
-  get_obs_err_and_pullback!(obs_err, ū, obs_op_args.obs_values,
-    cell_to_points, cell_to_weights, cell_to_dof_values, cell_to_dof_ids)
-
-  function u_to_J_pullback(J̄)
-    obs_op_args_tangent = Tangent{ObservationOperatorArgs}(;
-      obs_points=NoTangent(), obs_values=NoTangent(), trial_fe_space=NoTangent())
-    return obs_op_args_tangent, J̄ .* ū
-  end
-
-  return (obs_err ⋅ obs_err) * 0.5, u_to_J_pullback
-end
-
-function get_points_weights_in_cell(cell_f, cell_xs)
-  cell_weights = Array{Vector{Float64}}(undef, length(cell_xs))
-  _, ck, cf = Gridap.Arrays.return_cache(cell_f, cell_xs)
-  lxes = map((ci, fi) -> Gridap.Fields.evaluate!(ci, fi, cell_xs), cf, cell_f.fields)
-  for j in eachindex(cell_xs)
-    lxj = map(ls -> ls[j], lxes)
-    fields = cell_f.op.fields
-    pweights = Gridap.Fields.evaluate!(ck[1], fields, lxj...)
-    cell_weights[j] = zeros(size(pweights))
-    cell_weights[j] .= pweights
-  end
-  return cell_weights
-end
-
-function get_obs_err_and_pullback!(obs_err, ū, obs_values,
-  cell_to_points, cell_to_weights, cell_to_dof_values, cell_to_dof_ids)
-  function cell_obs_err_and_pullback(points, weights, dof_values, dof_ids)
-    for icp in eachindex(points)
-      ipoint = points[icp]
-      point_weights = weights[icp]
-      obs_err[ipoint] = point_weights ⋅ dof_values - obs_values[ipoint]
-
-      for ipw in eachindex(point_weights)
-        dof_id = dof_ids[ipw]
+      for idof in eachindex(dof_ids)
+        dof_id = dof_ids[idof]
         if dof_id < 0
           continue
         end
-        ū[dof_id] += obs_err[ipoint] * point_weights[ipw]
+
+        ū[dof_id] += av̄[points] ⋅ weights[:, idof]
       end
     end
+
+    obs_op_args_tangent = Tangent{ObservationOperatorArgs}(;
+      obs_points=NoTangent(), trial_fe_space=NoTangent(),
+      cell_to_points=NoTangent(), cell_to_weights=NoTangent())
+    return obs_op_args_tangent, ū
   end
-  map(cell_obs_err_and_pullback, cell_to_points, cell_to_weights,
-    cell_to_dof_values, cell_to_dof_ids)
+
+  return obs_op_args(u), u_to_av_pullback
 end

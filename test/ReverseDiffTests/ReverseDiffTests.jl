@@ -3,10 +3,10 @@ using Gridap
 using Test
 
 import Gridap.CellData: make_inverse_table, _point_to_cell!, _point_to_cell_cache
-import Gridap.CellData: KDTreeSearch
-import Gridap.FESpaces: interpolate_everywhere!
+import Gridap.CellData: KDTreeSearch, get_data
+import Gridap.FESpaces: interpolate_everywhere!, get_fe_space
 import FillArrays: Fill
-import Gridap.Arrays: autodiff_array_jacobian
+import Gridap.Arrays: autodiff_array_jacobian, inverse_map, array_cache, getindex!
 import SparseArrays: sparse
 import Zygote
 
@@ -69,65 +69,51 @@ end
 
 # ### Gradient of `J` w.r.t. `u⃗` contributed by observation misfit
 function get_dofs_weights_matrix(f, points)
-  Ω = get_triangulation(uh)
+  Ω = get_triangulation(f)
+  Ug = get_fe_space(f)
+  cell_basis = get_data(get_fe_basis(Ug.space))
   cache = _point_to_cell_cache(KDTreeSearch(), Ω)
   x_to_cell(x) = _point_to_cell!(cache, x)
   point_to_cell = map(x_to_cell, obs_points)
   cell_to_points, _ = make_inverse_table(point_to_cell, num_cells(Ω))
   cell_to_xs = lazy_map(Broadcasting(Reindex(points)), cell_to_points)
-  cell_to_f = get_array(f)
-  cell_to_weights = lazy_map(get_points_weights_in_cell, cell_to_f, cell_to_xs)
-  assemble_dof_weights_matrix(cell_to_weights, cell_to_points, f.fe_space)
+  cell_map = get_cell_map(Ω)
+  inv_map = lazy_map(inverse_map, cell_map)
+  cell_xs_at_ref_space = lazy_map(evaluate, inv_map, cell_to_xs)
+  cell_to_weights = lazy_map(evaluate, cell_basis, cell_xs_at_ref_space)
+  assemble_dof_weights_matrix(length(points), cell_to_weights, cell_to_points, Ug)
 end
 
-function get_points_weights_in_cell(cell_f, cell_xs)
-  cell_weights = Array{Vector{Float64}}(undef, length(cell_xs))
-  _, ck, cf = Gridap.Arrays.return_cache(cell_f, cell_xs)
-  lxes = map((ci, fi) -> Gridap.Fields.evaluate!(ci, fi, cell_xs), cf, cell_f.fields)
-  for j in eachindex(cell_xs)
-    lxj = map(ls -> ls[j], lxes)
-    fields = cell_f.op.fields
-    pweights = Gridap.Fields.evaluate!(ck[1], fields, lxj...)
-    cell_weights[j] = zeros(size(pweights))
-    cell_weights[j] .= pweights
-  end
-  return cell_weights
-end
-
-function assemble_dof_weights_matrix(cell_to_weights, cell_to_points, Ug)
-  cells_dof_ids = get_cell_dof_ids(Ug)
+function assemble_dof_weights_matrix(npoints, cell_to_weights, cell_to_points, Ug)
+  cell_to_dof_ids = get_cell_dof_ids(Ug)
   idxdofs, idxdofspoints, dofentries = Int64[], Int64[], Float64[]
   idxdirs, idxdirspoints, direntries = Int64[], Int64[], Float64[]
-  num_points = 0
-  for icell in eachindex(cell_to_weights)
-    cell_dof_ids = cells_dof_ids[icell]
-    cell_weights = cell_to_weights[icell]
-    cell_points = cell_to_points[icell]
-    for icw in eachindex(cell_weights)
-      num_points += 1
-      point_weights = cell_weights[icw]
-      ipoint = cell_points[icw]
-      if isempty(point_weights)
-        continue
-      end
 
-      for ipw in eachindex(point_weights)
-        if cell_dof_ids[ipw] > 0
-          append!(idxdofs, cell_dof_ids[ipw])
-          append!(idxdofspoints, ipoint)
-          append!(dofentries, point_weights[ipw])
+  function assemble_cell_wisely(weights, ipoints, dof_ids)
+    if isempty(weights)
+      return
+    end
+
+    npts, ndofs = size(weights)
+    for ipt in 1:npts
+      for idof in 1:ndofs
+        if dof_ids[idof] > 0
+          append!(idxdofs, dof_ids[idof])
+          append!(idxdofspoints, ipoints[ipt])
+          append!(dofentries, weights[ipt, idof])
         else
-          append!(idxdirs, -cell_dof_ids[ipw])
-          append!(idxdirspoints, ipoint)
-          append!(direntries, point_weights[ipw])
+          append!(idxdirs, -dof_ids[idof])
+          append!(idxdirspoints, ipoints[ipt])
+          append!(direntries, weights[ipt, idof])
         end
       end
     end
   end
+  map(assemble_cell_wisely, cell_to_weights, cell_to_points, cell_to_dof_ids)
 
   ndofs, ndirs = num_free_dofs(Ug), num_dirichlet_dofs(Ug)
-  FW = sparse(idxdofspoints, idxdofs, dofentries, num_points, ndofs)
-  DW = sparse(idxdirspoints, idxdirs, direntries, num_points, ndirs)
+  FW = sparse(idxdofspoints, idxdofs, dofentries, npoints, ndofs)
+  DW = sparse(idxdirspoints, idxdirs, direntries, npoints, ndirs)
   return FW, DW
 end
 
@@ -163,22 +149,29 @@ p⃗ = [1.0, 5.0, 3.0]
 uh = FEFunction(Ug, u⃗);
 
 # ## Cost Function
+trial_args = TrialFunctionArgs(Ug)
+param_args = ParameterizedFunctionArgs(P, pf)
+residual_cal = ResidualCalculatorArgs(uh_ph_to_rh)
+residual_assem = ResidualAssemblyArgs(V0)
+obs_operator = ObservationOperatorArgs(obs_points, Ug)
+
 function J(u⃗, p⃗)
-  uh = TrialFunctionArgs(Ug)(u⃗)
-  ph = ParameterizedFunctionArgs(P, pf)(p⃗)
-  rh = ResidualCalculatorArgs(uh_ph_to_rh)(uh, ph)
-  r⃗ = ResidualAssemblyArgs(V0)(rh)
-  res_err = (r⃗ ⋅ r⃗) * 0.5
-  obs_err = ObservationOperatorArgs(obs_points, obs_values, Ug)(u⃗)
-  res_err + obs_err
+  uh = trial_args(u⃗)
+  ph = param_args(p⃗)
+  rh = residual_cal(uh, ph)
+  r⃗ = residual_assem(rh)
+  e⃗ = obs_operator(u⃗) - obs_values
+  0.5(r⃗ ⋅ r⃗ + e⃗ ⋅ e⃗)
 end
 
 # ## Validation
 ϵ = 1e-10
 
 @testset "hand-computed observation misfit gradient should be correct" begin
+  vals_gridap = uh(obs_points)
   FW, DW = get_dofs_weights_matrix(uh, obs_points)
-  @test uh(obs_points) ≈ FW * uh.free_values + DW * uh.dirichlet_values
+  @test vals_gridap ≈ FW * uh.free_values + DW * uh.dirichlet_values
+  @test vals_gridap ≈ ObservationOperatorArgs(obs_points, Ug)(u⃗)
 end
 
 @testset "it should compute correct gradient of cost function using reverse diff" begin
