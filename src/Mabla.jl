@@ -2,14 +2,20 @@ module Mabla
 
 using Gridap
 using Flux
+using Distributions
+using Plots
+using ForwardDiff, ReverseDiff
+using ChainRules, ChainRulesCore
+using DiffResults
 
 include("InverseProblems/InverseProblems.jl")
+include("PINNs/MonteCarloQuadratures.jl")
 
-# Write your package code here.
+export MonteCarloQuadrature
+export montecarlo
 
-function initialise_cnn()
-	# To do
-	return nothing
-end
+include("PINNs/TrainableModels.jl")
+export FluxModel
+
 
 end
