@@ -59,7 +59,7 @@ obs_values = [û(x) for x in obs_points];
 
 # ## Reference Gradient Functions
 # ### Gradient of `J` w.r.t. `u⃗` contributed by PDE residual
-function ∂J_∂u⃗_res_by_hand(u⃗)
+function ∂J_∂u⃗_res_by_hand(u⃗, p⃗)
   ph = interpolate_param_function(pf, p⃗, P)
   uh = FEFunction(Ug, u⃗)
   A = assemble_matrix(a(du, ph, dv), Ug, V0)
@@ -126,7 +126,7 @@ function ∂J_∂u⃗_obs_by_hand(u⃗)
 end
 
 # ### Gradient of `J` with respect to `p⃗`
-function ∂J_∂p⃗_by_hand(p⃗)
+function ∂J_∂p⃗_by_hand(u⃗, p⃗)
   cell_params = Fill(p⃗, num_cells(Ω))
   p_to_ph(p⃗) = interpolate_param_function(pf, p⃗, P)
   uh = FEFunction(Ug, u⃗)
@@ -149,15 +149,16 @@ p⃗ = [1.0, 5.0, 3.0]
 uh = FEFunction(Ug, u⃗);
 
 # ## Cost Function
-trial_args = TrialFunctionArgs(Ug)
+uh_instantiator = FEFunctionInstantiator(Ug)
+ph_instantiator = FEFunctionInstantiator(P)
 param_args = ParameterizedFunctionArgs(P, pf)
-residual_cal = ResidualCalculatorArgs(uh_ph_to_rh)
-residual_assem = ResidualAssemblyArgs(V0)
-obs_operator = ObservationOperatorArgs(obs_points, Ug)
+residual_cal = ResidualCalculator(uh_ph_to_rh)
+residual_assem = ResidualAssembler(V0)
+obs_operator = FEObservationOperator(obs_points, Ug)
 
 function J(u⃗, p⃗)
-  uh = trial_args(u⃗)
-  ph = param_args(p⃗)
+  uh = uh_instantiator(u⃗)
+  ph = (ph_instantiator ∘ param_args)(p⃗)
   rh = residual_cal(uh, ph)
   r⃗ = residual_assem(rh)
   e⃗ = obs_operator(u⃗) - obs_values
@@ -171,12 +172,12 @@ end
   vals_gridap = uh(obs_points)
   FW, DW = get_dofs_weights_matrix(uh, obs_points)
   @test vals_gridap ≈ FW * uh.free_values + DW * uh.dirichlet_values
-  @test vals_gridap ≈ ObservationOperatorArgs(obs_points, Ug)(u⃗)
+  @test vals_gridap ≈ FEObservationOperator(obs_points, Ug)(u⃗)
 end
 
 @testset "it should compute correct gradient of cost function using reverse diff" begin
-  ∂J_∂u⃗_hand = ∂J_∂u⃗_res_by_hand(u⃗) + ∂J_∂u⃗_obs_by_hand(u⃗)
-  ∂J_∂p⃗_hand = ∂J_∂p⃗_by_hand(p⃗)
+  ∂J_∂u⃗_hand = ∂J_∂u⃗_res_by_hand(u⃗, p⃗) + ∂J_∂u⃗_obs_by_hand(u⃗)
+  ∂J_∂p⃗_hand = ∂J_∂p⃗_by_hand(u⃗, p⃗)
 
   ∂J_∂u⃗_zyge, ∂J_∂p⃗_zyge = Zygote.gradient(J, u⃗, p⃗)
 
@@ -194,4 +195,52 @@ end
   J_hand = 0.5(r⃗ ⋅ r⃗ + e⃗ ⋅ e⃗)
   J_zygt = Zygote.withgradient(J, u⃗, p⃗).val
   @test J_hand - J_zygt < ϵ
+end
+
+@testset "it should work expectedly with multi-triangulation problems" begin
+  function compute_gradients()
+    # Exact solution
+    û(x) = x[1] * x[1] + x[1]
+    h(x) = ∇(û)(x)[1]
+    f(x) = -Δ(û)(x)
+
+    # ### FE space
+    model = CartesianDiscreteModel((0, 1), (10,))
+    order = 2
+    labels = get_face_labeling(model)
+    add_tag_from_tags!(labels, "dirichlet", [1])
+    add_tag_from_tags!(labels, "neumann", [2])
+    reffe = ReferenceFE(lagrangian, Float64, order)
+    V0 = TestFESpace(model, reffe, dirichlet_tags="dirichlet")
+    dv = get_fe_basis(V0)
+    Ug = TrialFESpace(V0, û)
+    Ω = Triangulation(model)
+    dΩ = Measure(Ω, order * 2)
+    Γ = BoundaryTriangulation(model, tags=["neumann"])
+    dΓ = Measure(Γ, order * 2)
+
+    a(u, v) = ∫(∇(v) ⋅ ∇(u))dΩ
+    l(v) = ∫(f * v)dΩ + ∫(h * v)dΓ
+    uh_to_rh(u) = a(u, dv) - l(dv)
+
+    uh_instantiator = FEFunctionInstantiator(Ug)
+    residual_cal = ResidualCalculator(uh_to_rh)
+    residual_assem = ResidualAssembler(V0)
+
+    function J(u⃗)
+      r⃗ = (residual_assem ∘ residual_cal ∘ uh_instantiator)(u⃗)
+      0.5(r⃗ ⋅ r⃗)
+    end
+
+    u⃗ = ones(num_free_dofs(Ug))
+    A = assemble_matrix(a, Ug, V0)
+    b = assemble_vector(l, V0)
+    ∂J_∂u⃗_hand = A' * (A * u⃗ - b)
+    ∂J_∂u⃗_zyge = Zygote.gradient(J, u⃗)[1]
+
+    ∂J_∂u⃗_hand, ∂J_∂u⃗_zyge
+  end
+
+  ∂J_∂u⃗_hand, ∂J_∂u⃗_zyge = compute_gradients()
+  @test ∂J_∂u⃗_hand ≈ ∂J_∂u⃗_zyge
 end

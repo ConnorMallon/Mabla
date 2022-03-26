@@ -1,10 +1,10 @@
-struct ObservationOperatorArgs
+struct FEObservationOperator
   obs_points::AbstractVector{<:Gridap.Point}
-  trial_fe_space::TrialFESpace
+  fe_space::FESpace
   cell_to_points
   cell_to_weights
 
-  function ObservationOperatorArgs(points, Ug)
+  function FEObservationOperator(points, Ug)
     Ω = get_triangulation(Ug)
     cell_basis = get_data(get_fe_basis(Ug.space))
     cache = _point_to_cell_cache(KDTreeSearch(), Ω)
@@ -20,11 +20,11 @@ struct ObservationOperatorArgs
   end
 end
 
-function (obs_op_args::ObservationOperatorArgs)(u)
-  uh = FEFunction(obs_op_args.trial_fe_space, u)
-  analytic_vals = zeros(Float64, length(obs_op_args.obs_points))
-  evaluate!(analytic_vals, obs_op_args.cell_to_points,
-    obs_op_args.cell_to_weights, get_cell_dof_values(uh))
+function (operator::FEObservationOperator)(u)
+  uh = FEFunction(operator.fe_space, u)
+  analytic_vals = zeros(Float64, length(operator.obs_points))
+  evaluate!(analytic_vals, operator.cell_to_points,
+    operator.cell_to_weights, get_cell_dof_values(uh))
   analytic_vals
 end
 
@@ -40,14 +40,14 @@ function evaluate!(analytic_vals, cell_to_points, cell_to_weights, cell_to_dof_v
   end
 end
 
-function ChainRulesCore.rrule(obs_op_args::ObservationOperatorArgs, u)
+function ChainRulesCore.rrule(operator::FEObservationOperator, u)
   function u_to_av_pullback(av̄)
-    cell_to_dof_ids = get_cell_dof_ids(obs_op_args.trial_fe_space)
-    ū = zeros(Float64, num_free_dofs(obs_op_args.trial_fe_space))
-    cache = array_cache(obs_op_args.cell_to_weights)
-    for icell in eachindex(obs_op_args.cell_to_weights)
-      weights = getindex!(cache, obs_op_args.cell_to_weights, icell)
-      points = obs_op_args.cell_to_points[icell]
+    cell_to_dof_ids = get_cell_dof_ids(operator.fe_space)
+    ū = zeros(Float64, num_free_dofs(operator.fe_space))
+    cache = array_cache(operator.cell_to_weights)
+    for icell in eachindex(operator.cell_to_weights)
+      weights = getindex!(cache, operator.cell_to_weights, icell)
+      points = operator.cell_to_points[icell]
       dof_ids = cell_to_dof_ids[icell]
 
       for idof in eachindex(dof_ids)
@@ -60,11 +60,11 @@ function ChainRulesCore.rrule(obs_op_args::ObservationOperatorArgs, u)
       end
     end
 
-    obs_op_args_tangent = Tangent{ObservationOperatorArgs}(;
-      obs_points=NoTangent(), trial_fe_space=NoTangent(),
+    operator_tangent = Tangent{FEObservationOperator}(;
+      obs_points=NoTangent(), fe_space=NoTangent(),
       cell_to_points=NoTangent(), cell_to_weights=NoTangent())
-    return obs_op_args_tangent, ū
+    return operator_tangent, ū
   end
 
-  return obs_op_args(u), u_to_av_pullback
+  return operator(u), u_to_av_pullback
 end
