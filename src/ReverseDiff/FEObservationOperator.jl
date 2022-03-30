@@ -20,15 +20,7 @@ struct FEObservationOperator
   end
 end
 
-function (operator::FEObservationOperator)(u)
-  uh = FEFunction(operator.fe_space, u)
-  analytic_vals = zeros(Float64, length(operator.obs_points))
-  evaluate!(analytic_vals, operator.cell_to_points,
-    operator.cell_to_weights, get_cell_dof_values(uh))
-  analytic_vals
-end
-
-function evaluate!(analytic_vals, cell_to_points, cell_to_weights, cell_to_dof_values)
+function compute_analytic_values!(analytic_vals, cell_to_points, cell_to_weights, cell_to_dof_values)
   cell_evals = lazy_map(*, cell_to_weights, cell_to_dof_values)
   cache = array_cache(cell_evals)
   for icell in eachindex(cell_evals)
@@ -40,26 +32,40 @@ function evaluate!(analytic_vals, cell_to_points, cell_to_weights, cell_to_dof_v
   end
 end
 
+function compute_pullbacks!(ūf, ūd, av̄, cell_to_weights, cell_to_dof_ids, cell_to_points)
+  compute_ūd = ūd !== nothing
+  cache = array_cache(cell_to_weights)
+  for icell in eachindex(cell_to_weights)
+    weights = getindex!(cache, cell_to_weights, icell)
+    points = cell_to_points[icell]
+    dof_ids = cell_to_dof_ids[icell]
+
+    for idof in eachindex(dof_ids)
+      dof_id = dof_ids[idof]
+      if dof_id > 0
+        ūf[dof_id] += av̄[points] ⋅ weights[:, idof]
+      elseif compute_ūd
+        ūd[-dof_id] += av̄[points] ⋅ weights[:, idof]
+      end
+    end
+  end
+end
+
+function (operator::FEObservationOperator)(u)
+  uh = FEFunction(operator.fe_space, u)
+  analytic_vals = zeros(Float64, length(operator.obs_points))
+  compute_analytic_values!(analytic_vals, operator.cell_to_points,
+    operator.cell_to_weights, get_cell_dof_values(uh))
+  analytic_vals
+end
+
 function ChainRulesCore.rrule(operator::FEObservationOperator, u)
   function u_to_av_pullback(av̄)
     cell_to_dof_ids = get_cell_dof_ids(operator.fe_space)
-    ū = zeros(Float64, num_free_dofs(operator.fe_space))
-    cache = array_cache(operator.cell_to_weights)
-    for icell in eachindex(operator.cell_to_weights)
-      weights = getindex!(cache, operator.cell_to_weights, icell)
-      points = operator.cell_to_points[icell]
-      dof_ids = cell_to_dof_ids[icell]
-
-      for idof in eachindex(dof_ids)
-        dof_id = dof_ids[idof]
-        if dof_id < 0
-          continue
-        end
-
-        ū[dof_id] += av̄[points] ⋅ weights[:, idof]
-      end
-    end
-
+    cell_to_weights = operator.cell_to_weights
+    cell_to_points = operator.cell_to_points
+    ū = zeros(eltype(u), num_free_dofs(operator.fe_space))
+    compute_pullbacks!(ū, nothing, av̄, cell_to_weights, cell_to_dof_ids, cell_to_points)
     operator_tangent = Tangent{FEObservationOperator}(;
       obs_points=NoTangent(), fe_space=NoTangent(),
       cell_to_points=NoTangent(), cell_to_weights=NoTangent())
@@ -67,4 +73,29 @@ function ChainRulesCore.rrule(operator::FEObservationOperator, u)
   end
 
   return operator(u), u_to_av_pullback
+end
+
+function (operator::FEObservationOperator)(free_vals, dirichlet_vals)
+  uh = FEFunction(operator.fe_space, free_vals, dirichlet_vals)
+  analytic_vals = zeros(Float64, length(operator.obs_points))
+  compute_analytic_values!(analytic_vals, operator.cell_to_points,
+    operator.cell_to_weights, get_cell_dof_values(uh))
+  analytic_vals
+end
+
+function ChainRulesCore.rrule(operator::FEObservationOperator, free_vals, dirichlet_vals)
+  function uf_ud_to_av_pullback(av̄)
+    cell_to_dof_ids = get_cell_dof_ids(operator.fe_space)
+    cell_to_weights = operator.cell_to_weights
+    cell_to_points = operator.cell_to_points
+    ūf = zeros(eltype(free_vals), num_free_dofs(operator.fe_space))
+    ūd = zeros(eltype(dirichlet_vals), num_dirichlet_dofs(operator.fe_space))
+    compute_pullbacks!(ūf, ūd, av̄, cell_to_weights, cell_to_dof_ids, cell_to_points)
+    operator_tangent = Tangent{FEObservationOperator}(;
+      obs_points=NoTangent(), fe_space=NoTangent(),
+      cell_to_points=NoTangent(), cell_to_weights=NoTangent())
+    return operator_tangent, ūf, ūd
+  end
+
+  return operator(free_vals, dirichlet_vals), uf_ud_to_av_pullback
 end
