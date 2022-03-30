@@ -75,14 +75,14 @@ end
   Ug = TrialFESpace(V0, 0.0)
   ∂Ug = DirichletFESpace(Ug)
 
-  param_args = ParameterizedFunctionArgs(∂Ug, p_x_to_u)
+  param_interpolator = ParamFunctionInterpolator(∂Ug, p_x_to_u)
   uh_instantiator = FEFunctionInstantiator(Ug)
   residual_cal = ResidualCalculator(uh_to_rh)
   residual_assem = ResidualAssembler(V0)
   obs_operator = FEObservationOperator(obs_points, Ug)
 
   function J(u⃗ₕ, p⃗)
-    p⃗ₕ = param_args(p⃗)
+    p⃗ₕ = param_interpolator(p⃗)
     uh = uh_instantiator(u⃗ₕ, p⃗ₕ)
     rh = residual_cal(uh)
     r⃗ = residual_assem(rh)

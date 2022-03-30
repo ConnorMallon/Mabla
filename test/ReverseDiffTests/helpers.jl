@@ -94,13 +94,13 @@ function validate_gradients_for_parametrized_function(uh_ph_to_rh, p_x_func, Ug,
 
   uh_instantiator = FEFunctionInstantiator(Ug)
   ph_instantiator = FEFunctionInstantiator(Ph)
-  param_args = ParameterizedFunctionArgs(Ph, p_x_func)
+  param_interpolator = ParamFunctionInterpolator(Ph, p_x_func)
   residual_cal = ResidualCalculator(uh_ph_to_rh)
   residual_assem = ResidualAssembler(V0)
 
   function J(u, p)
     uh = uh_instantiator(u)
-    ph = (ph_instantiator ∘ param_args)(p)
+    ph = (ph_instantiator ∘ param_interpolator)(p)
     rh = residual_cal(uh, ph)
     r⃗ = residual_assem(rh)
     0.5 * (r⃗ ⋅ r⃗)

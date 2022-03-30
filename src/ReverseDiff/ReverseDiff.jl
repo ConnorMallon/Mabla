@@ -25,8 +25,8 @@ export FEFunctionInstantiator
 include("FEObservationOperator.jl")
 export FEObservationOperator
 
-include("ParameterizedFunctionArgs.jl")
-export ParameterizedFunctionArgs
+include("ParamFunctionInterpolator.jl")
+export ParamFunctionInterpolator
 
 include("ResidualAssembler.jl")
 export ResidualAssembler
