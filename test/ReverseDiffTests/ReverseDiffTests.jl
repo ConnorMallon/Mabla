@@ -77,15 +77,13 @@ end
 
   param_interpolator = ParamFunctionInterpolator(∂Ug, p_x_to_u)
   uh_instantiator = FEFunctionInstantiator(Ug)
-  residual_cal = ResidualCalculator(uh_to_rh)
-  residual_assem = ResidualAssembler(V0)
+  residual_cal = ResidualCalculator(uh_to_rh, V0)
   obs_operator = FEObservationOperator(obs_points, Ug)
 
   function J(u⃗ₕ, p⃗)
     p⃗ₕ = param_interpolator(p⃗)
     uh = uh_instantiator(u⃗ₕ, p⃗ₕ)
-    rh = residual_cal(uh)
-    r⃗ = residual_assem(rh)
+    r⃗ = residual_cal(uh)
     e⃗ = obs_operator(u⃗ₕ, p⃗ₕ) - obs_values
     0.5(r⃗ ⋅ r⃗ + e⃗ ⋅ e⃗)
   end

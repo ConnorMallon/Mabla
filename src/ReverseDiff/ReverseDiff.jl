@@ -19,19 +19,16 @@ import ChainRulesCore: Tangent, NoTangent
 
 import FillArrays: Fill
 
-include("FEFunctionInstantiator.jl")
+include("FEFunctionInstantiators.jl")
 export FEFunctionInstantiator
 
-include("FEObservationOperator.jl")
+include("FEObservationOperators.jl")
 export FEObservationOperator
 
-include("ParamFunctionInterpolator.jl")
+include("ParamFunctionInterpolators.jl")
 export ParamFunctionInterpolator
 
-include("ResidualAssembler.jl")
-export ResidualAssembler
-
-include("ResidualCalculator.jl")
+include("ResidualCalculators.jl")
 export ResidualCalculator
 
 

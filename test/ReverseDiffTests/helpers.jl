@@ -42,8 +42,8 @@ end
 # Degree of freedoms weights matrices assembly
 function assemble_dof_weights_matrix(npoints, cell_to_weights, cell_to_points, Ug)
   cell_to_dof_ids = get_cell_dof_ids(Ug)
-  idxdofs, idxdofspoints, dofentries = Int64[], Int64[], Float64[]
-  idxdirs, idxdirspoints, direntries = Int64[], Int64[], Float64[]
+  idxdofs, idxdofspoints, dofentries = Int64[], Int64[], eltype(eltype(cell_to_weights))[]
+  idxdirs, idxdirspoints, direntries = Int64[], Int64[], eltype(eltype(cell_to_weights))[]
 
   function assemble_cell_wisely(weights, ipoints, dof_ids)
     if isempty(weights)
@@ -54,13 +54,13 @@ function assemble_dof_weights_matrix(npoints, cell_to_weights, cell_to_points, U
     for ipt in 1:npts
       for idof in 1:ndofs
         if dof_ids[idof] > 0
-          append!(idxdofs, dof_ids[idof])
-          append!(idxdofspoints, ipoints[ipt])
-          append!(dofentries, weights[ipt, idof])
+          push!(idxdofs, dof_ids[idof])
+          push!(idxdofspoints, ipoints[ipt])
+          push!(dofentries, weights[ipt, idof])
         else
-          append!(idxdirs, -dof_ids[idof])
-          append!(idxdirspoints, ipoints[ipt])
-          append!(direntries, weights[ipt, idof])
+          push!(idxdirs, -dof_ids[idof])
+          push!(idxdirspoints, ipoints[ipt])
+          push!(direntries, weights[ipt, idof])
         end
       end
     end
@@ -95,14 +95,12 @@ function validate_gradients_for_parametrized_function(uh_ph_to_rh, p_x_func, Ug,
   uh_instantiator = FEFunctionInstantiator(Ug)
   ph_instantiator = FEFunctionInstantiator(Ph)
   param_interpolator = ParamFunctionInterpolator(Ph, p_x_func)
-  residual_cal = ResidualCalculator(uh_ph_to_rh)
-  residual_assem = ResidualAssembler(V0)
+  residual_cal = ResidualCalculator(uh_ph_to_rh, V0)
 
   function J(u, p)
     uh = uh_instantiator(u)
     ph = (ph_instantiator ∘ param_interpolator)(p)
-    rh = residual_cal(uh, ph)
-    r⃗ = residual_assem(rh)
+    r⃗ = residual_cal(uh, ph)
     0.5 * (r⃗ ⋅ r⃗)
   end
 
