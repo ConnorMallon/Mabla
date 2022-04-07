@@ -1,3 +1,87 @@
+module ExampleInverseProblem
+
+# Parameter indepdendent part of the problem
+
+order = 2
+reffe = ReferenceFE(lagrangian, Float64, order)
+model = GmshDiscreteModel(file)
+residual_cal = ResidualCalculator(uh_ph_to_rh, V0)V0 = TestFESpace(model, reffe, dirichlet_tags=["dirichlet_points", "dirichlet_surfaces"])
+Ω = Triangulation(model)
+dΩ = Measure(Ω, 2 * order)
+Γ = BoundaryTriangulation(Ω, tags=["neumann_surface"])
+dΓ = Measure(Γ, 2 * order)
+n_Γ = get_normal_vector(Γ)
+dv = get_fe_basis(V0)
+p_x_to_v(p, x) = p[1] + p[2] * x[1] + p[3] * x[2]
+Ug = TrialFESpace(V0, 0.0)
+g(x) = 2x[1] + 3x[2]
+uh_ph_to_rh(uh, ph) = ∫(∇(dv) ⋅ (ph * ∇(uh)))dΩ - ∫(g * dv)dΓ
+Ph = TestFESpace(model, reffe, dirichlet_tags=["dirichlet_points", "dirichlet_surfaces"])
+# Initialise r⃗
+
+res(uh,p⃗) = ∫(∇(dv) ⋅ (ph(p⃗) * ∇(uh)))dΩ - ∫(g * dv)dΓ
+p⃗_to_Ug = TrialFESpace(V0, uD(p⃗))
+ResidualCalculator{DirichletParam}(V0,res,p⃗_to_Ug)
+
+res(uh,ph) = ∫(∇(dv) ⋅ (ph * ∇(uh)))dΩ - ∫(g * dv)dΓ
+p⃗_to_Ug = TrialFESpace(V0, uD(p⃗))
+
+ResidualCalculator(; test_space=V0, residual=uh_ph_to_rh,
+p⃗_to_ph=p⃗_to_ph, p⃗_to_trial_space=p⃗_to_Ug )
+# ResidualCalculator{DirichletResidual}
+
+ResidualCalculator(; test_space=V0, residual=uh_ph_to_rh,
+p⃗_to_ph=p⃗_to_ph, trial_space=Ug )
+
+# ResidualCalculator{ConstantResidual}
+
+# Constructor with different options
+# res does / does not depend on p⃗ (ph is / is not needed)
+# Ug depends / does not depend on p⃗
+# Traits for ResidualCalculator "DirichletParam", "ResidualParam", ...
+
+# ResidualCalculator{FormResidual} (uh(UF),ph(P))
+# ResidualCalculator{FormDirichletResidual} (uh(UF,UD(P)),P)
+
+# Linear, Nonlinear
+
+# abstract type ResidualType
+# struct FormResidual <: ResidualType
+# struct FormDirichletResidual <: ResidualType
+#
+# struct ResidualCalculator{T} where T <: ResidualType
+
+# Reverse rule of Residual Calculator
+
+# ResidualCalculator{DirichletConstant}(V0,p⃗_to_ph,Ug)
+
+
+function update_residual!(ResidualCalculator{FormResidual},p⃗,u⃗) # ph, Dirichlet not parameterised
+  ph = interpolate_everywhere(Ph,p⃗)
+  uh = FEFunction(Ug,u⃗) # ParamFunctionInterpolator
+  r⃗ = ResidualVector(uh_ph_to_rh,Ug,Ph,uh,ph) # ...
+  return r⃗
+end
+
+function update_residual!(ResidualCalculator{FormDirichletResidual},p⃗,u⃗) # ph, Dirichlet not parameterised
+  p⃗_to_ph(p⃗)
+  uD = uD(p⃗)
+  uh = FEFunction(Ug,u,uD) # ParamFunctionInterpolator
+  r⃗ = ResidualVector(uh_ph_to_rh,Ug,Ph,uh,ph) # ...
+  return r⃗
+end
+
+# Implement reverse rules for each case from p⃗,u⃗ to r⃗
+# ...
+
+# Similar for MeasureOperator{MeasureType}
+# PointEvaluation <: MeasureType
+
+
+end
+
+
+
 module ExampleAdjoint
 
 using Gridap
