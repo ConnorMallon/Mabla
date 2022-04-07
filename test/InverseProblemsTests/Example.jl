@@ -19,7 +19,15 @@ uh_ph_to_rh(uh, ph) = ∫(∇(dv) ⋅ (ph * ∇(uh)))dΩ - ∫(g * dv)dΓ
 Ph = TestFESpace(model, reffe, dirichlet_tags=["dirichlet_points", "dirichlet_surfaces"])
 # Initialise r⃗
 
-res(uh,p⃗) = ∫(∇(dv) ⋅ (ph(p⃗) * ∇(uh)))dΩ - ∫(g * dv)dΓ
+res(uh,ph) = ∫(∇(dv) ⋅ (ph * ∇(uh)))dΩ - ∫(g * dv)dΓ
+
+function res(p⃗,u⃗)
+  p⃗_to_ph = # ...
+  u⃗_to_uh = # ...
+  res(uh,ph) = ∫(∇(dv) ⋅ (ph * ∇(uh)))dΩ - ∫(g * dv)dΓ
+end
+
+
 p⃗_to_Ug = TrialFESpace(V0, uD(p⃗))
 ResidualCalculator{DirichletParam}(V0,res,p⃗_to_Ug)
 
@@ -32,8 +40,40 @@ p⃗_to_ph=p⃗_to_ph, p⃗_to_trial_space=p⃗_to_Ug )
 
 ResidualCalculator(; test_space=V0, residual=uh_ph_to_rh,
 p⃗_to_ph=p⃗_to_ph, trial_space=Ug )
-
 # ResidualCalculator{ConstantResidual}
+
+res(uh,p⃗) = ∫(∇(dv) ⋅ (p⃗ * ∇(uh)))dΩ - ∫(g * dv)dΓ
+ResidualCalculator(; test_space=V0, residual=uh_ph_to_rh,
+trial_space=Ug )
+# ResidualCalculator{ConstantResidual}
+
+# ResidualCalculator{Type of test, trial, params}
+
+struct ResidualCalculator{U,V,P}
+  trial_space::U
+  test_space::V
+  param_space::P
+  residual # (p::P,u::U,v::V) -> R
+end
+
+R(U,P)
+
+
+# R(P) = R(U,P)
+struct ParamToResidual{R}
+  r::ResidualCalculator
+end
+
+# R(U) = R(U,P)
+struct DOFsToResidual{R}
+  r::ResidualCalculator
+end
+
+
+# R(p⃗,u⃗)
+# DiffParams     # Connor, rrule over ParamToResidual
+# DiffParamsDOFs # Wei, rrule over ResidualCalculator
+# DiffDOFs       # Wei, rrule over DOFsToResidual
 
 # Constructor with different options
 # res does / does not depend on p⃗ (ph is / is not needed)
