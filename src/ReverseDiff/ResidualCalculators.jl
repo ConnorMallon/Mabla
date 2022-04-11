@@ -1,72 +1,44 @@
 struct ResidualCalculator
-  compute_meshed_residual::Function
+  compute_unassembled_residual::Function
   assembly_fe_space::FESpace
 end
 
 """
 Compute the PDE residual vector.
-  `uh` is the discretized PDE objective function.
+  `uh` is the discretized PDE objective function,
+  `phs` are the discretized parameterized functions.
 """
-function (cal::ResidualCalculator)(uh)
-  rh = cal.compute_meshed_residual(uh)
+function (cal::ResidualCalculator)(uh, phs...)
+  rh = cal.compute_unassembled_residual(uh, phs...)
   assemble_vector(rh, assembly_fe_space)
 end
 
-function ChainRulesCore.rrule(cal::ResidualCalculator, uh)
-  uh_to_rh = cal.compute_meshed_residual
-  rh = uh_to_rh(uh)
+function ChainRulesCore.rrule(cal::ResidualCalculator, uh, phs...)
+  uh_phs_to_rh = cal.compute_unassembled_residual
+  rh = uh_phs_to_rh(uh, phs...)
   triangulations = get_domains(rh)
   residual = assemble_vector(rh, cal.assembly_fe_space)
 
-  function uh_to_residual_pullback(r̄)
+  function uh_phs_to_residual_pullback(r̄)
     r̄h = disassemble_residual_pullback(r̄, cal.assembly_fe_space, triangulations)
-    ūh = DomainContribution()
-    jac = jacobian(uh_to_rh, uh)
-    for trian in triangulations
-      cont = lazy_map(*, lazy_map(transpose, jac[trian]), r̄h[trian])
-      add_contribution!(ūh, trian, cont)
-    end
-    cal_tangent = Tangent{ResidualCalculator}(;
-      compute_meshed_residual=NoTangent(), assembly_fe_space=NoTangent())
-    return cal_tangent, ūh
-  end
-
-  return residual, uh_to_residual_pullback
-end
-
-"""
-Compute the PDE residual vector.
-  `uh` is the discretized PDE objective function,
-  `ph` is the discretized parameterized function.
-"""
-function (cal::ResidualCalculator)(uh, ph)
-  rh = cal.compute_meshed_residual(uh, ph)
-  assemble_vector(rh, cal.assembly_fe_space)
-end
-
-function ChainRulesCore.rrule(cal::ResidualCalculator, uh, ph)
-  uh_to_rh(u) = cal.compute_meshed_residual(u, ph)
-  ph_to_rh(p) = cal.compute_meshed_residual(uh, p)
-  rh = cal.compute_meshed_residual(uh, ph)
-  triangulations = get_domains(rh)
-  residual = assemble_vector(rh, cal.assembly_fe_space)
-
-  function uh_ph_to_residual_pullback(r̄)
-    r̄h = disassemble_residual_pullback(r̄, cal.assembly_fe_space, triangulations)
-    ujac, pjac = jacobian(uh_to_rh, uh), jacobian(ph_to_rh, ph)
-    ūh, p̄h = DomainContribution(), DomainContribution()
+    ujac = jacobian(u -> uh_phs_to_rh(u, phs...), uh)
+    pjac(i) = jacobian(p -> uh_phs_to_rh(uh, phs[1:i-1]..., p, phs[i+1:end]...), phs[i])
+    pjacs = map(pjac, 1:length(phs))
+    ūh, p̄hs = DomainContribution(), map(_ -> DomainContribution(), phs)
     for trian in triangulations
       ucont = lazy_map(*, lazy_map(transpose, ujac[trian]), r̄h[trian])
-      pcont = lazy_map(*, lazy_map(transpose, pjac[trian]), r̄h[trian])
       add_contribution!(ūh, trian, ucont)
-      add_contribution!(p̄h, trian, pcont)
+      for i in eachindex(pjacs)
+        pcont = lazy_map(*, lazy_map(transpose, pjacs[i][trian]), r̄h[trian])
+        add_contribution!(p̄hs[i], trian, pcont)
+      end
     end
     cal_tangent = Tangent{ResidualCalculator}(;
-      compute_meshed_residual=NoTangent(), assembly_fe_space=NoTangent())
-    return cal_tangent, ūh, p̄h
+      compute_unassembled_residual=NoTangent(), assembly_fe_space=NoTangent())
+    return cal_tangent, ūh, p̄hs...
   end
 
-  return residual, uh_ph_to_residual_pullback
+  return residual, uh_phs_to_residual_pullback
 end
 
 function disassemble_residual_pullback(r̄, fe_space, triangulations)

@@ -87,42 +87,19 @@ function init_model(order=2, file=joinpath(@__DIR__, "square.msh"))
   return model, V0, Ω, dΩ, Γ, dΓ, n_Γ, dv
 end
 
-# Gradients validation
-function validate_gradients_for_parametrized_function(uh_ph_to_rh, p_x_func, Ug, V0, Ph, uh, p⃗)
-  ph = FEFunction(Ph, interpolate_param_function(p_x_func, p⃗, Ph))
-  r⃗ = assemble_vector(uh_ph_to_rh(uh, ph), V0)
-
-  uh_instantiator = FEFunctionInstantiator(Ug)
-  ph_instantiator = FEFunctionInstantiator(Ph)
-  param_interpolator = ParamFunctionInterpolator(Ph, p_x_func)
-  residual_cal = ResidualCalculator(uh_ph_to_rh, V0)
-
-  function J(u, p)
-    uh = uh_instantiator(u)
-    ph = (ph_instantiator ∘ param_interpolator)(p)
-    r⃗ = residual_cal(uh, ph)
-    0.5 * (r⃗ ⋅ r⃗)
+function compute_param_jacobian(param_func, param, Ph)
+  p_to_ph(p) = VectorValue(interpolate_param_function(param_func, p, Ph))
+  ∂p_raw = gradient(p_to_ph, VectorValue(param))
+  ∂p = zeros(size(∂p_raw))
+  for i in eachindex(∂p_raw)
+    ∂p[i] = ∂p_raw[i]
   end
+  ∂p
+end
 
-  function ∇J_manual(p⃗, r⃗, uh)
-    ph = FEFunction(Ph, interpolate_param_function(p_x_func, p⃗, Ph))
-    ujac = assemble_matrix(jacobian(u -> uh_ph_to_rh(u, ph), uh), V0, V0)
-    ∂J_∂u = ujac' * r⃗
-
-    ∂ph_∂p_raw = gradient(p -> VectorValue(interpolate_param_function(p_x_func, p, Ph)), VectorValue(p⃗))
-    ∂ph_∂p = zeros(size(∂ph_∂p_raw))
-    for i in eachindex(∂ph_∂p_raw)
-      ∂ph_∂p[i] = ∂ph_∂p_raw[i]
-    end
-    pjac = assemble_matrix(jacobian(p -> uh_ph_to_rh(uh, p), ph), Ph, V0)
-    ∂J_∂p = ∂ph_∂p * pjac' * r⃗
-    return ∂J_∂u, ∂J_∂p
-  end
-
-  results = Zygote.withgradient(J, uh.free_values, p⃗)
-  @test results.val ≈ 0.5(r⃗ ⋅ r⃗)
-  ∂J_∂u_manu, ∂J_∂p_manu = ∇J_manual(p⃗, r⃗, uh)
-  ∂J_∂u_auto, ∂J_∂p_auto = results.grad
-  @test ∂J_∂u_manu ≈ ∂J_∂u_auto
-  @test ∂J_∂p_manu ≈ ∂J_∂p_auto
+function compute_∂J_∂p(param_func, param, ph_to_rh, r⃗, Ph, V0)
+  ∂p = compute_param_jacobian(param_func, param, Ph)
+  ph = FEFunction(Ph, interpolate_param_function(param_func, param, Ph))
+  pjac = assemble_matrix(jacobian(ph_to_rh, ph), Ph, V0)
+  ∂p * pjac' * r⃗
 end
