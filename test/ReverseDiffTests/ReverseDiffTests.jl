@@ -31,6 +31,16 @@ end
   a(uh, μh, vh) = ∫(∇(vh) ⋅ (μh * ∇(uh)))dΩ
   l(γh, fh, vh) = ∫(γh * vh)dΓ + ∫(fh * vh)dΩ
   uh_phs_to_rh(uh, μh, γh, fh) = a(uh, μh, dv) - l(γh, fh, dv)
+  # The residual should be such that it gets the parameters first
+  # and the uh and vh last
+  # We can also make it more general, assuming that the first argument
+  # is a tuple with all the parametric functions, e.g.,
+  function phs_uh_to_rh(ph, uh)
+    μh, γh, fh = ph
+    return a(uh, μh, dv) - l(γh, fh, dv)
+  end
+
+  #
   Ug = TrialFESpace(V0, 0.0)
   ∂Ug = DirichletFESpace(Ug)
   Ph = TestFESpace(model, ReferenceFE(lagrangian, Float64, 1))
