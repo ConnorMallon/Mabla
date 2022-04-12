@@ -35,7 +35,6 @@ a(μh, uh, vh) = ∫(∇(vh) ⋅ (μh * ∇(uh)))dΩ
 l(γh, fh, vh) = ∫(γh * vh)dΓ + ∫(fh * vh)dΩ
 uh_phs_to_rh(uh, μh, γh, fh) = a(uh, μh, dv) - l(γh, fh, dv)
 
-
 # The need for two different separated types
 # seems to be that we have 2 possibilities
 
@@ -49,17 +48,33 @@ uh_phs_to_rh(uh, μh, γh, fh) = a(uh, μh, dv) - l(γh, fh, dv)
 # r⃗ = param_residual(phs_uh_to_rh, phs, uh) # -> ResidualCalculator
 # (always ph first uh second)
 
+# I propose a struct that would deal with all possible cases in ParamFunction.jl
+
+# I propose the following residual expression (see how we deal with Dirichlet)
+
+function ph_to_rh(phs,dv) # phs must be a tuple with ParamFEFunction's
+
+  uh, ∂uh, μh, γh, fh = phs
+
+  a(μh, uh, vh) = ∫(∇(vh) ⋅ (μh * ∇(uh)))dΩ
+  l(γh, fh, vh) = ∫(γh * vh)dΓ + ∫(fh * vh)dΩ
+
+  return a(uh + ∂uh, μh, dv) - l(γh, fh, dv)
+
+end
+
+
 function J(p⃗)
   u⃗_free, p⃗_diri, p⃗_visc, p⃗_neum, p⃗_force = p⃗
-  p_x =  ( p⃗_visc, p⃗_neum, p⃗_force )
-  Phs = (Ph, Ph, Ph)
-  phs = param_fe_function.(p_x,Phs) # everywhere -> ParamFEFunction
-  uh = param_fe_function(p_x_to_u,u_free,Vh) # dirichlet -> ParamFEFunction
-  r⃗ = param_residual(phs_uh_to_rh, phs, uh) # -> ResidualCalculator
+  Phs = (Ug, ∂Ug, Ph, Ph, Ph)
+  phs = param_function.(p_x,Phs) # everywhere -> ParamFunction
+  r⃗ = param_residual(phs__to_rh, V0) # -> ResidualCalculator
   e⃗ = obs_operator(u⃗_free, u⃗_diri) - obs_values
   0.5(r⃗ ⋅ r⃗ + e⃗ ⋅ e⃗)
 end
 
+# I would say that this part about observation is already ok
+# I haven't modified the code below, I would like to agree with the part above
 
 obs_points = [[Point(x, y) for x in 0:0.2:1.0, y in 0:0.2:1.0]...]
 obs_values = [û(x) for x in obs_points]
