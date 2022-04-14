@@ -9,28 +9,26 @@ Given parameter `p`, discretize the parametrized function, and return the free d
 function (interpolator::ParamFunctionInterpolator)(p)
   func_of_x(x) = interpolator.func_of_p_and_x(p, x)
   Ph = interpolator.interpolation_space
-  free_vals = Vector{eltype(p)}(undef, num_free_dofs(Ph))
-  fixed_vals = Vector{eltype(p)}(undef, num_dirichlet_dofs(Ph))
-  cell_vals = _cell_vals(Ph, func_of_x)
-  gather_free_and_dirichlet_values!(free_vals, fixed_vals, Ph, cell_vals)
-  return free_vals
+  free_values = Vector{eltype(p)}(undef, num_free_dofs(Ph))
+  diri_values = Vector{eltype(p)}(undef, num_dirichlet_dofs(Ph))
+  interpolate_everywhere!(func_of_x, free_values, diri_values, Ph)
+  return free_values
 end
 
 function ChainRulesCore.rrule(interpolator::ParamFunctionInterpolator, p)
-  ph = interpolator(p)
+  ph_free_vals = interpolator(p)
 
-  function p_to_ph_pullback(p̄h)
+  function p_to_ph_free_vals_pullback(p̄h_free_vals)
     jac_raw = Gridap.gradient(p -> VectorValue(interpolator(p)), VectorValue(p))
-    jac_mat = zeros(size(jac_raw))
+    jac = zeros(size(jac_raw))
     for i in eachindex(jac_raw)
-      jac_mat[i] = jac_raw[i]
+      jac[i] = jac_raw[i]
     end
-    p̄ = jac_mat * p̄h
+    p̄ = jac * p̄h_free_vals
     interpolator_tangent = Tangent{ParamFunctionInterpolator}(;
-      interpolation_space=NoTangent(),
-      func_of_p_and_x=NoTangent())
+      interpolation_space=NoTangent(), func_of_p_and_x=NoTangent())
     return interpolator_tangent, p̄
   end
 
-  return ph, p_to_ph_pullback
+  return ph_free_vals, p_to_ph_free_vals_pullback
 end

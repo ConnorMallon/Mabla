@@ -1,47 +1,45 @@
 struct ResidualCalculator
+  assembly_space::FESpace
+  interpolation_spaces::Tuple{Vararg{FESpace}}
   compute_unassembled_residual::Function
-  assembly_fe_space::FESpace
 end
 
 """
 Compute the PDE residual vector.
-  `uh` is the discretized PDE objective function,
-  `phs` are the discretized parameterized functions.
+  `pfrees` are vectors of free dof values of the discretized functions.
 """
-function (cal::ResidualCalculator)(uh, phs...)
-  rh = cal.compute_unassembled_residual(uh, phs...)
-  assemble_vector(rh, assembly_fe_space)
+function (cal::ResidualCalculator)(pfrees...)
+  phs = _get_fe_functions(cal.interpolation_spaces, pfrees...)
+  rh = cal.compute_unassembled_residual(phs...)
+  assemble_vector(rh, cal.assembly_space)
 end
 
-function ChainRulesCore.rrule(cal::ResidualCalculator, uh, phs...)
-  uh_phs_to_rh = cal.compute_unassembled_residual
-  rh = uh_phs_to_rh(uh, phs...)
+function ChainRulesCore.rrule(cal::ResidualCalculator, pfrees...)
+  phs = _get_fe_functions(cal.interpolation_spaces, pfrees...)
+  phs_to_rh = cal.compute_unassembled_residual
+  rh = phs_to_rh(phs...)
   triangulations = get_domains(rh)
-  residual = assemble_vector(rh, cal.assembly_fe_space)
+  residual = assemble_vector(rh, cal.assembly_space)
 
-  function uh_phs_to_residual_pullback(r̄)
-    r̄h = disassemble_residual_pullback(r̄, cal.assembly_fe_space, triangulations)
-    ujac = jacobian(u -> uh_phs_to_rh(u, phs...), uh)
-    pjac(i) = jacobian(p -> uh_phs_to_rh(uh, phs[1:i-1]..., p, phs[i+1:end]...), phs[i])
-    pjacs = map(pjac, 1:length(phs))
-    ūh, p̄hs = DomainContribution(), map(_ -> DomainContribution(), phs)
-    for trian in triangulations
-      ucont = lazy_map(*, lazy_map(transpose, ujac[trian]), r̄h[trian])
-      add_contribution!(ūh, trian, ucont)
-      for i in eachindex(pjacs)
-        pcont = lazy_map(*, lazy_map(transpose, pjacs[i][trian]), r̄h[trian])
-        add_contribution!(p̄hs[i], trian, pcont)
-      end
+  function pfrees_to_residual_pullback(r̄)
+    r̄h = _restrict_cell_wise_residual(r̄, cal.assembly_space, triangulations)
+    cal_jac(i) = jacobian(p -> phs_to_rh(phs[1:i-1]..., p, phs[i+1:end]...), phs[i])
+    pjacs = [cal_jac(i) for i in eachindex(phs)]
+    p̄hs = [DomainContribution() for _ in eachindex(phs)]
+    for trian in triangulations, i in eachindex(pjacs)
+      pcont = lazy_map(*, lazy_map(transpose, pjacs[i][trian]), r̄h[trian])
+      add_contribution!(p̄hs[i], trian, pcont)
     end
-    cal_tangent = Tangent{ResidualCalculator}(;
-      compute_unassembled_residual=NoTangent(), assembly_fe_space=NoTangent())
-    return cal_tangent, ūh, p̄hs...
+    p̄s = [assemble_vector(p̄hs[i], cal.interpolation_spaces[i]) for i in eachindex(p̄hs)]
+    cal_tangent = Tangent{ResidualCalculator}(; interpolation_spaces=NoTangent(),
+      assembly_space=NoTangent(), compute_unassembled_residual=NoTangent())
+    return cal_tangent, p̄s...
   end
 
-  return residual, uh_phs_to_residual_pullback
+  return residual, pfrees_to_residual_pullback
 end
 
-function disassemble_residual_pullback(r̄, fe_space, triangulations)
+function _restrict_cell_wise_residual(r̄, fe_space, triangulations)
   r̄h_func = FEFunction(fe_space, r̄)
   cell_dof_vals = get_cell_dof_values(r̄h_func)
   r̄h = DomainContribution()
@@ -50,4 +48,14 @@ function disassemble_residual_pullback(r̄, fe_space, triangulations)
     add_contribution!(r̄h, trian, cell_dof_vals[cell_ids])
   end
   return r̄h
+end
+
+function _get_fe_functions(param_fe_spaces, pfrees...)
+  @assert length(param_fe_spaces) == length(pfrees) "num of interpolation spaces must equal to num of free dofs vectors"
+
+  phs = Vector{FEFunction}(undef, length(pfrees))
+  for i in eachindex(pfrees)
+    phs[i] = FEFunction(param_fe_spaces[i], pfrees[i])
+  end
+  return phs
 end

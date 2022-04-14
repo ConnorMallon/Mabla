@@ -6,21 +6,20 @@ import Gridap: FEFunction, FESpace, TrialFESpace, VectorValue
 import Gridap: assemble_vector, lazy_map, ⋅
 import Gridap: num_free_dofs, num_dirichlet_dofs, num_cells, jacobian, get_array
 import Gridap: get_cell_dof_ids, get_cell_dof_values, get_triangulation
-import Gridap.FESpaces: DirichletFESpace, gather_free_and_dirichlet_values!
-import Gridap.FESpaces: _compute_cell_ids, _cell_vals, get_fe_space, get_fe_basis
+import Gridap.FESpaces: _compute_cell_ids, _cell_vals
+import Gridap.FESpaces: DirichletFESpace, UnconstrainedFESpace
+import Gridap.FESpaces: get_free_dof_values, get_dirichlet_dof_values
+import Gridap.FESpaces: get_fe_space, get_fe_basis, interpolate_everywhere!
 import Gridap.Arrays: autodiff_array_jacobian, array_cache, getindex!, evaluate
-import Gridap.CellData: DomainContribution, add_contribution!, _point_to_cell!
-import Gridap.CellData: make_inverse_table, _point_to_cell_cache, get_data
-import Gridap.CellData: KDTreeSearch, Broadcasting, Reindex, get_domains
+import Gridap.CellData: get_contribution, add_contribution!, _point_to_cell!
+import Gridap.CellData: make_inverse_table, _point_to_cell_cache, get_data, get_domains
+import Gridap.CellData: KDTreeSearch, Broadcasting, DomainContribution, Reindex
 import Gridap.Fields: inverse_map
 import Gridap.Geometry: get_cell_map
 import ChainRulesCore
 import ChainRulesCore: Tangent, NoTangent
-
 import FillArrays: Fill
 
-include("FEFunctionInstantiators.jl")
-export FEFunctionInstantiator
 
 include("FEObservationOperators.jl")
 export FEObservationOperator

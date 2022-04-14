@@ -6,21 +6,12 @@ using GridapGmsh
 using Test
 
 import Zygote
-import Gridap.FESpaces: _compute_cell_ids, _cell_vals
+import Gridap.FESpaces: _compute_cell_ids
 import Gridap.CellData: _point_to_cell!, _point_to_cell_cache
 import Gridap.Fields: inverse_map
 import Gridap.Geometry: get_cell_map
 import SparseArrays: sparse
 
-
-# Parameterized function interpolation
-function interpolate_param_function(pf, params, Ph)
-  free_vals = Vector{eltype(params)}(undef, num_free_dofs(Ph))
-  fixed_vals = Vector{eltype(params)}(undef, num_dirichlet_dofs(Ph))
-  cell_vals = _cell_vals(Ph, x -> pf(params, x))
-  gather_free_and_dirichlet_values!(free_vals, fixed_vals, Ph, cell_vals)
-  return free_vals
-end
 
 # Degree of freedoms weights matrices computation
 function get_dofs_weights_matrix(uh, points)
@@ -87,8 +78,16 @@ function init_model(order=2, file=joinpath(@__DIR__, "square.msh"))
   return model, V0, Ω, dΩ, Γ, dΓ, n_Γ, dv
 end
 
-function compute_param_jacobian(param_func, param, Ph)
-  p_to_ph(p) = VectorValue(interpolate_param_function(param_func, p, Ph))
+function interpolate_param_function(func_of_p_and_x, param, Ph)
+  func_of_x(x) = func_of_p_and_x(param, x)
+  free_values = Vector{eltype(param)}(undef, num_free_dofs(Ph))
+  diri_values = Vector{eltype(param)}(undef, num_dirichlet_dofs(Ph))
+  interpolate_everywhere!(func_of_x, free_values, diri_values, Ph)
+  return free_values
+end
+
+function compute_param_jacobian(func_of_p_and_x, param, Ph)
+  p_to_ph(p) = VectorValue(interpolate_param_function(func_of_p_and_x, p, Ph))
   ∂p_raw = gradient(p_to_ph, VectorValue(param))
   ∂p = zeros(size(∂p_raw))
   for i in eachindex(∂p_raw)
@@ -97,9 +96,9 @@ function compute_param_jacobian(param_func, param, Ph)
   ∂p
 end
 
-function compute_∂J_∂p(param_func, param, ph_to_rh, r⃗, Ph, V0)
-  ∂p = compute_param_jacobian(param_func, param, Ph)
-  ph = FEFunction(Ph, interpolate_param_function(param_func, param, Ph))
+function compute_param_adjoint(func_of_p_and_x, param, ph_to_rh, r⃗, Ph, V0)
+  ∂p = compute_param_jacobian(func_of_p_and_x, param, Ph)
+  ph = FEFunction(Ph, interpolate_param_function(func_of_p_and_x, param, Ph))
   pjac = assemble_matrix(jacobian(ph_to_rh, ph), Ph, V0)
   ∂p * pjac' * r⃗
 end
