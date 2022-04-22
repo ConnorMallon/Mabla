@@ -16,12 +16,14 @@ testps = [testp, 2*testp, 0.2*testp]
 caches = Gridap.Arrays.return_cache(flux_model, testps)
 @time flux_model_testps = Gridap.Arrays.evaluate!(caches, flux_model, testps)
 
+# reference test to check for correctness
+
 
 model = CartesianDiscreteModel((0.,1.,0.,1.), (2,2))
 NNarray = Fill(NNmodel, num_cells(model))
 Ω = Triangulation(model)
-NNcf = Gridap.CellData.GenericCellField(NNarray, Ω, PhysicalDomain())
-NNcf_ref = Gridap.CellData.change_domain(NNcf, Gridap.CellData.PhysicalDomain(), Gridap.CellData.ReferenceDomain())
+NNcf = Gridap.CellData.GenericCellField(NNarray, Ω, ReferenceDomain())
+NNcf_ref = Gridap.CellData.change_domain(NNcf, Gridap.CellData.ReferenceDomain(), Gridap.CellData.ReferenceDomain())
 
 
 end
