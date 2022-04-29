@@ -209,12 +209,14 @@ function Gridap.Arrays.return_cache(f::GradientFluxModel,x::AbstractVector{<:Poi
  # cx=Gridap.Arrays.array_cache(x)                # 2. The cache to go over the entries of x efficiently
  cc=Gridap.Arrays.CachedArray(eltype(x[1]),2)   # 3. Where we are going to store the result of
                                   #    transforming x into flux-friendly format
- cf,cc # cf,cx,cc - cx would not be required here
+ cf,cx,cc # is cc required here?
 end
 
 function Gridap.Arrays.evaluate!(c,f::GradientFluxModel,x::AbstractVector{<:Point{D}}) where D
-  cf, cc = c
-  Gridap.Arrays.setsize!(cf,size(x))
+  cf, cx, cc = c # cc not being used
+  Gridap.Arrays.setsize!(cf,(D,length(x))) # works if FluxModel returns scalar
+  # Gridap.Arrays.setsize!(cf,size(x))
+  # is the above correct? This should be based on the return type of FluxModel
   Gridap.Arrays.setsize!(cc,(D,length(x)))
 
   # For fixed set of points this is unneccessary repeat
@@ -229,4 +231,71 @@ function Gridap.Arrays.evaluate!(c,f::GradientFluxModel,x::AbstractVector{<:Poin
   cf.array
 end
 
-# have to start doing LaplacianFluxModel for PINN of heat equation
+## have to start doing LaplacianFluxModel for PINN of heat equation
+
+# to use HessianConfig, it is better to directly use hessian here
+# rather than the approach followed in Gridap
+function laplacian_new(f::Function,x::Point,fx::Number,cfg::HessianConfig)
+  tr(ForwardDiff.hessian(f, get_array(x), cfg))
+end
+
+# TO DO: In also GradientFluxModel and LaplacianFluxModel
+# share ForwardDiff config for Gradient and Laplacian etc for all FluxModel
+# try to have something similar to the autodiff_array_ family to share
+# various aspects of ForwardDiff API storage
+struct LaplacianFluxModel{T<:FluxModel, S} <: Gridap.Fields.Field
+  fm::T
+  phys_laplacian_nn_func::S
+  function LaplacianFluxModel(fm::FluxModel)
+    F = fm.fp
+    input_dim = size(fm.nn_model[1].weight, 2)
+    # should be same as the ambient dimension (counting in time, if needed)
+    const r = return_value(fm.nn_func, zero(Point{input_dim,F}))
+    x_repr = zeros(F, input_dim) # a representative for the input
+    const cfg = HessianConfig(fm.nn_func, x_repr, Chunk{input_dim}())
+    # test the difference in time and memory between Chunks 1 and input_dim
+    # for the whole PINN run and decide whether it would useful!
+
+    phys_laplacian_nn_func(x) = laplacian_new(fm.nn_func, x, r, cfg)
+    # return value for a particualr nn_func remains same over the whole run
+    # it might be be unneccessary to go through that path every single time
+    T = typeof(fm)
+    S = typeof(phys_laplacian_nn_func)
+    new{T,S}(fm,phys_laplacian_nn_func)
+  end
+end
+
+function Gridap.Arrays.return_cache(f::LaplacianFluxModel,x::Point)
+  return nothing
+end
+
+function Gridap.Arrays.evaluate!(c,f::LaplacianFluxModel,x::Point)
+  f.phys_laplacian_nn_func(x)
+end
+
+function Gridap.Arrays.return_cache(f::LaplacianFluxModel,x::AbstractVector{<:Point})
+ T=Gridap.Arrays.return_type(f,x[1])
+ cf=Gridap.Arrays.CachedArray(T,1)              # 1. Where we are going to store the result
+ # cx=Gridap.Arrays.array_cache(x)                # 2. The cache to go over the entries of x efficiently
+ cc=Gridap.Arrays.CachedArray(eltype(x[1]),2)   # 3. Where we are going to store the result of
+                                  #    transforming x into flux-friendly format
+ cf,cx,cc # is cc required here?
+end
+
+function Gridap.Arrays.evaluate!(c,f::LaplacianFluxModel,x::AbstractVector{<:Point{D}}) where D
+  cf, cx, cc = c # cc not being used
+  Gridap.Arrays.setsize!(cf,size(x)) # works only if FluxModel returns scalar?
+  Gridap.Arrays.setsize!(cc,(D,length(x)))
+
+  # For fixed set of points this is unneccessary repeat
+  # for instance fixed quadrature and test set or the plotting set
+  # Transform Gridap storage of points to Flux storage format
+  for i in 1:length(x)
+    xi = Gridap.Arrays.getindex!(cx,x,i)
+    cf.array[i] = f.phys_laplacian_nn_func(xi) # works only if FluxModel is
+    # a scalar valued function
+    # evaluation of FluxGradient on a matrix is doesn't inherit the
+    # efficiency properties from that of the FluxModel
+  end
+  cf.array
+end
