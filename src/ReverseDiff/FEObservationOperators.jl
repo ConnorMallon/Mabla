@@ -111,6 +111,11 @@ end
 
 function compute_pullbacks!(cell_to_weights, cell_to_dof_ids, cell_to_points, analytic_v̄als, ūfree, ūdiri=nothing)
   compute_ūdiri = ūdiri !== nothing
+  ūfree .= zero(eltype(ūfree))
+  if compute_ūdiri
+    ūdiri .= zero(eltype(ūdiri))
+  end
+
   wcache, dcache = array_cache(cell_to_weights), array_cache(cell_to_dof_ids)
   for icell in eachindex(cell_to_weights)
     weights = getindex!(wcache, cell_to_weights, icell)
