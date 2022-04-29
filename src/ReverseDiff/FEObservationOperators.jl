@@ -7,13 +7,17 @@ Store ingredients for computing the observation error vector
 - cell_to_points: The mapping from cell to the points within it.
 - cell_to_weights: The mapping from cell to the dof value weights of the points within it.
 """
-struct FEObservationOperator{A<:AbstractVector{<:Gridap.Point},B<:UnconstrainedFESpace}
+struct FEObservationOperator{A<:AbstractVector{<:Gridap.Point},B<:FESpace}
   obs_points::A
   test_space::B
   cell_to_points
   cell_to_weights
 
   function FEObservationOperator(points::A, test_space::B) where {A,B}
+    @assert !isa(test_space, TrialFESpace) """\n
+    It is not allowed to build an FEObservationOperator with a test space of type TrialFESpace!
+    """
+
     Ω = get_triangulation(test_space)
     cell_basis = get_data(get_fe_basis(test_space))
     cache = _point_to_cell_cache(KDTreeSearch(), Ω)
