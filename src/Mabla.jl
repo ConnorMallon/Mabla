@@ -18,6 +18,8 @@ export montecarlo
 
 include("PINNs/TrainableModels.jl")
 export FluxModel
+export GradientFluxModel
+export LaplacianFluxModel
 
 
 end
