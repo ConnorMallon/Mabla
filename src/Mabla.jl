@@ -8,6 +8,8 @@ using ForwardDiff, ReverseDiff
 using ChainRules, ChainRulesCore
 using DiffResults
 
+using ForwardDiff: GradientConfig, Chunk
+
 include("InverseProblems/InverseProblems.jl")
 include("PINNs/MonteCarloQuadratures.jl")
 
