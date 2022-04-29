@@ -172,9 +172,9 @@ struct GradientFluxModel{T<:FluxModel, S} <: Gridap.Fields.Field
     F = fm.fp
     input_dim = size(fm.nn_model[1].weight, 2)
     # should be same as the ambient dimension (counting in time, if needed)
-    const r = return_value(fm.nn_func, zero(Point{input_dim,F}))
+    r = return_value(fm.nn_func, zero(Point{input_dim,F}))
     x_repr = zeros(F, input_dim) # a representative for the input
-    const cfg = GradientConfig(fm.nn_func, x_repr, Chunk{input_dim}())
+    cfg = GradientConfig(fm.nn_func, x_repr, Chunk{input_dim}())
     # test the difference in time and memory between Chunks 1 and input_dim
     # for the whole PINN run and decide whether it would useful!
 
@@ -250,9 +250,9 @@ struct LaplacianFluxModel{T<:FluxModel, S} <: Gridap.Fields.Field
     F = fm.fp
     input_dim = size(fm.nn_model[1].weight, 2)
     # should be same as the ambient dimension (counting in time, if needed)
-    const r = return_value(fm.nn_func, zero(Point{input_dim,F}))
+    r = return_value(fm.nn_func, zero(Point{input_dim,F}))
     x_repr = zeros(F, input_dim) # a representative for the input
-    const cfg = HessianConfig(fm.nn_func, x_repr, Chunk{input_dim}())
+    cfg = HessianConfig(fm.nn_func, x_repr, Chunk{input_dim}())
     # test the difference in time and memory between Chunks 1 and input_dim
     # for the whole PINN run and decide whether it would useful!
 
