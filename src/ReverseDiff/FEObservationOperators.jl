@@ -1,10 +1,19 @@
-struct FEObservationOperator
-  obs_points::AbstractVector{<:Gridap.Point}
-  test_space::UnconstrainedFESpace
+"""
+Store ingredients for computing the observation error vector
+
+# Fields
+- obs_points: A vector of observation points.
+- test_space: The test FE space.
+- cell_to_points: The mapping from cell to the points within it.
+- cell_to_weights: The mapping from cell to the dof value weights of the points within it.
+"""
+struct FEObservationOperator{A<:AbstractVector{<:Gridap.Point},B<:UnconstrainedFESpace}
+  obs_points::A
+  test_space::B
   cell_to_points
   cell_to_weights
 
-  function FEObservationOperator(points, test_space)
+  function FEObservationOperator(points::A, test_space::B) where {A,B}
     Ω = get_triangulation(test_space)
     cell_basis = get_data(get_fe_basis(test_space))
     cache = _point_to_cell_cache(KDTreeSearch(), Ω)
@@ -16,13 +25,15 @@ struct FEObservationOperator
     inv_map = lazy_map(inverse_map, cell_map)
     cell_xs_at_ref_space = lazy_map(evaluate, inv_map, cell_to_xs)
     cell_to_weights = lazy_map(evaluate, cell_basis, cell_xs_at_ref_space)
-    new(points, test_space, cell_to_points, cell_to_weights)
+    new{A,B}(points, test_space, cell_to_points, cell_to_weights)
   end
 end
 
 """
 Given the free dof values, evaluate the analytic values at observation points.
-  `ufree` is the free dof values.
+
+# Arguments
+- ufree: A vector of free dof values.
 """
 function (operator::FEObservationOperator)(ufree)
   uh = FEFunction(operator.test_space, ufree)
@@ -53,8 +64,10 @@ end
 
 """
 Given the free and Dirichlet dof values, evaluate the analytic values at observation points.
-  `ufree` is the free dof values,
-  `udiri` is the dof values on Dirichlet boundary.
+
+# Arguments
+- ufree: A vector of the free dof values,
+- udiri: A vector of the dof values on Dirichlet boundary.
 """
 function (operator::FEObservationOperator)(ufree, udiri)
   uh = FEFunction(operator.test_space, ufree, udiri)
@@ -98,18 +111,18 @@ end
 
 function compute_pullbacks!(cell_to_weights, cell_to_dof_ids, cell_to_points, analytic_v̄als, ūfree, ūdiri=nothing)
   compute_ūdiri = ūdiri !== nothing
-  cache = array_cache(cell_to_weights)
+  wcache, dcache = array_cache(cell_to_weights), array_cache(cell_to_dof_ids)
   for icell in eachindex(cell_to_weights)
-    weights = getindex!(cache, cell_to_weights, icell)
+    weights = getindex!(wcache, cell_to_weights, icell)
+    dof_ids = getindex!(dcache, cell_to_dof_ids, icell)
     points = cell_to_points[icell]
-    dof_ids = cell_to_dof_ids[icell]
 
     for idof in eachindex(dof_ids)
       dof_id = dof_ids[idof]
       if dof_id > 0
-        ūfree[dof_id] += analytic_v̄als[points] ⋅ weights[:, idof]
+        ūfree[dof_id] += view(analytic_v̄als, points) ⋅ view(weights, :, idof)
       elseif compute_ūdiri
-        ūdiri[-dof_id] += analytic_v̄als[points] ⋅ weights[:, idof]
+        ūdiri[-dof_id] += view(analytic_v̄als, points) ⋅ view(weights, :, idof)
       end
     end
   end

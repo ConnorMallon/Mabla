@@ -24,8 +24,8 @@ import FillArrays: Fill
 include("FEObservationOperators.jl")
 export FEObservationOperator
 
-include("ParamFunctionInterpolators.jl")
-export ParamFunctionInterpolator
+include("ParamFuncFEInterpolators.jl")
+export ParamFuncFEInterpolator
 
 include("ResidualCalculators.jl")
 export ResidualCalculator
