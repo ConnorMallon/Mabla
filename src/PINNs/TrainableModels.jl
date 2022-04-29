@@ -214,8 +214,8 @@ end
 
 function Gridap.Arrays.evaluate!(c,f::GradientFluxModel,x::AbstractVector{<:Point{D}}) where D
   cf, cx, cc = c # cc not being used
-  Gridap.Arrays.setsize!(cf,(D,length(x))) # works if FluxModel returns scalar
-  # Gridap.Arrays.setsize!(cf,size(x))
+  # Gridap.Arrays.setsize!(cf,(D,length(x)))
+  Gridap.Arrays.setsize!(cf,size(x)) # works only if FluxModel returns scalar?
   # is the above correct? This should be based on the return type of FluxModel
   Gridap.Arrays.setsize!(cc,(D,length(x)))
 
