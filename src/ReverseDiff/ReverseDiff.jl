@@ -7,7 +7,7 @@ import Gridap: assemble_vector, lazy_map, ⋅
 import Gridap: num_free_dofs, num_dirichlet_dofs, num_cells, jacobian, get_array
 import Gridap: get_cell_dof_ids, get_cell_dof_values, get_triangulation
 import Gridap.FESpaces: _compute_cell_ids, _cell_vals
-import Gridap.FESpaces: DirichletFESpace, UnconstrainedFESpace
+import Gridap.FESpaces: DirichletFESpace
 import Gridap.FESpaces: get_free_dof_values, get_dirichlet_dof_values
 import Gridap.FESpaces: get_fe_space, get_fe_basis, interpolate_everywhere!
 import Gridap.Arrays: autodiff_array_jacobian, array_cache, getindex!, evaluate

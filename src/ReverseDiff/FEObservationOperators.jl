@@ -55,7 +55,7 @@ function ChainRulesCore.rrule(operator::FEObservationOperator, ufree)
     cell_to_dof_ids = get_cell_dof_ids(operator.test_space)
     cell_to_weights = operator.cell_to_weights
     cell_to_points = operator.cell_to_points
-    ūfree = zeros(eltype(ufree), num_free_dofs(operator.test_space))
+    ūfree = Vector{eltype(ufree)}(undef, num_free_dofs(operator.test_space))
     compute_pullbacks!(cell_to_weights, cell_to_dof_ids, cell_to_points, analytic_v̄als, ūfree)
     operator_tangent = Tangent{FEObservationOperator}(;
       obs_points=NoTangent(), test_space=NoTangent(),
@@ -89,8 +89,8 @@ function ChainRulesCore.rrule(operator::FEObservationOperator, ufree, udiri)
     cell_to_dof_ids = get_cell_dof_ids(operator.test_space)
     cell_to_weights = operator.cell_to_weights
     cell_to_points = operator.cell_to_points
-    ūfree = zeros(eltype(ufree), num_free_dofs(operator.test_space))
-    ūdiri = zeros(eltype(udiri), num_dirichlet_dofs(operator.test_space))
+    ūfree = Vector{eltype(ufree)}(undef, num_free_dofs(operator.test_space))
+    ūdiri = Vector{eltype(udiri)}(undef, num_dirichlet_dofs(operator.test_space))
     compute_pullbacks!(cell_to_weights, cell_to_dof_ids, cell_to_points, analytic_v̄als, ūfree, ūdiri)
     operator_tangent = Tangent{FEObservationOperator}(;
       obs_points=NoTangent(), test_space=NoTangent(),
