@@ -29,16 +29,34 @@ function ChainRulesCore.rrule(interpolator::ParamFuncFEInterpolator, p)
   ph_free_vals = interpolator(p)
 
   function p_to_ph_free_vals_pullback(p̄h_free_vals)
-    jac_raw = Gridap.gradient(p -> VectorValue(interpolator(p)), VectorValue(p))
-    jac = zeros(eltype(jac_raw), size(jac_raw))
-    for i in eachindex(jac_raw)
-      jac[i] = jac_raw[i]
-    end
-    p̄ = jac * p̄h_free_vals
+    Ph = interpolator.interpolation_space
+    weighted_p̄h_free_vals = _compute_weighted_p̄h_free_vals(p̄h_free_vals, Ph)
+    p̄h_diri_vals = zero_dirichlet_values(Ph)
+    p̄h = scatter_free_and_dirichlet_values(Ph, weighted_p̄h_free_vals, p̄h_diri_vals)
+    cell_jacobian = _compute_cellwise_jacobian(p, interpolator.func_of_p_and_x, Ph)
+    p̄ = sum(lazy_map(*, lazy_map(transpose, cell_jacobian), p̄h))
     interpolator_tangent = Tangent{ParamFuncFEInterpolator}(;
       interpolation_space=NoTangent(), func_of_p_and_x=NoTangent())
     return interpolator_tangent, p̄
   end
 
   return ph_free_vals, p_to_ph_free_vals_pullback
+end
+
+function _compute_cellwise_jacobian(p, func_of_p_and_x, Ph)
+  p_to_ph_free_vals(p) = _cell_vals(Ph, x -> func_of_p_and_x(first(p), x))
+  trian = get_triangulation(Ph)
+  cell_id, cell_p = collect(1:num_cells(trian)), Fill(p, num_cells(trian))
+  cell_jacobian = autodiff_array_jacobian(p_to_ph_free_vals, cell_p, cell_id)
+  cell_jacobian
+end
+
+function _compute_weighted_p̄h_free_vals(p̄h_free_vals, Ph)
+  cell_dof_ids = get_cell_dof_ids(Ph)
+  term, trian = DomainContribution(), get_triangulation(Ph)
+  cell_dof_id_count = lazy_map(Fill, Fill(1.0, num_cells(trian)), lazy_map(length, cell_dof_ids))
+  add_contribution!(term, trian, cell_dof_id_count)
+  p̄h_free_vals_weighted = Vector{eltype(p̄h_free_vals)}(undef, length(p̄h_free_vals))
+  p̄h_free_vals_weighted .= p̄h_free_vals ./ assemble_vector(term, Ph)
+  p̄h_free_vals_weighted
 end
