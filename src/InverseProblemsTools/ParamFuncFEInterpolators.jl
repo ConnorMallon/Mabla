@@ -1,9 +1,12 @@
 """
-Store the ingredients for interpolating a parametrized function
+An operator that given a set of parameter values
+of a parameterized mathematical function defined on
+the domain returns the free DoF values of the interpolated
+FE function.
 
 # Fields
-- interpolation_space: The FE space on which interpolates the function.
-- func_of_p_and_x: The parametrized function with parameters as first argument and spatial variable the second.
+- interpolation_space: The FE space on which to interpolate the parameterized function.
+- func_of_p_and_x: The parametrized function with parameters and spatial variable as 1st and 2nd arguments, resp.
 """
 struct ParamFuncFEInterpolator{A<:FESpace,B}
   interpolation_space::A
@@ -11,7 +14,7 @@ struct ParamFuncFEInterpolator{A<:FESpace,B}
 end
 
 """
-Discretize the parametrized function, and return the free dof values.
+Interpolate the parametrized function, and return the free DoF values.
 
 # Arguments
 - p: A vector of parameters.

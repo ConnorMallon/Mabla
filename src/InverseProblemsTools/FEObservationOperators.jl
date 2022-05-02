@@ -1,12 +1,14 @@
 """
-Store ingredients for computing the observation error vector
+An operator that given the DoF values of a FE function returns
+a global vector resulting from evaluating the function at a set
+of arbitrary observation points within the computational domain.
 
 # Fields
 - obs_points: A vector of observation points.
-- test_space: The test FE space.
-- cell_to_points: The mapping from cell to the points within it.
-- cell_w_points: The list of cells where there is at least one point within it.
-- cell_to_weights: The mapping from cell to the dof value weights of the points within it.
+- test_space: A test FE space.
+- cell_to_points: The mapping from triangulation cells to the points within it.
+- cell_w_points: The list of triangulation cells where there is at least one point within it.
+- cell_to_weights: FE space shape functions evaluated at observation points, stored cell-wise.
 """
 struct FEObservationOperator{A<:AbstractVector{<:Gridap.Point},
                              B<:FESpace,
@@ -45,87 +47,96 @@ struct FEObservationOperator{A<:AbstractVector{<:Gridap.Point},
 end
 
 """
-Given the free dof values, evaluate the analytic values at observation points.
+Given the free DoF values, evaluate the corresponding
+FE function at the observation points.
 
 # Arguments
-- ufree: A vector of free dof values.
+- ufree: A vector of free DoF values.
 """
 function (operator::FEObservationOperator)(ufree)
   uh = FEFunction(operator.test_space, ufree)
   val_type = eltype(eltype(operator.cell_to_weights))
-  analytic_vals = zeros(val_type, length(operator.obs_points))
-  compute_analytic_values!(analytic_vals,
-                           operator.cell_to_points,
-                           operator.cells_w_points,
-                           operator.cell_to_weights,
-                           get_cell_dof_values(uh))
-  analytic_vals
+  fe_function_at_points = zeros(val_type, length(operator.obs_points))
+  evaluate_fe_function_at_points!(fe_function_at_points,
+                                  operator.cell_to_points,
+                                  operator.cells_w_points,
+                                  operator.cell_to_weights,
+                                  get_cell_dof_values(uh))
+  fe_function_at_points
 end
 
 function ChainRulesCore.rrule(operator::FEObservationOperator, ufree)
-  analytic_vals = operator(ufree)
-
-  function ufree_to_analytic_vals_pullback(analytic_v̄als)
+  fe_function_at_points = operator(ufree)
+  function ufree_to_fe_function_at_points_pullback(adjoint_parent)
     cell_to_dof_ids = get_cell_dof_ids(operator.test_space)
     cell_to_weights = operator.cell_to_weights
     cell_to_points = operator.cell_to_points
     ūfree = Vector{eltype(ufree)}(undef, num_free_dofs(operator.test_space))
-    compute_pullbacks!(cell_to_weights, cell_to_dof_ids, cell_to_points, analytic_v̄als, ūfree)
+    compute_adjoints!(cell_to_weights,
+                       cell_to_dof_ids,
+                       cell_to_points,
+                       adjoint_parent,
+                       ūfree)
     operator_tangent = Tangent{FEObservationOperator}(;
       obs_points=NoTangent(), test_space=NoTangent(),
       cell_to_points=NoTangent(), cell_to_weights=NoTangent())
     return operator_tangent, ūfree
   end
-
-  return analytic_vals, ufree_to_analytic_vals_pullback
+  return fe_function_at_points, ufree_to_fe_function_at_points_pullback
 end
 
 """
-Given the free and Dirichlet dof values, evaluate the analytic values at observation points.
+Given the free and Dirichlet DoF values, evaluate the
+corresponding FE function at the observation points.
 
 # Arguments
-- ufree: A vector of the free dof values,
-- udiri: A vector of the dof values on Dirichlet boundary.
+- ufree: A vector of the free DoF values,
+- udiri: A vector of the DoF values on Dirichlet boundary.
 """
 function (operator::FEObservationOperator)(ufree, udiri)
   uh = FEFunction(operator.test_space, ufree, udiri)
   val_type = eltype(eltype(operator.cell_to_weights))
-  analytic_vals = zeros(val_type, length(operator.obs_points))
-  compute_analytic_values!(analytic_vals,
-                           operator.cell_to_points,
-                           operator.cells_w_points,
-                           operator.cell_to_weights,
-                           get_cell_dof_values(uh))
-  analytic_vals
+  fe_function_at_points = zeros(val_type, length(operator.obs_points))
+  evaluate_fe_function_at_points!(fe_function_at_points,
+                                  operator.cell_to_points,
+                                  operator.cells_w_points,
+                                  operator.cell_to_weights,
+                                  get_cell_dof_values(uh))
+  fe_function_at_points
 end
 
 function ChainRulesCore.rrule(operator::FEObservationOperator, ufree, udiri)
-  analytic_vals = operator(ufree, udiri)
-
-  function ufree_udiri_to_analytic_vals_pullback(analytic_v̄als)
+  fe_function_at_points = operator(ufree, udiri)
+  function ufree_udiri_to_fe_function_at_points_pull_back(adjoint_parent)
     cell_to_dof_ids = get_cell_dof_ids(operator.test_space)
     cell_to_weights = operator.cell_to_weights
-    cell_to_points = operator.cell_to_points
+    cell_to_points  = operator.cell_to_points
     ūfree = Vector{eltype(ufree)}(undef, num_free_dofs(operator.test_space))
     ūdiri = Vector{eltype(udiri)}(undef, num_dirichlet_dofs(operator.test_space))
-    compute_pullbacks!(cell_to_weights, cell_to_dof_ids, cell_to_points, analytic_v̄als, ūfree, ūdiri)
+    compute_adjoints!(cell_to_weights,
+                      cell_to_dof_ids,
+                      cell_to_points,
+                      operator.cells_w_points,
+                      adjoint_parent,
+                      ūfree,
+                      ūdiri)
     operator_tangent = Tangent{FEObservationOperator}(;
       obs_points=NoTangent(), test_space=NoTangent(),
       cell_to_points=NoTangent(), cell_to_weights=NoTangent())
     return operator_tangent, ūfree, ūdiri
   end
 
-  return analytic_vals, ufree_udiri_to_analytic_vals_pullback
+  return fe_function_at_points, ufree_udiri_to_fe_function_at_points_pull_back
 end
 
-function compute_analytic_values!(analytic_vals,
-                                  cell_to_points::Gridap.Arrays.Table,
-                                  cells_w_points,
-                                  cell_to_weights,
-                                  cell_to_dof_values)
+function evaluate_fe_function_at_points!(fe_function_at_points,
+                                         cell_to_points::Gridap.Arrays.Table,
+                                         cells_w_points,
+                                         cell_to_weights,
+                                         cell_to_dof_values)
   cell_evals = lazy_map(*, cell_to_weights, cell_to_dof_values)
   Gridap.FESpaces._free_and_dirichlet_values_fill!(
-      analytic_vals,
+      fe_function_at_points,
       nothing, # No Dirichlet values in the present scenario
       array_cache(cell_evals),
       array_cache(cell_to_points),
@@ -134,26 +145,58 @@ function compute_analytic_values!(analytic_vals,
       cells_w_points)
 end
 
-function compute_pullbacks!(cell_to_weights, cell_to_dof_ids, cell_to_points, analytic_v̄als, ūfree, ūdiri=nothing)
-  compute_ūdiri = ūdiri !== nothing
-  ūfree .= zero(eltype(ūfree))
-  if compute_ūdiri
-    ūdiri .= zero(eltype(ūdiri))
+# NOTE: This function is almost equivalent to
+# Gridap.FESpaces._free_and_dirichlet_values_fill!(...)
+# I would have liked to use this function, however, I could
+# not as here we need to accumulate, not to insert entries.
+function  _free_and_dirichlet_values_accum!(
+  free_vals,
+  cache_vals,
+  cache_dofs,
+  cell_vals,
+  cell_dofs,
+  cells,
+  dirichlet_vals=nothing)
+
+  free_vals .= zero(eltype(free_vals))
+  compute_dirichlet_vals = dirichlet_vals !== nothing
+  if compute_dirichlet_vals
+    dirichlet_vals .= zero(eltype(dirichlet_vals))
   end
 
-  wcache, dcache = array_cache(cell_to_weights), array_cache(cell_to_dof_ids)
-  for icell in eachindex(cell_to_weights)
-    weights = getindex!(wcache, cell_to_weights, icell)
-    dof_ids = getindex!(dcache, cell_to_dof_ids, icell)
-    points = cell_to_points[icell]
-
-    for idof in eachindex(dof_ids)
-      dof_id = dof_ids[idof]
-      if dof_id > 0
-        ūfree[dof_id] += view(analytic_v̄als, points) ⋅ view(weights, :, idof)
-      elseif compute_ūdiri
-        ūdiri[-dof_id] += view(analytic_v̄als, points) ⋅ view(weights, :, idof)
+  for cell in cells
+    vals = getindex!(cache_vals,cell_vals,cell)
+    dofs = getindex!(cache_dofs,cell_dofs,cell)
+    for (i,dof) in enumerate(dofs)
+      val = vals[i]
+      if dof > 0
+        free_vals[dof] += val
+      elseif compute_dirichlet_vals && dof < 0
+        dirichlet_vals[-dof] += val
+      else
+        Gridap.Helpers.@unreachable "dof ids either positive or negative, not zero"
       end
     end
   end
+
+end
+
+function compute_adjoints!(cell_to_weights,
+                            cell_to_dof_ids,
+                            cell_to_points,
+                            cells_w_points,
+                            adjoint_parent,
+                            ūfree,
+                            ūdiri=nothing)
+
+  cell_vals=lazy_map(transpose,lazy_map(Broadcasting(Reindex(adjoint_parent)),cell_to_points))
+  cell_vals_mul_weights=lazy_map(*,cell_vals, cell_to_weights)
+  _free_and_dirichlet_values_accum!(
+      ūfree,
+      array_cache(cell_vals_mul_weights),
+      array_cache(cell_to_dof_ids),
+      cell_vals_mul_weights,
+      cell_to_dof_ids,
+      cells_w_points,
+      ūdiri)
 end

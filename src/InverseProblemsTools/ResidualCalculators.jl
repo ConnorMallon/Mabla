@@ -1,10 +1,16 @@
 """
+An operator that given a sequence of arrays of free DoF values, with each array
+potentially corresponding to different FE spaces, returns the global
+residual vector corresponding to a given residual_form.
+
 Store ingredients for computing PDE residual vector.
 
 # Fields
-- assembly_space: An FE space on which assembles the residual vector.
-- interpolation_spaces: FE spaces on which interpolates the functions.
-- residual_form: A callable object to compute discretised residual.
+- assembly_space: A FE space on which to assemble the residual vector.
+- interpolation_spaces: The FE spaces to which the interpolated FE functions belong.
+- residual_form: A callable object (e.g., a Function) corresponding to the residual form.
+
+TO-DO: describe the expected interface for residual_form
 """
 struct ResidualCalculator{A<:FESpace,B<:Tuple{Vararg{FESpace}},C}
   assembly_space::A
