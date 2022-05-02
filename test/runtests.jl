@@ -1,11 +1,6 @@
 using Mabla
 using Test
 
-@testset "Mabla.jl" begin
-    # Write your tests here.
-	@test 1 == 1
-end
-
-@testset "ReverseDiffTests" begin
-  include("ReverseDiffTests/runtests.jl")
+@testset "InverseProblemsToolsTests" begin
+  include("InverseProblemsTools/runtests.jl")
 end
