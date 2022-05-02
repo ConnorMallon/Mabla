@@ -5,13 +5,19 @@ Store ingredients for computing the observation error vector
 - obs_points: A vector of observation points.
 - test_space: The test FE space.
 - cell_to_points: The mapping from cell to the points within it.
+- cell_w_points: The list of cells where there is at least one point within it.
 - cell_to_weights: The mapping from cell to the dof value weights of the points within it.
 """
-struct FEObservationOperator{A<:AbstractVector{<:Gridap.Point},B<:FESpace}
+struct FEObservationOperator{A<:AbstractVector{<:Gridap.Point},
+                             B<:FESpace,
+                             C<:Gridap.Arrays.Table,
+                             D,
+                             E}
   obs_points::A
   test_space::B
-  cell_to_points
-  cell_to_weights
+  cell_to_points::C
+  cells_w_points::D
+  cell_to_weights::E
 
   function FEObservationOperator(points::A, test_space::B) where {A,B}
     @assert !isa(test_space, TrialFESpace) """\n
@@ -24,12 +30,17 @@ struct FEObservationOperator{A<:AbstractVector{<:Gridap.Point},B<:FESpace}
     x_to_cell(x) = _point_to_cell!(cache, x)
     point_to_cell = map(x_to_cell, points)
     cell_to_points, _ = make_inverse_table(point_to_cell, num_cells(Ω))
+    cells_w_points=findall( (I)->(cell_to_points.ptrs[I+1]-cell_to_points.ptrs[I])!=0,
+                          1:length(cell_to_points.ptrs)-1 )
     cell_to_xs = lazy_map(Broadcasting(Reindex(points)), cell_to_points)
     cell_map = get_cell_map(Ω)
     inv_map = lazy_map(inverse_map, cell_map)
     cell_xs_at_ref_space = lazy_map(evaluate, inv_map, cell_to_xs)
     cell_to_weights = lazy_map(evaluate, cell_basis, cell_xs_at_ref_space)
-    new{A,B}(points, test_space, cell_to_points, cell_to_weights)
+    C=typeof(cell_to_points)
+    D=typeof(cells_w_points)
+    E=typeof(cell_to_weights)
+    new{A,B,C,D,E}(points, test_space, cell_to_points, cells_w_points, cell_to_weights)
   end
 end
 
@@ -43,8 +54,11 @@ function (operator::FEObservationOperator)(ufree)
   uh = FEFunction(operator.test_space, ufree)
   val_type = eltype(eltype(operator.cell_to_weights))
   analytic_vals = zeros(val_type, length(operator.obs_points))
-  compute_analytic_values!(analytic_vals, operator.cell_to_points,
-    operator.cell_to_weights, get_cell_dof_values(uh))
+  compute_analytic_values!(analytic_vals,
+                           operator.cell_to_points,
+                           operator.cells_w_points,
+                           operator.cell_to_weights,
+                           get_cell_dof_values(uh))
   analytic_vals
 end
 
@@ -77,8 +91,11 @@ function (operator::FEObservationOperator)(ufree, udiri)
   uh = FEFunction(operator.test_space, ufree, udiri)
   val_type = eltype(eltype(operator.cell_to_weights))
   analytic_vals = zeros(val_type, length(operator.obs_points))
-  compute_analytic_values!(analytic_vals, operator.cell_to_points,
-    operator.cell_to_weights, get_cell_dof_values(uh))
+  compute_analytic_values!(analytic_vals,
+                           operator.cell_to_points,
+                           operator.cells_w_points,
+                           operator.cell_to_weights,
+                           get_cell_dof_values(uh))
   analytic_vals
 end
 
@@ -101,16 +118,20 @@ function ChainRulesCore.rrule(operator::FEObservationOperator, ufree, udiri)
   return analytic_vals, ufree_udiri_to_analytic_vals_pullback
 end
 
-function compute_analytic_values!(analytic_vals, cell_to_points, cell_to_weights, cell_to_dof_values)
+function compute_analytic_values!(analytic_vals,
+                                  cell_to_points::Gridap.Arrays.Table,
+                                  cells_w_points,
+                                  cell_to_weights,
+                                  cell_to_dof_values)
   cell_evals = lazy_map(*, cell_to_weights, cell_to_dof_values)
-  cache = array_cache(cell_evals)
-  for icell in eachindex(cell_evals)
-    ipoints = cell_to_points[icell]
-    cevals = getindex!(cache, cell_evals, icell)
-    for i in eachindex(cevals)
-      analytic_vals[ipoints[i]] = cevals[i]
-    end
-  end
+  Gridap.FESpaces._free_and_dirichlet_values_fill!(
+      analytic_vals,
+      nothing, # No Dirichlet values in the present scenario
+      array_cache(cell_evals),
+      array_cache(cell_to_points),
+      cell_evals,
+      cell_to_points,
+      cells_w_points)
 end
 
 function compute_pullbacks!(cell_to_weights, cell_to_dof_ids, cell_to_points, analytic_v̄als, ūfree, ūdiri=nothing)
