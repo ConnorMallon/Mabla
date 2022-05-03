@@ -26,14 +26,15 @@ Compute the PDE residual vector.
 """
 function (cal::ResidualCalculator)(pfrees...)
   phs = map(FEFunction, cal.interpolation_spaces, pfrees)
-  rh = cal.residual_form(phs...)
+  rh = cal.residual_form(phs, get_fe_basis(cal.assembly_space))
   assemble_vector(rh, cal.assembly_space)
 end
 
 function ChainRulesCore.rrule(cal::ResidualCalculator, pfrees...)
   phs = map(FEFunction, cal.interpolation_spaces, pfrees)
-  phs_to_rh = cal.residual_form
-  rh = phs_to_rh(phs...)
+  dv = get_fe_basis(cal.assembly_space)
+  rh = cal.residual_form(phs, dv)
+  phs_to_rh(phs...) = cal.residual_form(phs, dv)
   triangulations = get_domains(rh)
   residual = assemble_vector(rh, cal.assembly_space)
 

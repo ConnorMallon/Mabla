@@ -31,9 +31,9 @@ end
   a(μh, uh, vh) = ∫(∇(vh) ⋅ (μh * ∇(uh)))dΩ
   l(γh, fh, vh) = ∫(γh * vh)dΓ + ∫(fh * vh)dΩ
 
-  function phs_to_rh(phs...)
+  function residual_form(phs, vh)
     μh, γh, fh, ∂uh, uh = phs
-    a(μh, uh + ∂uh, dv) - l(γh, fh, dv)
+    a(μh, uh + ∂uh, vh) - l(γh, fh, vh)
   end
 
   ∂V0 = DirichletFESpace(V0)
@@ -46,7 +46,7 @@ end
   visc_interpolator = ParamFuncFEInterpolator(Ph, p_x_to_μ)
   neum_interpolator = ParamFuncFEInterpolator(Ph, p_x_to_γ)
   force_interpolator = ParamFuncFEInterpolator(Ph, p_x_to_f)
-  residual_cal = ResidualCalculator(V0, (Ph, Ph, Ph, ∂V0, V0), phs_to_rh)
+  residual_cal = ResidualCalculator(V0, (Ph, Ph, Ph, ∂V0, V0), residual_form)
   obs_operator = FEObservationOperator(obs_points, V0)
 
   function J(p⃗_visc, p⃗_neum, p⃗_force, p⃗_diri, u⃗_free)
