@@ -21,5 +21,8 @@ export FluxModel
 export GradientFluxModel
 export LaplacianFluxModel
 
+include("PINNs/TrainableModelCellFields.jl")
+export TrainableModelCellField
+
 
 end
