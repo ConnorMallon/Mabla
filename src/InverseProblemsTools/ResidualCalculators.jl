@@ -9,8 +9,8 @@ Store ingredients for computing PDE residual vector.
 - assembly_space: A FE space on which to assemble the residual vector.
 - interpolation_spaces: The FE spaces to which the interpolated FE functions belong.
 - residual_form: A callable object (e.g., a Function) corresponding to the residual form.
-
-TO-DO: describe the expected interface for residual_form
+  The signature of residual_form is assumed to be residual_form(phs,vh), where phs is a
+  tuple of FE functions, and vh is a FE test basis.
 """
 struct ResidualCalculator{A<:FESpace,B<:Tuple{Vararg{FESpace}},C}
   assembly_space::A
