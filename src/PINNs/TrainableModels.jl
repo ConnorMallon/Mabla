@@ -152,6 +152,8 @@ function _gradient(f::Function,x::Point,fx::Number,cfg::GradientConfig)
 end
 
 # # TO DO: have DiffReults API here to use the local order derivatives and primal
+# # TO DO: Use the Gridap machinery of FieldGradient API to go the below
+# which can reuse the caches and cfg map etc
 # # For this we can have the phys_grad_nn_func return both gradient and primal
 # # similarly laplacian can return gradient and primal along with laplacian
 # # we might have to return a Struct -- TO DO: have to discuss about this
@@ -164,11 +166,11 @@ struct GradientFluxModel{S} <: Gridap.Fields.Field
     r = sum(fm.nn_model(zeros(T,input_dim)))
 
     x_repr = zeros(T, input_dim) # a representative for the input
-    cfg = GradientConfig(fm.nn_model, x_repr, Chunk{input_dim}())
+    cfg = GradientConfig(x->sum(fm.nn_model(get_array(x))), x_repr, Chunk{input_dim}())
     # test the difference in time and memory between Chunks 1 and input_dim
     # for the whole PINN run and decide whether it would useful!
 
-    phys_grad_nn_func(x) = _gradient(x->sum(fm.nn_model(get_array(x))), x, r, cfg)
+    phys_grad_nn_func(x) = _gradient(y->sum(fm.nn_model(get_array(y))), x, r, cfg)
     # return value for a particualr nn_func remains same over the whole run
     # it might be be unneccessary to go through that path every single time
     S = typeof(phys_grad_nn_func)
@@ -225,68 +227,74 @@ end
 
 # to use HessianConfig, it is better to directly use hessian here
 # rather than the approach followed in Gridap
-function _laplacian(f::Function,x::Point,fx::Number,cfg::HessianConfig)
-  tr(ForwardDiff.hessian(f, get_array(x), cfg))
+function _hessian(f::Function,x::Point,fx::Number,cfg::HessianConfig)
+  TensorValue(ForwardDiff.hessian(f, get_array(x), cfg))
 end
 
-# TO DO: In also GradientFluxModel and LaplacianFluxModel
-# share ForwardDiff config for Gradient and Laplacian etc for all FluxModel
+# TO DO: In also GradientFluxModel and HessianFluxModel
+# share ForwardDiff config for Gradient and Hessian etc for all FluxModel
 # try to have something similar to the autodiff_array_ family to share
 # various aspects of ForwardDiff API storage
-struct LaplacianFluxModel{S} <: Gridap.Fields.Field
-  phys_laplacian_nn_func::S
-  function LaplacianFluxModel(fm::FluxModel{T}) where T
+struct HessianFluxModel{S} <: Gridap.Fields.Field
+  phys_hessian_nn_func::S
+  function HessianFluxModel(fm::FluxModel{T}) where T
     input_dim = size(fm.nn_model[1].weight, 2)
     # should be same as the ambient dimension (counting in time, if needed)
-    r = fm.nn_model(zeros(T,input_dim))
+    r = sum(fm.nn_model(zeros(T,input_dim)))
     x_repr = zeros(T, input_dim) # a representative for the input
-    cfg = HessianConfig(fm.nn_model, x_repr, Chunk{input_dim}())
+    cfg = HessianConfig(x->sum(fm.nn_model(get_array(x))), x_repr, Chunk{input_dim}())
     # test the difference in time and memory between Chunks 1 and input_dim
     # for the whole PINN run and decide whether it would useful!
 
-    phys_laplacian_nn_func(x) = _laplacian(fm.nn_model, x, r, cfg)
+    phys_hessian_nn_func(x) = _hessian(y->sum(fm.nn_model(get_array(y))), x, r, cfg)
     # return value for a particualr nn_func remains same over the whole run
     # it might be be unneccessary to go through that path every single time
-    S = typeof(phys_laplacian_nn_func)
-    new{S}(phys_laplacian_nn_func)
+    S = typeof(phys_hessian_nn_func)
+    new{S}(phys_hessian_nn_func)
   end
 end
 
-function Gridap.laplacian(m::FluxModel)
-  LaplacianFluxModel(m)
+function Gridap.∇∇(m::FluxModel)
+  HessianFluxModel(m)
 end
 
-function Gridap.Arrays.return_cache(f::LaplacianFluxModel,x::Point)
+function Gridap.Arrays.return_cache(f::HessianFluxModel,x::Point)
   return nothing
 end
 
-function Gridap.Arrays.evaluate!(c,f::LaplacianFluxModel,x::Point)
-  f.phys_laplacian_nn_func(x)
+function Gridap.Arrays.evaluate!(c,f::HessianFluxModel,x::Point)
+  f.phys_hessian_nn_func(x)
 end
 
-function Gridap.Arrays.return_cache(f::LaplacianFluxModel,x::AbstractVector{<:Point})
+function Gridap.Arrays.return_cache(f::HessianFluxModel,x::AbstractVector{<:Point})
  T=Gridap.Arrays.return_type(f,x[1])
- cf=Gridap.Arrays.CachedArray(T,1)              # 1. Where we are going to store the result
- # cx=Gridap.Arrays.array_cache(x)                # 2. The cache to go over the entries of x efficiently
- cc=Gridap.Arrays.CachedArray(eltype(x[1]),2)   # 3. Where we are going to store the result of
-                                  #    transforming x into flux-friendly format
- cf,cx,cc # is cc required here?
+ cf=Gridap.Arrays.CachedArray(T,1)  # 1. Where we are going to store the result
+ cx=Gridap.Arrays.array_cache(x)
+ # 2. The cache to go over the entries of x efficiently
+ cf,cx
 end
 
-function Gridap.Arrays.evaluate!(c,f::LaplacianFluxModel,x::AbstractVector{<:Point{D}}) where D
-  cf, cx, cc = c # cc not being used
+function Gridap.Arrays.evaluate!(c,f::HessianFluxModel,x::AbstractVector{<:Point{D}}) where D
+  cf, cx = c # cc not being used
   Gridap.Arrays.setsize!(cf,size(x)) # works only if FluxModel returns scalar?
-  Gridap.Arrays.setsize!(cc,(D,length(x)))
 
-  # For fixed set of points this is unneccessary repeat
-  # for instance fixed quadrature and test set or the plotting set
-  # Transform Gridap storage of points to Flux storage format
   for i in 1:length(x)
     xi = Gridap.Arrays.getindex!(cx,x,i)
-    cf.array[i] = f.phys_laplacian_nn_func(xi) # works only if FluxModel is
+    cf.array[i] = f.phys_hessian_nn_func(xi) # works only if FluxModel is
     # a scalar valued function
-    # evaluation of FluxGradient on a matrix is doesn't inherit the
-    # efficiency properties from that of the FluxModel
   end
   cf.array
 end
+
+#=
+Some notes on why laplacian is not working for the TrainableModelCellField
+
+The problem is when the Gridap.laplacian is called it is asking to perform
+∇∇ operator for each Field of the CellField, we haven't defined the ∇∇
+operation which is equivalent to Hessian
+
+In case of gradient is just evaluating gradient of Trainable model for which
+we already have written the method that it dispatches to.
+
+So instead of laplacian we need to have a method overloading ∇∇
+=#

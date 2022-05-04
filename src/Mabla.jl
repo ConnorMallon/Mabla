@@ -19,10 +19,11 @@ export montecarlo
 include("PINNs/TrainableModels.jl")
 export FluxModel
 export GradientFluxModel
-export LaplacianFluxModel
+export HessianFluxModel
 
 include("PINNs/TrainableModelCellFields.jl")
 export TrainableModelCellField
 
+include("PINNs/CellWiseNNAutoDiff.jl")
 
 end
