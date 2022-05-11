@@ -194,7 +194,7 @@ function run_pinn()
   cell_array=collect(lazy_map(FluxModel,[single_cell_NNmodel() for i=1:num_cells(model)]))
   uh = TrainableModelCellField(cell_array,Ω,ReferenceDomain())
   Gridap.laplacian(uh)(Point(0.1))
-  return 0;
+
   # grad_uh=Gridap.gradient(uh)
   # x=get_cell_points(dΩ.quad)
   # grad_uh_x=grad_uh(x)

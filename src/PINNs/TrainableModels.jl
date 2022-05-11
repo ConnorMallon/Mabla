@@ -254,6 +254,10 @@ struct HessianFluxModel{S} <: Gridap.Fields.Field
   end
 end
 
+function Gridap.laplacian(m::FluxModel)
+  Gridap.tr(Gridap.∇∇(m))
+end
+
 function Gridap.∇∇(m::FluxModel)
   HessianFluxModel(m)
 end
@@ -286,7 +290,8 @@ function Gridap.Arrays.evaluate!(c,f::HessianFluxModel,x::AbstractVector{<:Point
   cf.array
 end
 
-#=
+#= Fixed this! Have a HessianFluxModel to return the hessian
+
 Some notes on why laplacian is not working for the TrainableModelCellField
 
 The problem is when the Gridap.laplacian is called it is asking to perform
@@ -297,4 +302,52 @@ In case of gradient is just evaluating gradient of Trainable model for which
 we already have written the method that it dispatches to.
 
 So instead of laplacian we need to have a method overloading ∇∇
+=#
+
+#= Working directly with AutoDiff packages
+
+function testfunction_usual(θ)
+  Mabla.update_models!(uh,θ)
+  testfunc(uh)
+end
+
+
+julia> ForwardDiff.gradient(testfunction_usual, θ)
+ERROR: MethodError: no method matching update_models!(::TrainableModelCellField{Float32, ReferenceDomain, FluxModel{Float32, Chain{Tuple{Dense{typeof(tanh), Matrix{Float32}, Vector{Float32}}, Dense{typeof(tanh), Matrix{Float32}, Vector{Float32}}, Dense{typeof(identity), Matrix{Float32}, Vector{Float32}}}}, Flux.var"#66#68"{Chain{Tuple{Dense{typeof(tanh), Matrix{Float32}, Vector{Float32}}, Dense{typeof(tanh), Matrix{Float32}, Vector{Float32}}, Dense{typeof(identity), Matrix{Float32}, Vector{Float32}}}}}, Int64}}, ::Vector{ForwardDiff.Dual{ForwardDiff.Tag{typeof(testfunction_usual), Float32}, Float32, 12}})
+Closest candidates are:
+  update_models!(::TrainableModelCellField{T}, ::AbstractVector{T}) where T at ~/Documents/Special/PhD-learning-work-notes/Work/BadiaLab/Mabla.jl/src/PINNs/TrainableModelCellFields.jl:63
+Stacktrace:
+ [1] testfunction_usual(θ::Vector{ForwardDiff.Dual{ForwardDiff.Tag{typeof(testfunction_usual), Float32}, Float32, 12}})
+   @ Main ./REPL[27]:2
+ [2] chunk_mode_gradient(f::typeof(testfunction_usual), x::Vector{Float32}, cfg::ForwardDiff.GradientConfig{ForwardDiff.Tag{typeof(testfunction_usual), Float32}, Float32, 12, Vector{ForwardDiff.Dual{ForwardDiff.Tag{typeof(testfunction_usual), Float32}, Float32, 12}}})
+   @ ForwardDiff ~/.julia/packages/ForwardDiff/jJIvy/src/gradient.jl:150
+ [3] gradient(f::Function, x::Vector{Float32}, cfg::ForwardDiff.GradientConfig{ForwardDiff.Tag{typeof(testfunction_usual), Float32}, Float32, 12, Vector{ForwardDiff.Dual{ForwardDiff.Tag{typeof(testfunction_usual), Float32}, Float32, 12}}}, ::Val{true})
+   @ ForwardDiff ~/.julia/packages/ForwardDiff/jJIvy/src/gradient.jl:21
+ [4] gradient(f::Function, x::Vector{Float32}, cfg::ForwardDiff.GradientConfig{ForwardDiff.Tag{typeof(testfunction_usual), Float32}, Float32, 12, Vector{ForwardDiff.Dual{ForwardDiff.Tag{typeof(testfunction_usual), Float32}, Float32, 12}}}) (repeats 2 times)
+   @ ForwardDiff ~/.julia/packages/ForwardDiff/jJIvy/src/gradient.jl:17
+ [5] top-level scope
+   @ REPL[29]:1
+ [6] top-level scope
+   @ ~/.julia/packages/CUDA/Uurn4/src/initialization.jl:52
+
+julia> using ReverseDiff
+
+julia> ReverseDiff.gradient(testfunction_usual,θ)
+ERROR: MethodError: no method matching update_models!(::TrainableModelCellField{Float32, ReferenceDomain, FluxModel{Float32, Chain{Tuple{Dense{typeof(tanh), Matrix{Float32}, Vector{Float32}}, Dense{typeof(tanh), Matrix{Float32}, Vector{Float32}}, Dense{typeof(identity), Matrix{Float32}, Vector{Float32}}}}, Flux.var"#66#68"{Chain{Tuple{Dense{typeof(tanh), Matrix{Float32}, Vector{Float32}}, Dense{typeof(tanh), Matrix{Float32}, Vector{Float32}}, Dense{typeof(identity), Matrix{Float32}, Vector{Float32}}}}}, Int64}}, ::ReverseDiff.TrackedArray{Float32, Float32, 1, Vector{Float32}, Vector{Float32}})
+Closest candidates are:
+  update_models!(::TrainableModelCellField{T}, ::AbstractVector{T}) where T at ~/Documents/Special/PhD-learning-work-notes/Work/BadiaLab/Mabla.jl/src/PINNs/TrainableModelCellFields.jl:63
+Stacktrace:
+ [1] testfunction_usual(θ::ReverseDiff.TrackedArray{Float32, Float32, 1, Vector{Float32}, Vector{Float32}})
+   @ Main ./REPL[27]:2
+ [2] ReverseDiff.GradientTape(f::typeof(testfunction_usual), input::Vector{Float32}, cfg::ReverseDiff.GradientConfig{ReverseDiff.TrackedArray{Float32, Float32, 1, Vector{Float32}, Vector{Float32}}})
+   @ ReverseDiff ~/.julia/packages/ReverseDiff/Z4pL0/src/api/tape.jl:199
+ [3] gradient(f::Function, input::Vector{Float32}, cfg::ReverseDiff.GradientConfig{ReverseDiff.TrackedArray{Float32, Float32, 1, Vector{Float32}, Vector{Float32}}}) (repeats 2 times)
+   @ ReverseDiff ~/.julia/packages/ReverseDiff/Z4pL0/src/api/gradients.jl:22
+ [4] top-level scope
+   @ REPL[31]:1
+ [5] top-level scope
+   @ ~/.julia/packages/CUDA/Uurn4/src/initialization.jl:52
+
+
+
 =#
