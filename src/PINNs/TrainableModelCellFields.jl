@@ -1,5 +1,5 @@
-struct TrainableModelCellField{T,DS,M<:TrainableModel} <: CellField
-  θ::Vector{T} # Global vector of Trainable Model Parameters
+mutable struct TrainableModelCellField{DS,M<:TrainableModel} <: CellField
+  θ::AbstractVector{<:Real} # Global vector of Trainable Model Parameters
 
   # We decided to have a Vector (instead of AbstractVector)
   # here for safety reasons. Namely, the user might be able
@@ -13,15 +13,15 @@ struct TrainableModelCellField{T,DS,M<:TrainableModel} <: CellField
   trian::Triangulation
   domain_style::DS
   function TrainableModelCellField(
-    cell_field::Vector{<:TrainableModel{T}},
+    cell_field::Vector{<:TrainableModel},
     trian::Triangulation,
-    domain_style::DomainStyle) where T
+    domain_style::DomainStyle)
     cell_wise_num_params = collect(lazy_map(num_params,cell_field))
-    θ = Vector{T}(undef,sum(cell_wise_num_params))
+    θ = Vector{Real}(undef,sum(cell_wise_num_params))
     update_global_params!(θ,cell_field,cell_wise_num_params)
     DS = typeof(domain_style)
     M  = eltype(cell_field)
-    new{T,DS,M}(θ,
+    new{DS,M}(θ,
               Gridap.Fields.MemoArray(cell_field),
               cell_wise_num_params,
               trian,
@@ -45,8 +45,8 @@ function update_global_params!(θ,
 end
 
 function _update_models!(cell_field::Vector{<:TrainableModel},
-                         θ::AbstractVector{T},
-                         cell_wise_num_params) where T
+                         θ::AbstractVector,
+                         cell_wise_num_params)
   @Gridap.Helpers.check length(cell_field) == length(cell_wise_num_params)
   @Gridap.Helpers.check length(θ) == sum(cell_wise_num_params)
   cache=array_cache(cell_field)
@@ -61,9 +61,9 @@ function _update_models!(cell_field::Vector{<:TrainableModel},
 end
 
 function update_models!(
-  trainable_model_cell_field::TrainableModelCellField{T},
-  θ::AbstractVector{T}) where T
-  trainable_model_cell_field.θ .= θ
+  trainable_model_cell_field::TrainableModelCellField,
+  θ::AbstractVector)
+  trainable_model_cell_field.θ = θ
   _update_models!(trainable_model_cell_field.cell_field,
                   trainable_model_cell_field.θ,
                   trainable_model_cell_field.cell_wise_num_params)
@@ -77,7 +77,7 @@ end
 
 Gridap.CellData.get_data(f::TrainableModelCellField) = f.cell_field
 Gridap.Geometry.get_triangulation(f::TrainableModelCellField) = f.trian
-Gridap.CellData.DomainStyle(::Type{TrainableModelCellField{T,DS,M}}) where {T,DS,M} = DS()
+Gridap.CellData.DomainStyle(::Type{TrainableModelCellField{DS,M}}) where {DS,M} = DS()
 num_global_params(m::TrainableModelCellField)=length(m.θ)
 
 function get_cell_params_values(m::TrainableModelCellField)

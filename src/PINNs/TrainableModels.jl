@@ -33,8 +33,8 @@ end
   This Trainable model is specific to Flux.jl Dense Neural Networks
   (fully connected MLPs) and the related functionalities
 """
-mutable struct FluxModel{T,M,DM,N} <: TrainableModel{T}
-  nn_model    ::  M # of type Flux.Chain
+mutable struct FluxModel{T,DM,N} <: TrainableModel{T}
+  nn_model # of type Flux.Chain
   ds_nn_model :: DM # useful for reconstructing the model when θ changes
   nfree :: N # number of free parameters
 
@@ -48,13 +48,12 @@ mutable struct FluxModel{T,M,DM,N} <: TrainableModel{T}
   """
   function FluxModel(nn_model) # TO-THINK: type annotate?
     θ, ds_nn_model = Flux.destructure(nn_model)
-    T = eltype(θ)
     nfree = length(θ)
+    T = eltype(θ)
 
-    M  = typeof(nn_model)
     DM = typeof(ds_nn_model)
     N = typeof(nfree)
-    new{T,M,DM,N}(nn_model, ds_nn_model, nfree)
+    new{T,DM,N}(nn_model, ds_nn_model, nfree)
   end
 end
 
@@ -78,7 +77,7 @@ end
   have a cache vector to copy the parameters of a specific NN for
   updating the model
 """
-function update_model!(f::FluxModel{T}, ν::AbstractVector{T}) where T
+function update_model!(f::FluxModel, ν::AbstractVector)
   f.nn_model = f.ds_nn_model(ν)
 end
 
