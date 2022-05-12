@@ -304,7 +304,7 @@ we already have written the method that it dispatches to.
 So instead of laplacian we need to have a method overloading ∇∇
 =#
 
-#= Working directly with AutoDiff packages
+#= due to in-place copy doesn't work directly with AutoDiff packages
 
 function testfunction_usual(θ)
   Mabla.update_models!(uh,θ)

@@ -309,8 +309,6 @@ function run_pinn()
   display(fig1)
   display(fig2)
 end
-# At present somehow the laplacian is not hitting the laplacian that we
-# wrote of TrainableModelCellField
 
 function learn_FE_solution()
 

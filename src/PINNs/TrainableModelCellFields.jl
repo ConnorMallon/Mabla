@@ -68,6 +68,12 @@ function update_models!(
                   trainable_model_cell_field.θ,
                   trainable_model_cell_field.cell_wise_num_params)
 end
+# the above has problems with direct use of ForwardDiff on the whole loss
+# function with global θ being the input, it is sort of like the last resort
+# for ForwardDiff working with TrainableModelCellField. A big chunk size
+# can be chosen
+# the problem also exists at the TrainableModelCellField which is type
+# annotated for θ
 
 Gridap.CellData.get_data(f::TrainableModelCellField) = f.cell_field
 Gridap.Geometry.get_triangulation(f::TrainableModelCellField) = f.trian
