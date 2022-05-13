@@ -127,7 +127,6 @@ end
 
 y = rand(3)
 simple_func(y)
-ForwardDiff.gradient(simple_func, y)
 
 cfg_test = ForwardDiff.GradientConfig(nothing,y,ForwardDiff.Chunk{3}())
 cfg_test isa ForwardDiff.GradientConfig{Nothing}
@@ -143,4 +142,29 @@ ydual = simple_func(xdual) # this the same place the error occurs for
 # the TrainableModelCellField a(i_to_xdual)
 result = similar(y, ForwardDiff.valtype(ydual))
 
-result = ForwardDiff.extract_gradient!(cfg_type(cfg),result,ydual)
+result = ForwardDiff.extract_gradient!(cfg_type(cfg_test),result,ydual)
+
+# running with a tag and checking the result with FiniteDifferences and
+# also the derivatives by hand
+# also an important thing here is having a chunk size not the same
+# as the size of the input vector
+
+cfg_tag = ForwardDiff.GradientConfig(special_unique,y,ForwardDiff.Chunk{3}())
+cfg_tag isa ForwardDiff.GradientConfig{Nothing}
+function cfg_type(cfg::ForwardDiff.GradientConfig{T}) where T
+  T
+end
+cfg_type(cfg_tag)
+
+xdual = cfg_tag.duals
+ForwardDiff.seed!(xdual, y, cfg_tag.seeds)
+
+ydual = simple_func(xdual) # this the same place the error occurs for
+# the TrainableModelCellField a(i_to_xdual)
+result = similar(y, ForwardDiff.valtype(ydual))
+
+result = ForwardDiff.extract_gradient!(cfg_type(cfg_tag),result,ydual)
+ForwardDiff.gradient(simple_func, y)
+grad(central_fdm(10,1),simple_func,y)[1]
+# exact by hand gradient is cos.(y)
+cos.(y) # it matches with the above 
