@@ -149,7 +149,7 @@ result = ForwardDiff.extract_gradient!(cfg_type(cfg_test),result,ydual)
 # also an important thing here is having a chunk size not the same
 # as the size of the input vector
 
-cfg_tag = ForwardDiff.GradientConfig(special_unique,y,ForwardDiff.Chunk{3}())
+cfg_tag = ForwardDiff.GradientConfig(special_unique,y,ForwardDiff.Chunk{1}())
 cfg_tag isa ForwardDiff.GradientConfig{Nothing}
 function cfg_type(cfg::ForwardDiff.GradientConfig{T}) where T
   T
@@ -167,4 +167,27 @@ result = ForwardDiff.extract_gradient!(cfg_type(cfg_tag),result,ydual)
 ForwardDiff.gradient(simple_func, y)
 grad(central_fdm(10,1),simple_func,y)[1]
 # exact by hand gradient is cos.(y)
-cos.(y) # it matches with the above 
+cos.(y) # it matches with the above
+
+#= *** Important for future, for now runs
+restruction of @notimplementedif ForwardDiff.chunksize(cfg) != length(x)
+
+Chunk size not equals to the size of input array fails with the
+route Gridap has taken for AD in Autodiff.jl like we can see above
+the gradient has only one term matching with this procedure
+
+In our case the input vector i.e. the params of each cell FluxModel
+can be of the order 100-1000 which can put lot of pressure on the
+compiler may, and we ll have to check if it provides any advantage
+
+Have to check waht ForwardDiff is doing under the hood with respect
+to generating tags and also in regarding AD itself when Chunk size
+is not the same as the length of the input
+
+ForwardDiff seems to use two modes one is the vector mode and the
+other chunk mode gradients
+
+Instead of the path following in Gridap, wecan may be directly use
+ForwardDiff.Gradient as a lazy map for all mappings of contributions
+after Reindex-ing
+=#
