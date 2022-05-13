@@ -120,9 +120,27 @@ ForwardDiff.gradient(testfunc,x)
 # much more simpler case of the derivative to verify by hand
 
 function simple_func(y)
-  tmpfunc(x) = sum(x.*sin.(y))
+  tmpfunc(x) = sum(x .* sin.(y))
   x = [-1.,0.,1.]
-  sum(ForwardDiff.gradient(tmpfunc()))
+  sum(ForwardDiff.gradient(tmpfunc,x))
 end
 
 y = rand(3)
+simple_func(y)
+ForwardDiff.gradient(simple_func, y)
+
+cfg_test = ForwardDiff.GradientConfig(nothing,y,ForwardDiff.Chunk{3}())
+cfg_test isa ForwardDiff.GradientConfig{Nothing}
+function cfg_type(cfg::ForwardDiff.GradientConfig{T}) where T
+  T
+end
+cfg_type(cfg_test)
+
+xdual = cfg_test.duals
+ForwardDiff.seed!(xdual, y, cfg_test.seeds)
+
+ydual = simple_func(xdual) # this the same place the error occurs for
+# the TrainableModelCellField a(i_to_xdual)
+result = similar(y, ForwardDiff.valtype(ydual))
+
+result = ForwardDiff.extract_gradient!(cfg_type(cfg),result,ydual)
