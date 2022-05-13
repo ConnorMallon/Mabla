@@ -314,4 +314,29 @@ function learn_FE_solution()
 
 end
 
+
+model = CartesianDiscreteModel((0.,1.),(5,))
+m = Chain(Dense(1,10,tanh), Dense(10,10,tanh), Dense(10,1))
+cell_array = collect(lazy_map(FluxModel,[m for i in 1:num_cells(model)]))
+Ω = Triangulation(model)
+dΩ = Measure(Ω,2)
+uh = TrainableModelCellField(cell_array,Ω,ReferenceDomain())
+θ = uh.θ
+
+f(uh) = ∫(∇(uh)⋅∇(uh))*dΩ
+
+function loss(θ)
+  Mabla.update_models!(uh,θ)
+  sum(f(uh))
+end
+
+ForwardDiff.gradient(loss,θ) # can put big chunk size and compare
+# performance of the runs
+
+# would be good to have it working with ReverseDiff
+
+#=
+caused by: Cannot determine ordering of Dual tags ForwardDiff.Tag{Mabla.var"#8#11"{FluxModel{ForwardDiff.Dual{Nothing, Float32, 141}, Flux.var"#66#68"{Chain{Tuple{Dense{typeof(tanh), Matrix{ForwardDiff.Dual{Nothing, Float32, 141}}, Vector{ForwardDiff.Dual{Nothing, Float32, 141}}}, Dense{typeof(tanh), Matrix{ForwardDiff.Dual{Nothing, Float32, 141}}, Vector{ForwardDiff.Dual{Nothing, Float32, 141}}}, Dense{typeof(identity), Matrix{ForwardDiff.Dual{Nothing, Float32, 141}}, Vector{ForwardDiff.Dual{Nothing, Float32, 141}}}}}}, Int64}}, Float64} and Nothing
+=#
+
 # end
