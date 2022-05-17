@@ -1,5 +1,8 @@
 using ForwardDiff, Flux, LinearAlgebra
 using FiniteDifferences # to check the correctness of the gradient
+using Gridap, Mabla
+using Zygote
+using ReverseDiff
 
 m = Chain(Dense(1,1,tanh), Dense(1,1))
 θ,dsm = Flux.destructure(m)
@@ -77,7 +80,7 @@ end
 
 # repeat the strategy followed and test the result with usual
 # ForwardDiff.gradient and also with FiniteDifferences.jl
-
+p = reshape(x[i+1:i+length(p)], size(p))
 # a special_unique tag
 cfg = ForwardDiff.GradientConfig(special_unique,θ,ForwardDiff.Chunk{4}())
 cfg isa ForwardDiff.GradientConfig{Nothing}
@@ -180,7 +183,7 @@ In our case the input vector i.e. the params of each cell FluxModel
 can be of the order 100-1000 which can put lot of pressure on the
 compiler may, and we ll have to check if it provides any advantage
 
-Have to check waht ForwardDiff is doing under the hood with respect
+Have to check what ForwardDiff is doing under the hood with respect
 to generating tags and also in regarding AD itself when Chunk size
 is not the same as the length of the input
 
@@ -190,4 +193,87 @@ other chunk mode gradients
 Instead of the path following in Gridap, wecan may be directly use
 ForwardDiff.Gradient as a lazy map for all mappings of contributions
 after Reindex-ing
+
+For final testing purposes, along with the above we can have a usual
+Gridap FE calculation and also have an equivalent polynomial as a
+Neural Network with the same basis polynomials and can check the
+correctness for a simple functional involving grad and laplacian which
+could be calculated by hand
+
+Also an other thing is for single or double hidden layer NNs in 1D
+and for 2D with single hidden layer, we can find write down the derivative
+and gradient by hand and have it in the loss function and verify the
+above calculations, this can be combined along with FiniteDifferences
+verification so that there is no AD involved in the verification
+
+read about meta programming and generated functions with regards to
+generating a tag automatically when a nested derivative is called, before
+that we can test if replacing `nothing` in the Gridap Autodiff.jl with
+a dummy function can make it work. We can copt that file into this repos
+and make changes and use these news functions in the code and check
 =#
+
+# trying the Gridap way for copy! of Zygote
+
+m = Chain(Dense(1,1,tanh), Dense(1,1))
+θ,dsm = Flux.destructure(m)
+par = Flux.params(m)
+copy!(par,2*θ)
+
+function custom_copy!(ps::Params, x::AbstractVector)
+  @assert length(x) == sum(length(p) for p in ps)
+  i = 0
+  for p in ps
+    # p points to the arrays in ps, doing below makes it point else where
+    # p = reshape(x[i+1:i+length(p)], size(p)) # just = is not changing par
+    p .= reshape(x[i+1:i+length(p)], size(p)) # fails with duals due to in-place copy
+    i += length(p)
+  end
+  ps
+end
+
+function simple_eval(θ)
+  # copy!(par,θ) # doesn't work
+  custom_copy!(par,θ)
+  sum(m([Float32(0.1)]))
+end
+
+simple_eval(θ)
+cfg_tag = ForwardDiff.GradientConfig(special_unique,θ,ForwardDiff.Chunk{4}())
+xdual = cfg_tag.duals
+ForwardDiff.seed!(xdual, θ, cfg_tag.seeds)
+
+ydual = simple_eval(xdual)
+result = similar(θ, ForwardDiff.valtype(ydual))
+
+result = ForwardDiff.extract_gradient!(cfg_type(cfg_tag),result,ydual)
+ForwardDiff.gradient(simple_eval,θ)
+# it is wierd that the above results in zero gradient
+
+ReverseDiff.gradient(simple_eval,θ)
+
+x = rand(4)
+function test_copy(x)
+  # y = similar(x)
+  # y .= x
+  # y = x
+  y = zeros(4)
+  y = reshape(x, size(y))
+  sum(sin.(y))
+end
+
+ForwardDiff.gradient(test_copy,x)
+
+# _change_argument in FEAutodiff.jl creates a new CellField for evaluation
+# we can just replace the dofs once the CellField is created with dual
+# number compatibility. currently MemoArray has been disabled
+
+
+@time x = par[1] # no memory allocated
+x[1] = 2.0 # changes reflected, but this is in place
+par[1]
+
+y = 2*x
+x = 0.4*y
+par[1] # above is not reflected
+par[1] = x # not possible

@@ -10,7 +10,8 @@ function _gradient(f,uh::TrainableModelCellField,fuh::Gridap.CellData.DomainCont
     g = _change_argument(Gridap.gradient,f,trian,uh)
     cell_u = get_cell_params_values(uh)
     cell_id = Gridap.FESpaces._compute_cell_ids(uh,trian)
-    cell_grad = Gridap.Arrays.autodiff_array_gradient(g,cell_u,cell_id)
+    # cell_grad = Gridap.Arrays.autodiff_array_gradient(g,cell_u,cell_id)
+    cell_grad = Mabla.autodiff_array_gradient_tag(g,cell_u,cell_id)
     Gridap.CellData.add_contribution!(terms,trian,cell_grad)
   end
   terms

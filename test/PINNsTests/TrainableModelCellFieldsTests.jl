@@ -153,24 +153,28 @@ end
   # are far outside the reference cell
 
 function run_pinn()
-  # function f(x)
-  #   sin(10*x[1])
-  # end
-
-  # square wave
-  function f(x)
-    if x[1] < 1.0/3
-      return 0.0
-    elseif x[1] > 2.0/3
-      return 0.0
-    else
-      return 1.0
-    end
+  function u(x)
+    -100*sin(10*x[1])
   end
 
-  model = CartesianDiscreteModel((0.,1.), (5,))
+  function f(x)
+    sin(10*x[1])
+  end
+
+  # square wave
+  # function f(x)
+  #   if x[1] < 1.0/3
+  #     return 0.0
+  #   elseif x[1] > 2.0/3
+  #     return 0.0
+  #   else
+  #     return 1.0
+  #   end
+  # end
+
+  model = CartesianDiscreteModel((0.,1.), (2,))
   Ω     = Triangulation(model)
-  dΩ    = Measure(Ω, 20)
+  dΩ    = Measure(Ω, 100)
   Γ     = BoundaryTriangulation(Ω)
   dΓ    = Measure(Γ, 1)
   input_size         = num_dims(model)
@@ -217,22 +221,28 @@ function run_pinn()
   =#
   # we can try to split them for now
 
-  r_Ω(uh) = ∫(w1*(f + Gridap.laplacian(uh))*(f + Gridap.laplacian(uh)))*dΩ
-  r_Γ(uh) = ∫(w2*(f - uh)*(f - uh))*dΓ
-  r(uh) = r_Ω(uh) # + r_Γ(uh)
+  function r_Ω(uh)
+    tmp = (f + Gridap.laplacian(uh))
+    ∫(w1*tmp*tmp)*dΩ
+  end
+
+  function r_Γ(uh)
+    ∫(w2*(u-uh)*(u-uh))*dΓ
+  end
+
+  r(uh) = r_Γ(uh) + r_Ω(uh)
+
   # f(uh)=∫((uh)*(uh))dΩ
   # fuh=f(uh)
   # grad_fuh=Gridap.gradient(f,uh)
   # grad_fuh_arr=get_array(grad_fuh)
 
   function loss(uh)
-    ruh = r(uh)
-    sum(get_array(ruh))
+    sum(r_Ω(uh)) + sum(r_Γ(uh))
   end
 
   function grad_loss!(grad_θ, uh)
-    grad_ruh = get_array(Gridap.gradient(r_Ω,uh))
-               # + get_array(Gridap.gradient(r_Γ,uh))
+    grad_ruh = Gridap.CellData.get_contribution(Gridap.gradient(r,uh))
     s = 1
     cache = array_cache(grad_ruh)
     for cell = 1:length(grad_ruh)
@@ -244,14 +254,32 @@ function run_pinn()
     return grad_θ
   end
 
+  #=
+  function grad_loss!(grad_θ, uh)
+    grad_θ .= zero(eltype(grad_θ))
+    grad_r_uh=Gridap.gradient(r,uh)
+    for trian in get_domains(grad_r_uh)
+       cell_ids=_compute_cell_ids(uh,trian)
+       grad_ruh=get_contribution(grad_r_uh,trian)
+       cache = array_cache(grad_ruh)
+       for i in 1:lenngth(grad_ruh)
+          grad_ruh_cell = getindex!(cache, grad_ruh, i)
+          # Calculate s, e from cell_ids[i] (TO-DO)
+          view(grad_θ,s:e) .+= grad_ruh_cell
+       end
+    end
+    return grad_θ
+  end
+  =#
+
   gradθ = similar(uh.θ)
   gradθ = grad_loss!(gradθ, uh)
 
   loss(uh)
 
   function optimize!(uh)
-    num_epochs = 10_000
-    opt = ADAM(0.1)
+    num_epochs = 2_000
+    opt = ADAM(0.001)
 
     history_loss = zeros(Float64, num_epochs + 1)
     θ = uh.θ
@@ -261,11 +289,11 @@ function run_pinn()
     println("Strong residual start (", 0, "): ", history_loss[1])
 
     for i in 1:num_epochs
-      if(i == 200)  opt = ADAM(0.01) end
-      if(i == 800)  opt = ADAM(0.003) end
-      if(i == 1500) opt = ADAM(0.001) end
-      if(i == 3000) opt = ADAM(0.0003) end
-      if(i == 4000) opt = ADAM(0.0001) end
+      # if(i == 100)  opt = ADAM(0.01) end
+      # if(i == 300)  opt = ADAM(0.003) end
+      # if(i == 700) opt = ADAM(0.001) end
+      # if(i == 3000) opt = ADAM(0.0003) end
+      # if(i == 4000) opt = ADAM(0.0001) end
 
       grad_loss!(gradθ, uh)
       Flux.Optimise.update!(opt, θ, gradθ)
@@ -310,7 +338,7 @@ function run_pinn()
   display(fig2)
 end
 
-function learn_FE_solution()
+function learn_FE_solution() # or dG solution
 
 end
 
@@ -319,19 +347,29 @@ model = CartesianDiscreteModel((0.,1.),(5,))
 m = Chain(Dense(1,10,tanh), Dense(10,10,tanh), Dense(10,1))
 cell_array = collect(lazy_map(FluxModel,[m for i in 1:num_cells(model)]))
 Ω = Triangulation(model)
-dΩ = Measure(Ω,2)
+Γ = BoundaryTriangulation(model)
+Λ = SkeletonTriangulation(model)
+dΩ = Measure(Ω,5)
+dΓ = Measure(Γ,2)
+dΛ = Measure(Λ,4)
 uh = TrainableModelCellField(cell_array,Ω,ReferenceDomain())
 θ = uh.θ
 
-f(uh) = ∫(∇(uh)⋅∇(uh))*dΩ
+f(uh) = ∫(∇(uh)⋅∇(uh))*dΩ + ∫(uh*uh)*dΓ + ∫(jump(uh))*dΛ
 
 function loss(θ)
   Mabla.update_models!(uh,θ)
   sum(f(uh))
 end
-
-ForwardDiff.gradient(loss,θ) # can put big chunk size and compare
+cfg = ForwardDiff.GradientConfig(loss,θ,ForwardDiff.Chunk{141}())
+gradloss = ForwardDiff.gradient(loss,θ,cfg) # can put big chunk size and compare
 # performance of the runs
+# good, direct ForwardDiff works through the above
+# the think we have to check is to ForwardDiff on each cell
+# not going through low level API path that Gridap takes
+# but still we ll have to tell what to ignore and what to consider
+# the cell volume integral and boundary of the cell have to be considered
+# if cell is at boundary then boundary terms have to considered as well
 
 # would be good to have it working with ReverseDiff
 
