@@ -1,4 +1,4 @@
-module InverseProblemsTools 
+module InverseProblemsTools
 
 import Gridap
 import Gridap: FEFunction, FESpace, TrialFESpace, VectorValue
@@ -8,16 +8,19 @@ import Gridap: get_cell_dof_ids, get_cell_dof_values, get_triangulation
 import Gridap.FESpaces: _compute_cell_ids, _cell_vals, scatter_free_and_dirichlet_values
 import Gridap.FESpaces: DirichletFESpace, zero_dirichlet_values
 import Gridap.FESpaces: get_free_dof_values, get_dirichlet_dof_values
-import Gridap.FESpaces: get_fe_space, get_fe_basis, interpolate_everywhere!
+import Gridap.FESpaces: get_fe_space, get_fe_basis, get_fe_dof_basis
 import Gridap.Arrays: autodiff_array_jacobian, array_cache, getindex!, evaluate
 import Gridap.CellData: get_contribution, add_contribution!, _point_to_cell!
 import Gridap.CellData: make_inverse_table, _point_to_cell_cache, get_data, get_domains
 import Gridap.CellData: KDTreeSearch, Broadcasting, DomainContribution, Reindex
+import Gridap.CellData: get_cell_points
 import Gridap.Fields: inverse_map
 import Gridap.Geometry: get_cell_map
 import ChainRulesCore
 import ChainRulesCore: Tangent, NoTangent
 import FillArrays: Fill
+import Optimisers: Restructure, destructure
+import ReverseDiff, ForwardDiff
 
 
 include("FEObservationOperators.jl")
@@ -25,6 +28,7 @@ export FEObservationOperator
 
 include("ParamFuncFEInterpolators.jl")
 export ParamFuncFEInterpolator
+export DiffMode, forward_diff, reverse_diff, cellwise_diff
 
 include("ResidualCalculators.jl")
 export ResidualCalculator

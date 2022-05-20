@@ -2,6 +2,10 @@ using Mabla.InverseProblemsTools
 using Gridap
 using Test
 
+import Flux: Chain, Dense
+import Optimisers: destructure
+import ForwardDiff
+
 include("helpers.jl")
 
 
@@ -98,4 +102,25 @@ end
   ∂p_diri = compute_param_jacobian(p_x_to_u, p⃗_diri, ∂V0)
   ∂J_∂p_diri_manu = ∂p_diri * (K_diri' * r⃗ .+ W_diri' * e⃗)
   @test ∂J_∂p_diri_manu ≈ ∂J_∂p_diri_auto
+end
+
+@testset "it should take gradient wrt neural network parameters successfully" begin
+  u_nn = Dense(3, 1) ∘ Dense(2, 3, tanh)
+  θ0, u_nn_re = destructure(u_nn)
+  u_interpolator_fwd = ParamFuncFEInterpolator(V0, u_nn_re, 50, forward_diff)
+  u_interpolator_cel = ParamFuncFEInterpolator(V0, u_nn_re, -1, cellwise_diff)
+  u_interpolator_ful = ParamFuncFEInterpolator(V0, u_nn_re, -1, forward_diff)
+  u_interpolator_rev = ParamFuncFEInterpolator(V0, u_nn_re, 30, reverse_diff)
+
+  jac_θ_ref = ForwardDiff.jacobian(u_interpolator_fwd, θ0)
+  jac_θ_fwd = Zygote.jacobian(u_interpolator_fwd, θ0)[1]
+  jac_θ_cel = Zygote.jacobian(u_interpolator_cel, θ0)[1]
+  jac_θ_ful = Zygote.jacobian(u_interpolator_ful, θ0)[1]
+  jac_θ_rev = Zygote.jacobian(u_interpolator_rev, θ0)[1]
+
+  @test jac_θ_ref ≈ jac_θ_fwd
+  @test jac_θ_ref ≈ jac_θ_cel
+  @test jac_θ_ref ≈ jac_θ_ful
+
+  @test all(x -> abs2(x) < ϵ, jac_θ_ref - jac_θ_rev)
 end
