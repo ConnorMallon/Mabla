@@ -124,3 +124,24 @@ end
 
   @test all(x -> abs2(x) < ϵ, jac_θ_ref - jac_θ_rev)
 end
+
+@testset "it should work correctly with Raviart Thomas elements" begin
+  rt_reffe = ReferenceFE(raviart_thomas, Float64, 1)
+  rtV = FESpace(model, rt_reffe, conformity=:HDiv, dirichlet_tags=["dirichlet_points", "dirichlet_surfaces"])
+  rtU = TrialFESpace(rtV, VectorValue(1.0, 1.5))
+  u0 = rand(num_free_dofs(rtU))
+  u1 = u0[:]
+  obs_points = [[Point(x, y) for x in range(0, 1.0, 15), y in range(0, 1.0, 20)]...]
+  obs_operator = FEObservationOperator(obs_points, rtU)
+
+  @test obs_operator(u0) ≈ FEFunction(rtU, u0)(obs_points)
+
+  function j(u)
+    v⃗ = obs_operator(u)
+    v⃗ ⋅ v⃗
+  end
+
+  auto_grad = Zygote.gradient(j, u0)[1]
+  manu_grad = manu_gradient(j, u0)
+  @test sum(abs.(auto_grad - manu_grad) .< 1e-4) == length(u0)
+end

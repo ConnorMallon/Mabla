@@ -102,3 +102,18 @@ function compute_param_adjoint(func_of_p_and_x, param, ph_to_rh, r⃗, Ph, V0)
   pjac = assemble_matrix(jacobian(ph_to_rh, ph), Ph, V0)
   ∂p * pjac' * r⃗
 end
+
+function manu_gradient(f, x, ϵ=1e-6)
+  manu_grad = zeros(length(x))
+  x⁺, x⁻ = x[:], x[:]
+  for i in eachindex(manu_grad)
+    x⁺[i] += ϵ
+    x⁻[i] -= ϵ
+
+    manu_grad[i] = (f(x⁺) - f(x⁻)) / (2*ϵ)
+
+    x⁺[i] -= ϵ
+    x⁻[i] += ϵ
+  end
+  manu_grad
+end

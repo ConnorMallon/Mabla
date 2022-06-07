@@ -5,7 +5,7 @@ of arbitrary observation points within the computational domain.
 
 # Fields
 - obs_points: A vector of observation points.
-- test_space: A test FE space.
+- fe_space: An FE space where points belong to.
 - cell_to_points: The mapping from triangulation cells to the points within it.
 - cell_w_points: The list of triangulation cells where there is at least one point within it.
 - cell_to_weights: FE space shape functions evaluated at observation points, stored cell-wise.
@@ -16,15 +16,16 @@ struct FEObservationOperator{A<:AbstractVector{<:Gridap.Point},
                              D,
                              E}
   obs_points::A
-  test_space::B
+  fe_space::B
   cell_to_points::C
   cells_w_points::D
   cell_to_weights::E
 
-  function FEObservationOperator(points::A, test_space::B) where {A,B}
-    @assert !isa(test_space, TrialFESpace) """\n
-    It is not allowed to build an FEObservationOperator with a test space of type TrialFESpace!
-    """
+  function FEObservationOperator(points::A, fe_space::B) where {A,B}
+    test_space = fe_space
+    if isa(test_space, TrialFESpace)
+      test_space = fe_space.space
+    end
 
     Ω = get_triangulation(test_space)
     cell_basis = get_data(get_fe_basis(test_space))
@@ -42,7 +43,7 @@ struct FEObservationOperator{A<:AbstractVector{<:Gridap.Point},
     C=typeof(cell_to_points)
     D=typeof(cells_w_points)
     E=typeof(cell_to_weights)
-    new{A,B,C,D,E}(points, test_space, cell_to_points, cells_w_points, cell_to_weights)
+    new{A,B,C,D,E}(points, fe_space, cell_to_points, cells_w_points, cell_to_weights)
   end
 end
 
@@ -54,7 +55,7 @@ FE function at the observation points.
 - ufree: A vector of free DoF values.
 """
 function (operator::FEObservationOperator)(ufree)
-  uh = FEFunction(operator.test_space, ufree)
+  uh = FEFunction(operator.fe_space, ufree)
   val_type = eltype(eltype(operator.cell_to_weights))
   fe_function_at_points = zeros(val_type, length(operator.obs_points))
   evaluate_fe_function_at_points!(fe_function_at_points,
@@ -68,17 +69,18 @@ end
 function ChainRulesCore.rrule(operator::FEObservationOperator, ufree)
   fe_function_at_points = operator(ufree)
   function ufree_to_fe_function_at_points_pullback(adjoint_parent)
-    cell_to_dof_ids = get_cell_dof_ids(operator.test_space)
+    cell_to_dof_ids = get_cell_dof_ids(operator.fe_space)
     cell_to_weights = operator.cell_to_weights
     cell_to_points = operator.cell_to_points
-    ūfree = Vector{eltype(ufree)}(undef, num_free_dofs(operator.test_space))
+    ūfree = Vector{eltype(ufree)}(undef, num_free_dofs(operator.fe_space))
     compute_adjoints!(cell_to_weights,
                        cell_to_dof_ids,
                        cell_to_points,
+                       operator.cells_w_points,
                        adjoint_parent,
                        ūfree)
     operator_tangent = Tangent{FEObservationOperator}(;
-      obs_points=NoTangent(), test_space=NoTangent(),
+      obs_points=NoTangent(), fe_space=NoTangent(),
       cell_to_points=NoTangent(), cell_to_weights=NoTangent())
     return operator_tangent, ūfree
   end
@@ -94,7 +96,7 @@ corresponding FE function at the observation points.
 - udiri: A vector of the DoF values on Dirichlet boundary.
 """
 function (operator::FEObservationOperator)(ufree, udiri)
-  uh = FEFunction(operator.test_space, ufree, udiri)
+  uh = FEFunction(operator.fe_space, ufree, udiri)
   val_type = eltype(eltype(operator.cell_to_weights))
   fe_function_at_points = zeros(val_type, length(operator.obs_points))
   evaluate_fe_function_at_points!(fe_function_at_points,
@@ -108,11 +110,11 @@ end
 function ChainRulesCore.rrule(operator::FEObservationOperator, ufree, udiri)
   fe_function_at_points = operator(ufree, udiri)
   function ufree_udiri_to_fe_function_at_points_pull_back(adjoint_parent)
-    cell_to_dof_ids = get_cell_dof_ids(operator.test_space)
+    cell_to_dof_ids = get_cell_dof_ids(operator.fe_space)
     cell_to_weights = operator.cell_to_weights
     cell_to_points  = operator.cell_to_points
-    ūfree = Vector{eltype(ufree)}(undef, num_free_dofs(operator.test_space))
-    ūdiri = Vector{eltype(udiri)}(undef, num_dirichlet_dofs(operator.test_space))
+    ūfree = Vector{eltype(ufree)}(undef, num_free_dofs(operator.fe_space))
+    ūdiri = Vector{eltype(udiri)}(undef, num_dirichlet_dofs(operator.fe_space))
     compute_adjoints!(cell_to_weights,
                       cell_to_dof_ids,
                       cell_to_points,
@@ -121,7 +123,7 @@ function ChainRulesCore.rrule(operator::FEObservationOperator, ufree, udiri)
                       ūfree,
                       ūdiri)
     operator_tangent = Tangent{FEObservationOperator}(;
-      obs_points=NoTangent(), test_space=NoTangent(),
+      obs_points=NoTangent(), fe_space=NoTangent(),
       cell_to_points=NoTangent(), cell_to_weights=NoTangent())
     return operator_tangent, ūfree, ūdiri
   end
@@ -173,7 +175,7 @@ function  _free_and_dirichlet_values_accum!(
         free_vals[dof] += val
       elseif compute_dirichlet_vals && dof < 0
         dirichlet_vals[-dof] += val
-      else
+      elseif dof == 0
         Gridap.Helpers.@unreachable "dof ids either positive or negative, not zero"
       end
     end
@@ -200,3 +202,5 @@ function compute_adjoints!(cell_to_weights,
       cells_w_points,
       ūdiri)
 end
+
+Base.:*(a::VectorValue, b::VectorValue) = Gridap.dot(a, b)
