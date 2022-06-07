@@ -10,6 +10,7 @@ include("helpers.jl")
 
 
 const ϵ = 1e-10
+const δ∇ = 1e-6
 model, V0, Ω, dΩ, Γ, dΓ, n_Γ, dv = init_model(3)
 
 
@@ -63,45 +64,36 @@ end
     0.5(r⃗ ⋅ r⃗ + e⃗ ⋅ e⃗)
   end
 
-  u⃗_free = rand(num_free_dofs(V0))
   p⃗_visc, p⃗_neum, p⃗_force, p⃗_diri = rand(3) .+ 0.5, rand(3) .+ 0.5, rand(3) .+ 0.5, rand(3) .+ 0.5
+  u⃗_free = rand(num_free_dofs(V0))
+  u⃗_diri = interpolate_param_function(p_x_to_u, p⃗_diri, ∂V0)
   results = Zygote.withgradient(J, p⃗_visc, p⃗_neum, p⃗_force, p⃗_diri, u⃗_free)
   ∂J_∂p_visc_auto, ∂J_∂p_neum_auto, ∂J_∂p_force_auto, ∂J_∂p_diri_auto, ∂J_∂u_free_auto = results.grad
 
-  u⃗_diri = interpolate_param_function(p_x_to_u, p⃗_diri, ∂V0)
   uh = FEFunction(TrialFESpace(V0, 0.0), u⃗_free, u⃗_diri)
   μh = FEFunction(Ph, interpolate_param_function(p_x_to_μ, p⃗_visc, Ph))
   γh = FEFunction(Ph, interpolate_param_function(p_x_to_γ, p⃗_neum, Ph))
   fh = FEFunction(Ph, interpolate_param_function(p_x_to_f, p⃗_force, Ph))
-
-  phs_uh_to_rh(μh, γh, fh, uh) = a(μh, uh, dv) - l(γh, fh, dv)
-
-  K_diri = assemble_matrix((u, v) -> a(μh, u, v), ∂V0, V0)
   K_free = assemble_matrix((u, v) -> a(μh, u, v), V0, V0)
-  r⃗ = assemble_vector(phs_uh_to_rh(μh, γh, fh, uh), V0)
-  r̂ = K_free * u⃗_free + K_diri * u⃗_diri - assemble_vector(l(γh, fh, dv), V0)
-  @test r⃗ ≈ r̂
-
+  r⃗ = assemble_vector(a(μh, uh, dv) - l(γh, fh, dv), V0)
   W_free, W_diri = get_dofs_weights_matrix(uh, obs_points)
-  e⃗ = W_free * uh.free_values + W_diri * uh.dirichlet_values - obs_values
+  e⃗ = W_free * u⃗_free + W_diri * u⃗_diri - obs_values
   ∂J_∂u_free_manu = K_free' * r⃗ + W_free' * e⃗
+  ∂J_∂u_free_cdf = cdf_gradient(u -> J(p⃗_visc, p⃗_neum, p⃗_force, p⃗_diri, u), u⃗_free)
   @test ∂J_∂u_free_manu ≈ ∂J_∂u_free_auto
+  @test all(abs.(∂J_∂u_free_cdf - ∂J_∂u_free_auto) .< δ∇)
 
-  μh_to_rh(μ) = phs_uh_to_rh(μ, γh, fh, uh)
-  ∂J_∂p_visc_manu = compute_param_adjoint(p_x_to_μ, p⃗_visc, μh_to_rh, r⃗, Ph, V0)
-  @test ∂J_∂p_visc_manu ≈ ∂J_∂p_visc_auto
+  ∂J_∂p_visc_cdf = cdf_gradient(p -> J(p, p⃗_neum, p⃗_force, p⃗_diri, u⃗_free), p⃗_visc)
+  @test all(abs.(∂J_∂p_visc_auto - ∂J_∂p_visc_cdf) .< δ∇)
 
-  γh_to_rh(γ) = phs_uh_to_rh(μh, γ, fh, uh)
-  ∂J_∂p_neum_manu = compute_param_adjoint(p_x_to_γ, p⃗_neum, γh_to_rh, r⃗, Ph, V0)
-  @test ∂J_∂p_neum_manu ≈ ∂J_∂p_neum_auto
+  ∂J_∂p_neum_cdf = cdf_gradient(p -> J(p⃗_visc, p, p⃗_force, p⃗_diri, u⃗_free), p⃗_neum)
+  @test all(abs.(∂J_∂p_neum_auto - ∂J_∂p_neum_cdf) .< δ∇)
 
-  fh_to_rh(f) = phs_uh_to_rh(μh, γh, f, uh)
-  ∂J_∂p_force_manu = compute_param_adjoint(p_x_to_f, p⃗_force, fh_to_rh, r⃗, Ph, V0)
-  @test ∂J_∂p_force_manu ≈ ∂J_∂p_force_auto
+  ∂J_∂p_force_cdf = cdf_gradient(p -> J(p⃗_visc, p⃗_neum, p, p⃗_diri, u⃗_free), p⃗_force)
+  @test all(abs.(∂J_∂p_force_auto - ∂J_∂p_force_cdf) .< δ∇)
 
-  ∂p_diri = compute_param_jacobian(p_x_to_u, p⃗_diri, ∂V0)
-  ∂J_∂p_diri_manu = ∂p_diri * (K_diri' * r⃗ .+ W_diri' * e⃗)
-  @test ∂J_∂p_diri_manu ≈ ∂J_∂p_diri_auto
+  ∂J_∂p_diri_cdf = cdf_gradient(p -> J(p⃗_visc, p⃗_neum, p⃗_force, p, u⃗_free), p⃗_diri)
+  @test all(abs.(∂J_∂p_diri_auto - ∂J_∂p_diri_cdf) .< δ∇)
 end
 
 @testset "it should take gradient wrt neural network parameters successfully" begin
@@ -142,6 +134,6 @@ end
   end
 
   auto_grad = Zygote.gradient(j, u0)[1]
-  manu_grad = manu_gradient(j, u0)
-  @test sum(abs.(auto_grad - manu_grad) .< 1e-4) == length(u0)
+  manu_grad = cdf_gradient(j, u0)
+  @test all(abs.(auto_grad - manu_grad) .< 1e-4)
 end
