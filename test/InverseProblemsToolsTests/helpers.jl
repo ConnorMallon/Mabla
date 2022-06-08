@@ -86,17 +86,17 @@ function interpolate_param_function(func_of_p_and_x, param, Ph)
   return free_values
 end
 
-function cdf_gradient(f, x, ϵ=1e-6)
+function cdf_gradient(f, x, h=1e-4)
   manu_grad = zeros(length(x))
   x⁺, x⁻ = x[:], x[:]
   for i in eachindex(manu_grad)
-    x⁺[i] += ϵ
-    x⁻[i] -= ϵ
+    x⁺[i] += h
+    x⁻[i] -= h
 
-    manu_grad[i] = (f(x⁺) - f(x⁻)) / (2*ϵ)
+    manu_grad[i] = (f(x⁺) - f(x⁻)) / (2*h)
 
-    x⁺[i] -= ϵ
-    x⁻[i] += ϵ
+    x⁺[i] -= h
+    x⁻[i] += h
   end
   manu_grad
 end

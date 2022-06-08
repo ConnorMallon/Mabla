@@ -2,15 +2,15 @@ using Mabla.InverseProblemsTools
 using Gridap
 using Test
 
-import Flux: Chain, Dense
+import Flux: Chain, Dense, f64
 import Optimisers: destructure
 import ForwardDiff
 
 include("helpers.jl")
 
 
-const ϵ = 1e-10
-const δ∇ = 1e-6
+const ϵδ = 1e-10
+const ϵ∇ = 1e-5
 model, V0, Ω, dΩ, Γ, dΓ, n_Γ, dv = init_model(3)
 
 
@@ -23,7 +23,7 @@ model, V0, Ω, dΩ, Γ, dΓ, n_Γ, dv = init_model(3)
   Ug = TrialFESpace(V0, u)
   uh = solve(AffineFEOperator(a, l, Ug, V0))
 
-  @test sqrt(∑(∫(abs2(uh - u))dΩ)) < ϵ
+  @test sqrt(∑(∫(abs2(uh - u))dΩ)) < ϵδ
 end
 
 @testset "gradients for inverse problem with parameterized functions should be correct" begin
@@ -78,31 +78,32 @@ end
   r⃗ = assemble_vector(a(μh, uh, dv) - l(γh, fh, dv), V0)
   W_free, W_diri = get_dofs_weights_matrix(uh, obs_points)
   e⃗ = W_free * u⃗_free + W_diri * u⃗_diri - obs_values
+
   ∂J_∂u_free_manu = K_free' * r⃗ + W_free' * e⃗
   ∂J_∂u_free_cdf = cdf_gradient(u -> J(p⃗_visc, p⃗_neum, p⃗_force, p⃗_diri, u), u⃗_free)
   @test ∂J_∂u_free_manu ≈ ∂J_∂u_free_auto
-  @test all(abs.(∂J_∂u_free_cdf - ∂J_∂u_free_auto) .< δ∇)
+  @test maximum(abs.(∂J_∂u_free_auto - ∂J_∂u_free_cdf)) < ϵ∇
 
   ∂J_∂p_visc_cdf = cdf_gradient(p -> J(p, p⃗_neum, p⃗_force, p⃗_diri, u⃗_free), p⃗_visc)
-  @test all(abs.(∂J_∂p_visc_auto - ∂J_∂p_visc_cdf) .< δ∇)
+  @test maximum(abs.(∂J_∂p_visc_auto - ∂J_∂p_visc_cdf)) < ϵ∇
 
   ∂J_∂p_neum_cdf = cdf_gradient(p -> J(p⃗_visc, p, p⃗_force, p⃗_diri, u⃗_free), p⃗_neum)
-  @test all(abs.(∂J_∂p_neum_auto - ∂J_∂p_neum_cdf) .< δ∇)
+  @test maximum(abs.(∂J_∂p_neum_auto - ∂J_∂p_neum_cdf)) < ϵ∇
 
   ∂J_∂p_force_cdf = cdf_gradient(p -> J(p⃗_visc, p⃗_neum, p, p⃗_diri, u⃗_free), p⃗_force)
-  @test all(abs.(∂J_∂p_force_auto - ∂J_∂p_force_cdf) .< δ∇)
+  @test maximum(abs.(∂J_∂p_force_auto - ∂J_∂p_force_cdf)) < ϵ∇
 
   ∂J_∂p_diri_cdf = cdf_gradient(p -> J(p⃗_visc, p⃗_neum, p⃗_force, p, u⃗_free), p⃗_diri)
-  @test all(abs.(∂J_∂p_diri_auto - ∂J_∂p_diri_cdf) .< δ∇)
+  @test maximum(abs.(∂J_∂p_diri_auto - ∂J_∂p_diri_cdf)) < ϵ∇
 end
 
 @testset "it should take gradient wrt neural network parameters successfully" begin
-  u_nn = Dense(3, 1) ∘ Dense(2, 3, tanh)
-  θ0, u_nn_re = destructure(u_nn)
-  u_interpolator_fwd = ParamFuncFEInterpolator(V0, u_nn_re, 50, forward_diff)
-  u_interpolator_cel = ParamFuncFEInterpolator(V0, u_nn_re, -1, cellwise_diff)
-  u_interpolator_ful = ParamFuncFEInterpolator(V0, u_nn_re, -1, forward_diff)
-  u_interpolator_rev = ParamFuncFEInterpolator(V0, u_nn_re, 30, reverse_diff)
+  θ0, u_nn = destructure(f64(Chain(Dense(2, 3, tanh), Dense(3, 1))))
+
+  u_interpolator_fwd = ParamFuncFEInterpolator(V0, u_nn, 50, forward_diff)
+  u_interpolator_cel = ParamFuncFEInterpolator(V0, u_nn, -1, cellwise_diff)
+  u_interpolator_ful = ParamFuncFEInterpolator(V0, u_nn, -1, forward_diff)
+  u_interpolator_rev = ParamFuncFEInterpolator(V0, u_nn, 30, reverse_diff)
 
   jac_θ_ref = ForwardDiff.jacobian(u_interpolator_fwd, θ0)
   jac_θ_fwd = Zygote.jacobian(u_interpolator_fwd, θ0)[1]
@@ -114,7 +115,7 @@ end
   @test jac_θ_ref ≈ jac_θ_cel
   @test jac_θ_ref ≈ jac_θ_ful
 
-  @test all(x -> abs2(x) < ϵ, jac_θ_ref - jac_θ_rev)
+  @test maximum(abs.(jac_θ_ref - jac_θ_rev)) < ϵ∇
 end
 
 @testset "it should work correctly with Raviart Thomas elements" begin
@@ -122,7 +123,6 @@ end
   rtV = FESpace(model, rt_reffe, conformity=:HDiv, dirichlet_tags=["dirichlet_points", "dirichlet_surfaces"])
   rtU = TrialFESpace(rtV, VectorValue(1.0, 1.5))
   u0 = rand(num_free_dofs(rtU))
-  u1 = u0[:]
   obs_points = [[Point(x, y) for x in range(0, 1.0, 15), y in range(0, 1.0, 20)]...]
   obs_operator = FEObservationOperator(obs_points, rtU)
 
@@ -135,5 +135,5 @@ end
 
   auto_grad = Zygote.gradient(j, u0)[1]
   manu_grad = cdf_gradient(j, u0)
-  @test all(abs.(auto_grad - manu_grad) .< 1e-4)
+  @test maximum(abs.(auto_grad - manu_grad)) < ϵ∇
 end
