@@ -5,6 +5,7 @@ using Test
 import Flux: Chain, Dense, f64
 import Optimisers: destructure
 import ForwardDiff
+import FillArrays: Fill
 
 include("helpers.jl")
 
@@ -14,7 +15,7 @@ const ϵ∇ = 1e-5
 model, V0, Ω, dΩ, Γ, dΓ, n_Γ, dv = init_model(3)
 
 
-@testset "it should solve the direct problem successfully" begin
+@testset "it should solve the forward problem" begin
   u(x) = 2x[1] + x[1] * x[2] * x[2]
   f(x) = -Δ(u)(x)
   g(x) = ∇(u)(x)
@@ -47,10 +48,11 @@ end
   obs_points = [[Point(x, y) for x in 0:0.2:1.0, y in 0:0.2:1.0]...]
   obs_values = [û(x) for x in obs_points]
 
-  diri_interpolator = ParamFuncFEInterpolator(∂V0, p_x_to_u)
-  visc_interpolator = ParamFuncFEInterpolator(Ph, p_x_to_μ)
-  neum_interpolator = ParamFuncFEInterpolator(Ph, p_x_to_γ)
-  force_interpolator = ParamFuncFEInterpolator(Ph, p_x_to_f)
+  p0 = Fill(0.0, 3)
+  diri_interpolator = ParamFuncFEInterpolator(∂V0, lagrangian, p_x_to_u, p0)
+  visc_interpolator = ParamFuncFEInterpolator(Ph, lagrangian, p_x_to_μ, p0)
+  neum_interpolator = ParamFuncFEInterpolator(Ph, lagrangian, p_x_to_γ, p0)
+  force_interpolator = ParamFuncFEInterpolator(Ph, lagrangian, p_x_to_f, p0)
   residual_cal = ResidualCalculator(V0, (Ph, Ph, Ph, ∂V0, V0), residual_form)
   obs_operator = FEObservationOperator(obs_points, V0)
 
@@ -97,28 +99,27 @@ end
   @test maximum(abs.(∂J_∂p_diri_auto - ∂J_∂p_diri_cdf)) < ϵ∇
 end
 
-@testset "it should take gradient wrt neural network parameters successfully" begin
+@testset "it should be able to take gradient wrt neural network parameters" begin
   θ0, u_nn = destructure(f64(Chain(Dense(2, 3, tanh), Dense(3, 1))))
 
-  u_interpolator_fwd = ParamFuncFEInterpolator(V0, u_nn, 50, forward_diff)
-  u_interpolator_cel = ParamFuncFEInterpolator(V0, u_nn, -1, cellwise_diff)
-  u_interpolator_ful = ParamFuncFEInterpolator(V0, u_nn, -1, forward_diff)
-  u_interpolator_rev = ParamFuncFEInterpolator(V0, u_nn, 30, reverse_diff)
+  interpolator_defchunk = ParamFuncFEInterpolator(V0, lagrangian, u_nn, θ0)
+  interpolator_sixchunk = ParamFuncFEInterpolator(V0, lagrangian, u_nn, θ0, 6)
 
-  jac_θ_ref = ForwardDiff.jacobian(u_interpolator_fwd, θ0)
-  jac_θ_fwd = Zygote.jacobian(u_interpolator_fwd, θ0)[1]
-  jac_θ_cel = Zygote.jacobian(u_interpolator_cel, θ0)[1]
-  jac_θ_ful = Zygote.jacobian(u_interpolator_ful, θ0)[1]
-  jac_θ_rev = Zygote.jacobian(u_interpolator_rev, θ0)[1]
+  j1(θ) = l2_norm(interpolator_defchunk(θ))
+  j2(θ) = l2_norm(interpolator_sixchunk(θ))
 
-  @test jac_θ_ref ≈ jac_θ_fwd
-  @test jac_θ_ref ≈ jac_θ_cel
-  @test jac_θ_ref ≈ jac_θ_ful
+  grad_j1_θ = Zygote.gradient(j1, θ0)[1]
+  grad_j2_θ = Zygote.gradient(j2, θ0)[1]
+  @test grad_j1_θ == grad_j2_θ
 
-  @test maximum(abs.(jac_θ_ref - jac_θ_rev)) < ϵ∇
+  cdf_grad_j1_θ = cdf_gradient(j1, θ0)
+  @test maximum(abs.(grad_j1_θ - cdf_grad_j1_θ)) < ϵ∇
+
+  x_to_val(x) = u_nn(θ0)([x.data...])[1]
+  @test interpolate(x_to_val, V0).free_values ≈ interpolator_defchunk(θ0)
 end
 
-@testset "it should work correctly with Raviart Thomas elements" begin
+@testset "it should work with Raviart Thomas elements" begin
   rt_reffe = ReferenceFE(raviart_thomas, Float64, 1)
   rtV = FESpace(model, rt_reffe, conformity=:HDiv, dirichlet_tags=["dirichlet_points", "dirichlet_surfaces"])
   rtU = TrialFESpace(rtV, VectorValue(1.0, 1.5))
@@ -128,12 +129,19 @@ end
 
   @test obs_operator(u0) ≈ FEFunction(rtU, u0)(obs_points)
 
-  function j(u)
-    v⃗ = obs_operator(u)
-    v⃗ ⋅ v⃗
-  end
+  j1(u) = l2_norm(obs_operator(u))
 
-  auto_grad = Zygote.gradient(j, u0)[1]
-  manu_grad = cdf_gradient(j, u0)
+  auto_grad = Zygote.gradient(j1, u0)[1]
+  manu_grad = cdf_gradient(j1, u0)
   @test maximum(abs.(auto_grad - manu_grad)) < ϵ∇
+
+  θ0, u_nn = destructure(f64(Chain(Dense(2, 3, tanh), Dense(3, 2))))
+  u_interpolator = ParamFuncFEInterpolator(rtV, raviart_thomas, u_nn, θ0)
+  x_to_val(x) = u_nn(θ0)([x.data...])
+  @test interpolate(x_to_val, rtV).free_values ≈ u_interpolator(θ0)
+
+  j2(θ) = l2_norm(u_interpolator(θ))
+  cdf_grad = cdf_gradient(j2, θ0)
+  auto_grad = Zygote.gradient(j2, θ0)[1]
+  @test maximum(abs, cdf_grad .- auto_grad) < ϵ∇
 end

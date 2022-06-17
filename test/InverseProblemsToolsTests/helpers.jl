@@ -100,3 +100,5 @@ function cdf_gradient(f, x, h=1e-4)
   end
   manu_grad
 end
+
+l2_norm(v) = sqrt(v ⋅ v)

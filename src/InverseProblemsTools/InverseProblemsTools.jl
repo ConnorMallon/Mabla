@@ -16,11 +16,14 @@ import Gridap.CellData: KDTreeSearch, Broadcasting, DomainContribution, Reindex
 import Gridap.CellData: get_cell_points
 import Gridap.Fields: inverse_map
 import Gridap.Geometry: get_cell_map
+import Gridap.ReferenceFEs: ReferenceFEName, Lagrangian, RaviartThomas
 import ChainRulesCore
 import ChainRulesCore: Tangent, NoTangent
 import FillArrays: Fill
-import Optimisers: Restructure, destructure
-import ReverseDiff, ForwardDiff
+import Optimisers: Restructure
+import ForwardDiff
+import ForwardDiff: JacobianConfig, Chunk
+import SparseArrays: SparseMatrixCSC, sparse, spzeros
 
 
 include("FEObservationOperators.jl")
@@ -28,7 +31,6 @@ export FEObservationOperator
 
 include("ParamFuncFEInterpolators.jl")
 export ParamFuncFEInterpolator
-export DiffMode, forward_diff, reverse_diff, cellwise_diff
 
 include("ResidualCalculators.jl")
 export ResidualCalculator
