@@ -33,7 +33,7 @@ end
 
 function ParamFuncFEInterpolator(fe_space::FESpace, ref_fe_name::RaviartThomas, p_x_to_values, p0, jac_chunk_size=0)
   R, T = typeof(ref_fe_name), eltype(p0)
-  node_coords, moments = _gather_non_lagrangian_node_coords_and_moments(fe_space)
+  node_coords, moments = _gather_raviart_thomas_node_coords_and_moments(fe_space)
   p_to_values = _get_p_to_values(node_coords, p_x_to_values)
   jac_cache, jac_config = _jacobian_utils(p_to_values, jac_chunk_size, p0, length(node_coords))
   ParamFuncFEInterpolator{R,T}(fe_space, ref_fe_name, p_to_values, node_coords, moments, jac_cache, jac_config)
@@ -97,7 +97,7 @@ function _gather_lagrangian_node_coords(fe_space)
   return node_coords
 end
 
-function _gather_non_lagrangian_node_coords_and_moments(fe_space)
+function _gather_raviart_thomas_node_coords_and_moments(fe_space)
   trian = get_triangulation(fe_space)
   cell_dofs = get_fe_dof_basis(fe_space).cell_dof
   cell_dof1 = first(cell_dofs)
@@ -206,4 +206,106 @@ function _interpolator_tangent()
     moments=NoTangent(),
     jac_cache=NoTangent(),
     jac_config=NoTangent())
+end
+
+## ========================================================================== ##
+## Lazy version ParamFuncFEInterpolator for Raviart-Thomas FE spaces
+struct ParamFuncFEInterpolatorLazy
+  p_x_to_val
+  interpolation_space
+  node_coords
+  moment_indices
+end
+
+function ParamFuncFEInterpolatorLazy(neural_network::Restructure, interpolation_space::FESpace)
+  trian = get_triangulation(interpolation_space)
+  cell_dofs = get_fe_dof_basis(interpolation_space).cell_dof
+  cell_dof1 = first(cell_dofs)
+  cell_nodes = Fill(cell_dof1.nodes, num_cells(trian))
+  cell_coords = lazy_map(evaluate, get_cell_map(trian), cell_nodes)
+  cell_dof_ids = get_cell_dof_ids(interpolation_space)
+
+  tQ = eltype(eltype(cell_dof1.nodes))
+  node_coords = Vector{Matrix{tQ}}(undef, num_cells(trian))
+  moment_indices = Vector{Vector{Tuple{Int64,Int64,Int64,UnitRange{Int64}}}}(undef, num_cells(trian))
+  dof_id_seen = Set{Int64}()
+  dof_id_cache = Gridap.Arrays.array_cache(cell_dof_ids)
+  coord_cache = Gridap.Arrays.array_cache(cell_coords)
+  basis_cache = Gridap.Arrays.array_cache(cell_dofs)
+  cell_dof_id_visiting = Vector{Bool}(undef, length(dof_id_cache))
+  for icell in eachindex(cell_dof_ids)
+    dof_ids = Gridap.Arrays.getindex!(dof_id_cache, cell_dof_ids, icell)
+    node_coords = Gridap.Arrays.getindex!(coord_cache, cell_coords, icell)
+    dof_basis = Gridap.Arrays.getindex!(basis_cache, cell_dofs, icell)
+
+    num_moments = 0
+    for idof in eachindex(dof_ids)
+      if dof_ids[idof] <= 0 || dof_ids[idof] in dof_id_seen
+        cell_dof_id_visiting[idof] = false
+      else
+        cell_dof_id_visiting[idof] = true
+        push!(dof_id_seen, dof_ids[idof])
+        num_moments += 1
+      end
+    end
+    cell_moment_idx = Vector{Tuple{Int64,Int64,Int64,UnitRange{Int64}}}(undef, num_moments)
+    cell_face_nodes = Matrix{tQ}(undef, (length(eltype(node_coords)), dof_basis.face_nodes[end].stop))
+    num_nodes, ivisit, mome_idx = 0, 0, 1
+    for ifm in eachindex(dof_basis.face_moments)
+      face_moment = dof_basis.face_moments[ifm]
+      if length(face_moment) == 0
+        continue
+      end
+      ni, nj = size(face_moment)
+      is_new = false
+      for id in 1:nj
+        ivisit += 1
+        if !cell_dof_id_visiting[ivisit]
+          continue
+        end
+        nnode = dof_basis.face_nodes[ifm].stop + 1 - dof_basis.face_nodes[ifm].start
+        nidx_range = num_nodes+1:num_nodes+nnode
+        cell_moment_idx[mome_idx] = (dof_ids[ivisit], ifm, id, nidx_range)
+        is_new = true
+        mome_idx += 1
+      end
+      if is_new
+        start = dof_basis.face_nodes[ifm].start
+        nnode = dof_basis.face_nodes[ifm].stop + 1 - start
+        for i in 1:nnode
+          cell_face_nodes[:, num_nodes+i] .= node_coords[start-1+i].data
+        end
+        num_nodes += nnode
+      end
+    end
+    node_coords[icell] = cell_face_nodes[:, 1:num_nodes]
+    moment_indices[icell] = cell_moment_idx
+  end
+
+  ParamFuncFEInterpolatorLazy(neural_network, interpolation_space, node_coords, moment_indices)
+end
+
+function (interpolator::ParamFuncFEInterpolatorLazy)(p)
+  free_dof_vals = Vector{eltype(p)}(undef, num_free_dofs(interpolator.interpolation_space))
+  cell_dofs = get_fe_dof_basis(interpolator.interpolation_space).cell_dof
+  basis_cache = Gridap.Arrays.array_cache(cell_dofs)
+  for icell in eachindex(interpolator.moment_indices)
+    node_vals = interpolator.p_x_to_val(p)(interpolator.node_coords[icell])
+    dof_basis = Gridap.Arrays.getindex!(basis_cache, cell_dofs, icell)
+    for indices in interpolator.moment_indices[icell]
+      dof, ifm, idof, xrange = indices
+      free_dof_vals[dof] = range_dot(dof_basis.face_moments[ifm][:, idof], view(node_vals, :, xrange))
+    end
+  end
+  free_dof_vals
+end
+
+function range_dot(xs::AbstractVector{VectorValue{N,T1}}, ys::AbstractArray{T2}) where {N,T1,T2}
+  s = zero(T1)
+  for ix in eachindex(xs)
+    for id in 1:N
+      s += xs[ix][id] * ys[id, ix]
+    end
+  end
+  s
 end
