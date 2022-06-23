@@ -62,7 +62,7 @@ end
     u⃗_force = force_interpolator(p⃗_force)
     u⃗_diri = diri_interpolator(p⃗_diri)
     r⃗ = residual_cal(u⃗_visc, u⃗_neum, u⃗_force, u⃗_diri, u⃗_free)
-    e⃗ = rt_obs_operator(u⃗_free, u⃗_diri) - obs_values
+    e⃗ = obs_operator(u⃗_free, u⃗_diri) - obs_values
     0.5(r⃗ ⋅ r⃗ + e⃗ ⋅ e⃗)
   end
 
