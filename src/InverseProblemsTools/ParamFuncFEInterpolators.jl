@@ -23,17 +23,19 @@ struct ParamFuncFEInterpolator{R<:ReferenceFEName,T<:Real}
   jac_config::JacobianConfig
 end
 
-function ParamFuncFEInterpolator(fe_space::FESpace, ref_fe_name::Lagrangian, p_x_to_values, p0, jac_chunk_size=0)
+function ParamFuncFEInterpolator(fe_space::FESpace, ref_fe_name::Lagrangian,
+  p_x_to_values, p0, jac_chunk_size=0)
   R, T = typeof(ref_fe_name), eltype(p0)
-  node_coords, moments = _gather_lagrangian_node_coords(fe_space), spzeros(T, Int32, 0)
+  node_coords, moments = _gather_node_coords(fe_space), spzeros(T, Int32, 0)
   p_to_values = _get_p_to_values(node_coords, p_x_to_values)
   jac_cache, jac_config = _jacobian_utils(p_to_values, jac_chunk_size, p0, size(node_coords, 2))
   ParamFuncFEInterpolator{R,T}(fe_space, ref_fe_name, p_to_values, node_coords, moments, jac_cache, jac_config)
 end
 
-function ParamFuncFEInterpolator(fe_space::FESpace, ref_fe_name::RaviartThomas, p_x_to_values, p0, jac_chunk_size=0)
+function ParamFuncFEInterpolator(fe_space::FESpace, ref_fe_name::Union{RaviartThomas,Nedelec},
+  p_x_to_values, p0, jac_chunk_size=0)
   R, T = typeof(ref_fe_name), eltype(p0)
-  node_coords, moments = _gather_raviart_thomas_node_coords_and_moments(fe_space)
+  node_coords, moments = _gather_quad_node_coords_and_moments(fe_space)
   p_to_values = _get_p_to_values(node_coords, p_x_to_values)
   jac_cache, jac_config = _jacobian_utils(p_to_values, jac_chunk_size, p0, length(node_coords))
   ParamFuncFEInterpolator{R,T}(fe_space, ref_fe_name, p_to_values, node_coords, moments, jac_cache, jac_config)
@@ -46,16 +48,19 @@ Interpolate the parametrized function, and return the free DoF values.
 # Arguments
 - p: A vector of parameters.
 """
-function (interpolator::ParamFuncFEInterpolator{Lagrangian,T})(p::AbstractVector{T}) where {T<:Real}
+function (interpolator::ParamFuncFEInterpolator{R,T1})(p::AbstractVector{T2}) where {
+  R<:Lagrangian,T1<:Real,T2<:Real}
   interpolator.p_to_values(p)
 end
 
-function (interpolator::ParamFuncFEInterpolator{RaviartThomas,T})(p::AbstractVector{T}) where {T<:Real}
+function (interpolator::ParamFuncFEInterpolator{R,T1})(p::AbstractVector{T2}) where {
+  R<:Union{RaviartThomas,Nedelec},T1<:Real,T2<:Real}
   values = interpolator.p_to_values(p)
   interpolator.moments * values
 end
 
-function ChainRulesCore.rrule(interpolator::ParamFuncFEInterpolator{Lagrangian,T}, p::AbstractVector{T}) where {T<:Real}
+function ChainRulesCore.rrule(interpolator::ParamFuncFEInterpolator{R,T1}, p::AbstractVector{T2}) where {
+  R<:Lagrangian,T1<:Real,T2<:Real}
   free_values = interpolator(p)
 
   function p_to_free_values_pullback(v̄als)
@@ -67,7 +72,8 @@ function ChainRulesCore.rrule(interpolator::ParamFuncFEInterpolator{Lagrangian,T
   free_values, p_to_free_values_pullback
 end
 
-function ChainRulesCore.rrule(interpolator::ParamFuncFEInterpolator{RaviartThomas,T}, p::AbstractVector{T}) where {T<:Real}
+function ChainRulesCore.rrule(interpolator::ParamFuncFEInterpolator{R,T1}, p::AbstractVector{T2}) where {
+  R<:Union{RaviartThomas,Nedelec},T1<:Real,T2<:Real}
   free_values = interpolator(p)
 
   function p_to_free_values_pullback(v̄als)
@@ -79,7 +85,7 @@ function ChainRulesCore.rrule(interpolator::ParamFuncFEInterpolator{RaviartThoma
   free_values, p_to_free_values_pullback
 end
 
-function _gather_lagrangian_node_coords(fe_space)
+function _gather_node_coords(fe_space)
   cell_coords = get_cell_points(get_fe_dof_basis(fe_space)).cell_phys_point
   cell_dof_ids = get_cell_dof_ids(fe_space)
   coord = first(first(cell_coords))
@@ -97,7 +103,7 @@ function _gather_lagrangian_node_coords(fe_space)
   return node_coords
 end
 
-function _gather_raviart_thomas_node_coords_and_moments(fe_space)
+function _gather_quad_node_coords_and_moments(fe_space)
   trian = get_triangulation(fe_space)
   cell_dofs = get_fe_dof_basis(fe_space).cell_dof
   cell_dof1 = first(cell_dofs)

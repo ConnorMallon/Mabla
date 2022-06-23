@@ -16,7 +16,7 @@ import Gridap.CellData: KDTreeSearch, Broadcasting, DomainContribution, Reindex
 import Gridap.CellData: get_cell_points
 import Gridap.Fields: inverse_map
 import Gridap.Geometry: get_cell_map
-import Gridap.ReferenceFEs: ReferenceFEName, Lagrangian, RaviartThomas
+import Gridap.ReferenceFEs: ReferenceFEName, Lagrangian, RaviartThomas, Nedelec
 import ChainRulesCore
 import ChainRulesCore: Tangent, NoTangent
 import FillArrays: Fill

@@ -62,7 +62,7 @@ end
     u⃗_force = force_interpolator(p⃗_force)
     u⃗_diri = diri_interpolator(p⃗_diri)
     r⃗ = residual_cal(u⃗_visc, u⃗_neum, u⃗_force, u⃗_diri, u⃗_free)
-    e⃗ = obs_operator(u⃗_free, u⃗_diri) - obs_values
+    e⃗ = rt_obs_operator(u⃗_free, u⃗_diri) - obs_values
     0.5(r⃗ ⋅ r⃗ + e⃗ ⋅ e⃗)
   end
 
@@ -119,29 +119,51 @@ end
   @test interpolate(x_to_val, V0).free_values ≈ interpolator_defchunk(θ0)
 end
 
-@testset "it should work with Raviart Thomas elements" begin
+@testset "it should work with Raviart-Thomas and Nedelec elements" begin
+  obs_points = [[Point(x, y) for x in range(0, 1.0, 5), y in range(0, 1.0, 10)]...]
+  θ0, u_nn = destructure(f64(Chain(Dense(2, 3, tanh), Dense(3, 2))))
+  x_to_val(x) = u_nn(θ0)([x.data...])
+
+  # Raviart-Thomas elements
   rt_reffe = ReferenceFE(raviart_thomas, Float64, 1)
   rtV = FESpace(model, rt_reffe, conformity=:HDiv, dirichlet_tags=["dirichlet_points", "dirichlet_surfaces"])
   rtU = TrialFESpace(rtV, VectorValue(1.0, 1.5))
   u0 = rand(num_free_dofs(rtU))
-  obs_points = [[Point(x, y) for x in range(0, 1.0, 15), y in range(0, 1.0, 20)]...]
-  obs_operator = FEObservationOperator(obs_points, rtU)
 
-  @test obs_operator(u0) ≈ FEFunction(rtU, u0)(obs_points)
+  rt_observer = FEObservationOperator(obs_points, rtU)
+  @test rt_observer(u0) ≈ FEFunction(rtU, u0)(obs_points)
 
-  j1(u) = l2_norm(obs_operator(u))
-
+  j1(u) = l2_norm(rt_observer(u))
   auto_grad = Zygote.gradient(j1, u0)[1]
   manu_grad = cdf_gradient(j1, u0)
   @test maximum(abs.(auto_grad - manu_grad)) < ϵ∇
 
-  θ0, u_nn = destructure(f64(Chain(Dense(2, 3, tanh), Dense(3, 2))))
-  u_interpolator = ParamFuncFEInterpolator(rtV, raviart_thomas, u_nn, θ0)
-  x_to_val(x) = u_nn(θ0)([x.data...])
-  @test interpolate(x_to_val, rtV).free_values ≈ u_interpolator(θ0)
+  rt_interpolator = ParamFuncFEInterpolator(rtV, raviart_thomas, u_nn, θ0)
+  @test interpolate(x_to_val, rtV).free_values ≈ rt_interpolator(θ0)
 
-  j2(θ) = l2_norm(u_interpolator(θ))
+  j2(θ) = l2_norm(rt_interpolator(θ))
   cdf_grad = cdf_gradient(j2, θ0)
   auto_grad = Zygote.gradient(j2, θ0)[1]
+  @test maximum(abs, cdf_grad .- auto_grad) < ϵ∇
+
+  # Nedelec elements
+  nc_reffe = ReferenceFE(nedelec, Float64, 0)
+  ncV = TestFESpace(model, nc_reffe, dirichlet_tags=["dirichlet_points", "dirichlet_surfaces"])
+  ncU = TrialFESpace(ncV, VectorValue(1.0, 2.0))
+  u0 = rand(num_free_dofs(ncU))
+  nc_observer = FEObservationOperator(obs_points, ncU)
+  @test nc_observer(u0) ≈ FEFunction(ncU, u0)(obs_points)
+
+  j3(u) = l2_norm(nc_observer(u))
+  auto_grad = Zygote.gradient(j3, u0)[1]
+  manu_grad = cdf_gradient(j3, u0)
+  @test maximum(abs.(auto_grad - manu_grad)) < ϵ∇
+
+  nc_interpolator = ParamFuncFEInterpolator(ncV, nedelec, u_nn, θ0)
+  @test interpolate(x_to_val, ncV).free_values ≈ nc_interpolator(θ0)
+
+  j4(θ) = l2_norm(nc_interpolator(θ))
+  cdf_grad = cdf_gradient(j4, θ0)
+  auto_grad = Zygote.gradient(j4, θ0)[1]
   @test maximum(abs, cdf_grad .- auto_grad) < ϵ∇
 end
