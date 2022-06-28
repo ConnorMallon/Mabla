@@ -1,3 +1,19 @@
+#=
+An other thing as well, when computing the gradient(f,uh)  for there case where
+f involves gradients or higher-order derivatives with uh  formed by basis
+which are not linear combination of polynomials, I have come across an issue
+relating to the order of the tags ERROR: Cannot determine ordering of Dual tags
+ForwardDiff.Tag . I have a temporary fix for it, which works well - I have
+tested by changing the ForwardDiff.Tag  to be a dummy function instead of
+nothing  in src\Arrays\Autodiff.jl
+
+Ofcourse introducing a tag introduces tag checking and which is absent when
+the there no tag (having nothing) which might make things very very slightly slower but is absolutely essential in case of basis were the spatial derivatives need to done in ForwardDiff way and cannot be done directly as in
+the case of FE basis. This is the case with TrainbleModelCellField
+
+https://juliadiff.org/ForwardDiff.jl/latest/user/advanced.html#Custom-tags-and-tag-checking-1
+=#
+
 function special_unique()
   nothing
 end
