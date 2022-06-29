@@ -2,7 +2,7 @@
   An abstract type for any approximation model that is trainable!
   Although FE model is also trainable, here are we are specific to
   models that can be written as a Neural Network and the approximation
-  is via Training i.e. Optimization with problem depedent loss function
+  is via Training i.e. Optimization with problem dependent loss function
 """
 abstract type TrainableModel{T} <: Gridap.Fields.Field end
 
@@ -31,22 +31,32 @@ end
 
 """
   This Trainable model is specific to Flux.jl Dense Neural Networks
-  (fully connected MLPs) and the related functionalities
+  (fully connected MLPs) and the related functionalities. We leverage
+  destructure functionality to have mixed gradients woking with
+  ForwardDiff.jl, ReverseDiff.jl and use Optim.jl for optimization
+
+  This is mutable since the nn_model needs to be updated whenever the
+  parameters are updated as we are using destructured model and parameters.
+  We still have the nn_model for faster direct evaluations
 """
 mutable struct FluxModel{T,DM,N} <: TrainableModel{T}
   nn_model # of type Flux.Chain
   ds_nn_model :: DM # useful for reconstructing the model when θ changes
   nfree :: N # number of free parameters
 
+  # the type of nn_model is not inferred as this creates problems with
+  # ForwardDiff, in particular
+  # f.nn_model = f.ds_nn_model(ν) results in as error as the type of
+  # new nn is not the same as f.nn_model to the core as ν is dualized
   # good to have input_dim and output_dim in the NN cell field so that
-  # return_type and a representative input are computed every single
+  # return_type and a representative input are not computed every single
   # time we run gradient/hessian or assemble ForwardDiff Config
 
   """
     The Floating point type is inherited from that of the nn_model
     in this constructor
   """
-  function FluxModel(nn_model) # TO-THINK: type annotate?
+  function FluxModel(nn_model::M) where M <: Flux.Chain # TO-THINK: type annotate?
     θ, ds_nn_model = Flux.destructure(nn_model)
     nfree = length(θ)
     T = eltype(θ)
@@ -61,7 +71,7 @@ end
   Returns the flattened vector of `Flux.params` obtained via `destructure`
 """
 function get_params(f::FluxModel)
-  θ,_=Flux.destructure(f.nn_model)
+  θ,_ = Flux.destructure(f.nn_model)
   θ
 end
 
@@ -85,15 +95,20 @@ function Gridap.Arrays.return_cache(f::FluxModel,x::Point)
    return nothing
 end
 
+"""
+This is currently only aimed at a scalar valued functions.
+The dispatch can be based on the the output dimensions of
+the nn_model
+"""
 function Gridap.Arrays.evaluate!(c,f::FluxModel,x::Point)
   sum(f.nn_model(get_array(x)))
 end
 
 function Gridap.Arrays.return_cache(f::FluxModel,x::AbstractVector{<:Point})
-  T=Gridap.Arrays.return_type(f,x[1]) # is this to support Dual numbers?
-  cf=Gridap.Arrays.CachedArray(T,1) # 1. Where we are going to store the result
-  cx=Gridap.Arrays.array_cache(x) # 2. The cache to go over the entries of x efficiently
-  cc=Gridap.Arrays.CachedArray(eltype(x[1]),2) # 3. Where we are going to
+  T = Gridap.Arrays.return_type(f,x[1]) # is this to support Dual numbers?
+  cf = Gridap.Arrays.CachedArray(T,1) # 1. Where we are going to store the result
+  cx = Gridap.Arrays.array_cache(x) # 2. The cache to go over the entries of x efficiently
+  cc = Gridap.Arrays.CachedArray(eltype(x[1]),2) # 3. Where we are going to
   # store the result of transforming x into flux-friendly format
   cf,cx,cc
 end
@@ -112,7 +127,7 @@ function Gridap.Arrays.evaluate!(c,f::FluxModel,x::AbstractVector{<:Point{D}}) w
 
    # Transform Gridap storage of points to Flux storage format
    for i in 1:length(x)
-     xi=Gridap.Arrays.getindex!(cx,x,i)
+     xi = Gridap.Arrays.getindex!(cx,x,i)
      cc.array[:,i] .= xi.data
    end
 
@@ -130,7 +145,7 @@ function Gridap.Arrays.evaluate!(c,f::FluxModel,x::AbstractVector{<:Point{D}}) w
 end
 # The above even though not useful to evaluate pde loss function
 # will be useful for plotting purpose and also for learning the
-# existing FE solution, whre the loss function doesn't involve derivatives
+# existing FE solution, where the loss function doesn't involve derivatives
 
 # cell_array_of_flux_models=lazy_map(MetaFluxModel(), array_of_array_of_params)
 # cf=CellField(cell_array_of_flux_models,Triangulation,ReferenceDomain())
@@ -144,7 +159,7 @@ end
 # having a NN on this cell
 
 # only for Real valued functions for now for testing
-# we have overload cfg version functions in src/Fields/AutoDiff.jl
+# we have to overload cfg version functions in src/Fields/AutoDiff.jl
 # TO DO: discuss about it!
 function _gradient(f::Function,x::Point,fx::Number,cfg::GradientConfig)
   VectorValue(ForwardDiff.gradient(f, get_array(x), cfg))
@@ -168,9 +183,10 @@ struct GradientFluxModel{S} <: Gridap.Fields.Field
     cfg = GradientConfig(x->sum(fm.nn_model(get_array(x))), x_repr, Chunk{input_dim}())
     # test the difference in time and memory between Chunks 1 and input_dim
     # for the whole PINN run and decide whether it would useful!
-
-    phys_grad_nn_func(x) = _gradient(y->sum(fm.nn_model(get_array(y))), x, r, cfg)
-    # return value for a particualr nn_func remains same over the whole run
+    fmfunc(y) = sum(fm.nn_model(get_array(y)))
+    # phys_grad_nn_func(x) = _gradient(fm, x, r, cfg)
+    phys_grad_nn_func(x) = _gradient(fmfunc, x, r, cfg)
+    # return value for a particular nn_func remains same over the whole run
     # it might be be unneccessary to go through that path every single time
     S = typeof(phys_grad_nn_func)
     new{S}(phys_grad_nn_func)
@@ -198,9 +214,9 @@ end
 # Remember that field gradient can also be used
 
 function Gridap.Arrays.return_cache(f::GradientFluxModel,x::AbstractVector{<:Point})
- T=Gridap.Arrays.return_type(f,x[1])
- cf=Gridap.Arrays.CachedArray(T,1)              # 1. Where we are going to store the result
- cx=Gridap.Arrays.array_cache(x)                # 2. The cache to go over the entries of x efficiently
+ T = Gridap.Arrays.return_type(f,x[1])
+ cf = Gridap.Arrays.CachedArray(T,1) # 1. Where we are going to store the result
+ cx = Gridap.Arrays.array_cache(x) # 2. The cache to go over the entries of x efficiently
  cf,cx
 end
 

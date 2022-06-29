@@ -29,7 +29,7 @@ end
 
 
 # TO-DO: what kind of extra keyword args may we need
-#        to fully customize the png process
+#        to fully customize the prng process
 function Gridap.ReferenceFEs.Quadrature(p::Polytope{D},
   ::MonteCarlo,
   num_points_x_dir::NTuple{D,<:Integer},
@@ -146,3 +146,7 @@ function _generate_montecarlo_quadrature(
   random_dist)
   return _vertex_quadrature(T)
 end
+
+# think about having external library to perform Quadrature
+# especially adaptive quadrature (can start with VEGAS, but VEGAS
+# has refinement which is rigid - octree sort of)

@@ -26,7 +26,4 @@ export TrainableModelCellField
 
 include("PINNs/CellWiseNNAutoDiff.jl")
 
-include("PINNs/Autodiff_with_tag.jl")
-export autodiff_array_gradient
-
 end

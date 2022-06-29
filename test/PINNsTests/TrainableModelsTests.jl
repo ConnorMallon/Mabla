@@ -1,10 +1,11 @@
-module TrainableModelTests
+# module TrainableModelTests
 
 using Gridap
 using Flux
 using Mabla
 using FillArrays
 using ForwardDiff
+using ReverseDiff
 
 NNmodel = Chain(Dense(2,10,tanh), Dense(10,10,tanh), Dense(10,1,identity))
 testp = Point(0.1,0.2)
@@ -51,10 +52,15 @@ cell_points = get_cell_points(dΩ)
 
 Gridap.Arrays.evaluate(flux_model, testp) # works automatically as it is
 # defined using evaluate! and return_cache
-Gridap.Arrays.evaluate(NNcf,cell_points)
+# Gridap.Arrays.evaluate(NNcf,cell_points) # doesn't work
+# as NN cannot be evaluated at Gridap Point or VectorValue
+# we have to pack it into a Trainable model cell field
+
+# Gridap.Arrays.evaluate(flux_model,cell_points.cell_ref_point[1])
+# Gridap.Arrays.evaluate(x->sin(norm(x)),cell_points)
 
 # we want the below to work like how it works as gradient(uh)
-Gridap.gradient(NNcf)
+# Gridap.gradient(NNcf)
 
 # grad_flux_model = GradientFluxModel(flux_model)
 # ForwardDiff.gradient(flux_model.nn_func, get_array(testp))
@@ -82,4 +88,4 @@ Gridap.gradient(NNcf)
 # laplacian(flux_model.nn_func, testp)
 
 
-end
+# end

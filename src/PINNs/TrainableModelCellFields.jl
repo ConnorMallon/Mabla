@@ -16,6 +16,7 @@ mutable struct TrainableModelCellField{DS,M<:TrainableModel} <: CellField
     cell_field::Vector{<:TrainableModel},
     trian::Triangulation,
     domain_style::DomainStyle)
+
     cell_wise_num_params = collect(lazy_map(num_params,cell_field))
     θ = Vector{Real}(undef,sum(cell_wise_num_params))
     update_global_params!(θ,cell_field,cell_wise_num_params)
@@ -32,6 +33,7 @@ end
 function update_global_params!(θ,
                                cell_field::Vector{<:TrainableModel},
                                cell_wise_num_params)
+
   @Gridap.Helpers.check length(cell_field) == length(cell_wise_num_params)
   @Gridap.Helpers.check length(θ) == sum(cell_wise_num_params)
   cache=array_cache(cell_field)
@@ -47,6 +49,7 @@ end
 function _update_models!(cell_field::Vector{<:TrainableModel},
                          θ::AbstractVector,
                          cell_wise_num_params)
+
   @Gridap.Helpers.check length(cell_field) == length(cell_wise_num_params)
   @Gridap.Helpers.check length(θ) == sum(cell_wise_num_params)
   cache=array_cache(cell_field)
@@ -63,6 +66,7 @@ end
 function update_models!(
   trainable_model_cell_field::TrainableModelCellField,
   θ::AbstractVector)
+  
   trainable_model_cell_field.θ = θ
   _update_models!(trainable_model_cell_field.cell_field,
                   trainable_model_cell_field.θ,

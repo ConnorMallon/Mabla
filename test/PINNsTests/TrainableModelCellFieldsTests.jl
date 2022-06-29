@@ -5,6 +5,7 @@ using Flux
 using Mabla
 using FillArrays
 using ForwardDiff
+using ReverseDiff
 using Plots
 using LaTeXStrings
 
@@ -344,7 +345,7 @@ end
 
 
 model = CartesianDiscreteModel((0.,1.),(5,))
-m = Chain(Dense(1,10,tanh), Dense(10,10,tanh), Dense(10,1))
+m = f64(Chain(Dense(1,5,tanh), Dense(5,5,tanh), Dense(5,1)))
 cell_array = collect(lazy_map(FluxModel,[m for i in 1:num_cells(model)]))
 Ω = Triangulation(model)
 Γ = BoundaryTriangulation(model)
@@ -355,14 +356,51 @@ dΛ = Measure(Λ,4)
 uh = TrainableModelCellField(cell_array,Ω,ReferenceDomain())
 θ = uh.θ
 
-f(uh) = ∫(∇(uh)⋅∇(uh))*dΩ + ∫(uh*uh)*dΓ + ∫(jump(uh))*dΛ
 
+f(uh) = ∫(∇(uh)⋅∇(uh))*dΩ + ∫(uh*uh)*dΓ + ∫(jump(uh))*dΛ
+∇(uh)
+# ∇(uh)(Point(0.1,0.2)) # doesn't work
 function loss(θ)
   Mabla.update_models!(uh,θ)
   sum(f(uh))
 end
-cfg = ForwardDiff.GradientConfig(loss,θ,ForwardDiff.Chunk{141}())
+
+loss(θ)
+cfg = ForwardDiff.GradientConfig(loss,θ,ForwardDiff.Chunk{46}())
 gradloss = ForwardDiff.gradient(loss,θ,cfg) # can put big chunk size and compare
+#= Fixed in Gridap on the latest commit?
+Cannot determine ordering of Dual tags ForwardDiff.Tag{Mabla.var"#fmfunc#9"{FluxModel{Float64, Optimisers.Restructure{Chain{Tuple{Dense{typeof(tanh), Matrix{Float64}, Vector{Float64}}, Dense{typeof(tanh), Matrix{Float64}, Vector{Float64}}, Dense{typeof(identity), Matrix{Float64}, Vector{Float64}}}}, NamedTuple{(:layers,), Tuple{Tuple{NamedTuple{(:weight, :bias, :σ), Tuple{Int64, Int64, Tuple{}}}, NamedTuple{(:weight, :bias, :σ), Tuple{Int64, Int64, Tuple{}}}, NamedTuple{(:weight, :bias, :σ), Tuple{Int64, Int64, Tuple{}}}}}}}, Int64}}, Float64} and ForwardDiff.Tag{typeof(loss), Real}
+
+but still the same error Cannot determine ordering of Dual tags
+have to construct an MWE with just FluxModel
+
+The problem could be that after working with ForwardDiff, the nn_modle params
+remain dualized in the procedure followed which is not desired
+
+MWE:
+nn = Chain(Dense(2,10,tanh),Dense(10,1))
+fm = FluxModel(nn)
+function losstmp(θ)
+  Mabla.update_model!(fm,θ)
+  norm(θ)*fm(Point(0.1,0.2))
+end
+θ = Mabla.get_params(fm)
+∇(fm)(Point(0.1,0.2)) # works
+ForwardDiff.gradient(losstmp,θ)
+fm.nn_model.layers[1].weight see that all weights are dualized
+
+To avoid this we will have to create a new Trainable CellFiled every single
+time the parameters have to be updated. This is the case even with FE, when a
+new FEFunction is constructed in order to work with ForwardDiff and ReverseDiff
+
+The way to go ahead can be that we split the existing struct into two parts
+one where we only have the destructured model and one in which we only the
+flux_nn_models, the first can be immutable struct and the second one has to
+mutable struct and a new Trainable Model is to be created every single time
+any how the same thing happens when we update the parameters and create the
+nn_model using the ds_nn_model 
+=#
+
 # performance of the runs
 # good, direct ForwardDiff works through the above
 # the think we have to check is to ForwardDiff on each cell
