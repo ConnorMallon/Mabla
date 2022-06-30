@@ -31,7 +31,8 @@ function (cal::ResidualCalculator)(pfrees...)
 end
 
 function ChainRulesCore.rrule(cal::ResidualCalculator, pfrees...)
-  phs = map(FEFunction, cal.interpolation_spaces, pfrees)
+  fe_spaces = cal.interpolation_spaces
+  phs = map(FEFunction, fe_spaces, pfrees)
   dv = get_fe_basis(cal.assembly_space)
   rh = cal.residual_form(phs, dv)
   phs_to_rh(phs...) = cal.residual_form(phs, dv)
@@ -43,17 +44,68 @@ function ChainRulesCore.rrule(cal::ResidualCalculator, pfrees...)
     cal_jac(i) = jacobian(p -> phs_to_rh(phs[1:i-1]..., p, phs[i+1:end]...), phs[i])
     pjacs = [cal_jac(i) for i in eachindex(phs)]
     p̄hs = [DomainContribution() for _ in eachindex(phs)]
-    for trian in triangulations, i in eachindex(pjacs)
-      pcont = lazy_map(*, lazy_map(transpose, pjacs[i][trian]), r̄h[trian])
-      add_contribution!(p̄hs[i], trian, pcont)
+    for i in eachindex(pjacs)
+      _eval_then_add_pullback_contribution!(p̄hs[i], pjacs[i], r̄h, triangulations, fe_spaces[i])
     end
-    p̄s = [assemble_vector(p̄hs[i], cal.interpolation_spaces[i]) for i in eachindex(p̄hs)]
+    p̄s = [assemble_vector(p̄hs[i], fe_spaces[i]) for i in eachindex(p̄hs)]
     cal_tangent = Tangent{ResidualCalculator}(; interpolation_spaces=NoTangent(),
       assembly_space=NoTangent(), residual_form=NoTangent())
     return cal_tangent, p̄s...
   end
 
   return residual, pfrees_to_residual_pullback
+end
+
+
+struct TransformSubArrayToArray <: Gridap.Fields.Map end
+
+function Gridap.Arrays.return_cache(m::TransformSubArrayToArray,
+  subarrays::Gridap.Fields.ArrayBlock{T,N}) where {T<:SubArray,N}
+  i = findfirst(subarrays.touched)
+  ai = collect(subarrays.array[i])
+  array = Array{typeof(ai),N}(undef, size(subarrays.array))
+  for j in eachindex(subarrays.touched)
+    if i == j
+      array[j] = ai
+    elseif subarrays.touched[j]
+      array[j] = collect(subarrays.array[j])
+    end
+  end
+  Gridap.Fields.ArrayBlock(array, subarrays.touched)
+end
+
+function Gridap.Arrays.evaluate!(cache, m::TransformSubArrayToArray,
+  subarrays::Gridap.Fields.ArrayBlock{T,N}) where {T<:SubArray,N}
+  # Gridap.Helpers.@check all(cache.touched == subarrays.touched)
+  ip = findfirst(subarrays.touched)
+  if ip === nothing
+    return cache
+  end
+
+  parent = subarrays.array[ip].parent'
+  for j in eachindex(subarrays.touched)
+    if subarrays.touched[j]
+      cache.array[j] .= view(parent, subarrays.array[j].indices...)
+    end
+  end
+  cache
+end
+
+function _eval_then_add_pullback_contribution!(p̄h, jac, r̄h, trians, fe_space)
+  for trian in trians
+    if isa(fe_space, MultiFieldFESpace)
+      sub2array = TransformSubArrayToArray()
+      cache = Gridap.Arrays.return_cache(sub2array, first(jac[trian]))
+      function transform_then_evaluate(sub_mat_block, vec_block)
+        mat_block = Gridap.Arrays.evaluate!(cache, sub2array, sub_mat_block)
+        mat_block * vec_block
+      end
+      contri = lazy_map(transform_then_evaluate, jac[trian], r̄h[trian])
+    else
+      contri = lazy_map(*, lazy_map(transpose, jac[trian]), r̄h[trian])
+    end
+    add_contribution!(p̄h, trian, contri)
+  end
 end
 
 function _restrict_cell_wise_residual(r̄, fe_space, triangulations)

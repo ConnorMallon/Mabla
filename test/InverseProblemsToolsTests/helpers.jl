@@ -101,4 +101,10 @@ function cdf_gradient(f, x, h=1e-4)
   manu_grad
 end
 
+function test_gradient(f, x, ϵ=1e-5)
+  auto_grad = Zygote.gradient(f, x)[1]
+  manu_grad = cdf_gradient(f, x)
+  @test maximum(abs, auto_grad - manu_grad) < ϵ
+end
+
 l2_norm(v) = sqrt(v ⋅ v)

@@ -100,7 +100,7 @@ end
 end
 
 @testset "it should be able to take gradient wrt neural network parameters" begin
-  θ0, u_nn = destructure(f64(Chain(Dense(2, 3, tanh), Dense(3, 1))))
+  θ0, u_nn = destructure(f64(Chain(Dense(2, 2, tanh), Dense(2, 1))))
 
   interpolator_defchunk = SingleFieldParamFuncFEInterpolator(V0, lagrangian, u_nn, θ0)
   interpolator_sixchunk = SingleFieldParamFuncFEInterpolator(V0, lagrangian, u_nn, θ0, 6)
@@ -121,7 +121,7 @@ end
 
 @testset "it should work with Raviart-Thomas and Nedelec elements" begin
   obs_points = [[Point(x, y) for x in range(0, 1.0, 5), y in range(0, 1.0, 10)]...]
-  θ0, u_nn = destructure(f64(Chain(Dense(2, 3, tanh), Dense(3, 2))))
+  θ0, u_nn = destructure(f64(Chain(Dense(2, 2, tanh), Dense(2, 2))))
   x_to_val(x) = u_nn(θ0)([x.data...])
 
   # Raviart-Thomas elements
@@ -134,17 +134,13 @@ end
   @test rt_observer(u0) ≈ FEFunction(rtU, u0)(obs_points)
 
   j1(u) = l2_norm(rt_observer(u))
-  auto_grad = Zygote.gradient(j1, u0)[1]
-  manu_grad = cdf_gradient(j1, u0)
-  @test maximum(abs.(auto_grad - manu_grad)) < ϵ∇
+  test_gradient(j1, u0)
 
   rt_interpolator = SingleFieldParamFuncFEInterpolator(rtV, raviart_thomas, u_nn, θ0)
   @test interpolate(x_to_val, rtV).free_values ≈ rt_interpolator(θ0)
 
   j2(θ) = l2_norm(rt_interpolator(θ))
-  cdf_grad = cdf_gradient(j2, θ0)
-  auto_grad = Zygote.gradient(j2, θ0)[1]
-  @test maximum(abs, cdf_grad .- auto_grad) < ϵ∇
+  test_gradient(j2, θ0)
 
   # Nedelec elements
   nc_reffe = ReferenceFE(nedelec, Float64, 0)
@@ -155,17 +151,13 @@ end
   @test nc_observer(u0) ≈ FEFunction(ncU, u0)(obs_points)
 
   j3(u) = l2_norm(nc_observer(u))
-  auto_grad = Zygote.gradient(j3, u0)[1]
-  manu_grad = cdf_gradient(j3, u0)
-  @test maximum(abs.(auto_grad - manu_grad)) < ϵ∇
+  test_gradient(j3, u0)
 
   nc_interpolator = SingleFieldParamFuncFEInterpolator(ncV, nedelec, u_nn, θ0)
   @test interpolate(x_to_val, ncV).free_values ≈ nc_interpolator(θ0)
 
   j4(θ) = l2_norm(nc_interpolator(θ))
-  cdf_grad = cdf_gradient(j4, θ0)
-  auto_grad = Zygote.gradient(j4, θ0)[1]
-  @test maximum(abs, cdf_grad .- auto_grad) < ϵ∇
+  test_gradient(j4, θ0)
 end
 
 @testset "it should work with multi-field spaces" begin
@@ -176,9 +168,10 @@ end
   rtU = TrialFESpace(rtV, VectorValue(1.2, 4.3))
   lgP = TrialFESpace(lgQ)
   X = MultiFieldFESpace([rtU, lgP])
+  Y = MultiFieldFESpace([rtV, lgQ])
 
-  uθ0, unn = destructure(f64(Chain(Dense(2, 3, tanh), Dense(3, 2))))
-  pθ0, pnn = destructure(f64(Chain(Dense(2, 3, tanh), Dense(3, 1))))
+  uθ0, unn = destructure(f64(Chain(Dense(2, 2, tanh), Dense(2, 2))))
+  pθ0, pnn = destructure(f64(Chain(Dense(2, 2, tanh), Dense(2, 1))))
   θ0 = vcat(uθ0, pθ0)
   u_interpolator = SingleFieldParamFuncFEInterpolator(rtU, raviart_thomas, unn, uθ0)
   p_interpolator = SingleFieldParamFuncFEInterpolator(lgP, lagrangian, pnn, pθ0)
@@ -188,8 +181,16 @@ end
     x⃗ = x_interpolator(θ)
     x⃗ ⋅ x⃗
   end
+  test_gradient(j1, θ0)
 
-  manu_grad = cdf_gradient(j1, θ0)
-  auto_grad = Zygote.gradient(j1, θ0)[1]
-  @test maximum(abs.(auto_grad - manu_grad)) < ϵ∇
+  a((u, p), (v, q)) = ∫(v ⋅ u - (∇ ⋅ v) * p + q * (∇ ⋅ u))dΩ
+  residual_form(xhs, yh) = a(xhs..., yh)
+  residual_cal = ResidualCalculator(Y, (X,), residual_form)
+
+  function j2(θ)
+    x⃗ = x_interpolator(θ)
+    r⃗ = residual_cal(x⃗)
+    r⃗ ⋅ r⃗
+  end
+  test_gradient(j2, θ0)
 end
