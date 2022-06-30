@@ -1,7 +1,7 @@
 module InverseProblemsTools
 
 import Gridap
-import Gridap: FEFunction, FESpace, TrialFESpace, VectorValue
+import Gridap: FEFunction, FESpace, TrialFESpace, VectorValue, MultiFieldFESpace
 import Gridap: assemble_vector, lazy_map, ⋅
 import Gridap: num_free_dofs, num_dirichlet_dofs, num_cells, jacobian, get_array
 import Gridap: get_cell_dof_ids, get_cell_dof_values, get_triangulation
@@ -31,6 +31,8 @@ export FEObservationOperator
 
 include("ParamFuncFEInterpolators.jl")
 export ParamFuncFEInterpolator
+export SingleFieldParamFuncFEInterpolator
+export MultiFieldParamFuncFEInterpolator
 
 include("ResidualCalculators.jl")
 export ResidualCalculator

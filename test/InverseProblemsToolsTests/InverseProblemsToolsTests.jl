@@ -49,10 +49,10 @@ end
   obs_values = [û(x) for x in obs_points]
 
   p0 = Fill(0.0, 3)
-  diri_interpolator = ParamFuncFEInterpolator(∂V0, lagrangian, p_x_to_u, p0)
-  visc_interpolator = ParamFuncFEInterpolator(Ph, lagrangian, p_x_to_μ, p0)
-  neum_interpolator = ParamFuncFEInterpolator(Ph, lagrangian, p_x_to_γ, p0)
-  force_interpolator = ParamFuncFEInterpolator(Ph, lagrangian, p_x_to_f, p0)
+  diri_interpolator = SingleFieldParamFuncFEInterpolator(∂V0, lagrangian, p_x_to_u, p0)
+  visc_interpolator = SingleFieldParamFuncFEInterpolator(Ph, lagrangian, p_x_to_μ, p0)
+  neum_interpolator = SingleFieldParamFuncFEInterpolator(Ph, lagrangian, p_x_to_γ, p0)
+  force_interpolator = SingleFieldParamFuncFEInterpolator(Ph, lagrangian, p_x_to_f, p0)
   residual_cal = ResidualCalculator(V0, (Ph, Ph, Ph, ∂V0, V0), residual_form)
   obs_operator = FEObservationOperator(obs_points, V0)
 
@@ -102,8 +102,8 @@ end
 @testset "it should be able to take gradient wrt neural network parameters" begin
   θ0, u_nn = destructure(f64(Chain(Dense(2, 3, tanh), Dense(3, 1))))
 
-  interpolator_defchunk = ParamFuncFEInterpolator(V0, lagrangian, u_nn, θ0)
-  interpolator_sixchunk = ParamFuncFEInterpolator(V0, lagrangian, u_nn, θ0, 6)
+  interpolator_defchunk = SingleFieldParamFuncFEInterpolator(V0, lagrangian, u_nn, θ0)
+  interpolator_sixchunk = SingleFieldParamFuncFEInterpolator(V0, lagrangian, u_nn, θ0, 6)
 
   j1(θ) = l2_norm(interpolator_defchunk(θ))
   j2(θ) = l2_norm(interpolator_sixchunk(θ))
@@ -138,7 +138,7 @@ end
   manu_grad = cdf_gradient(j1, u0)
   @test maximum(abs.(auto_grad - manu_grad)) < ϵ∇
 
-  rt_interpolator = ParamFuncFEInterpolator(rtV, raviart_thomas, u_nn, θ0)
+  rt_interpolator = SingleFieldParamFuncFEInterpolator(rtV, raviart_thomas, u_nn, θ0)
   @test interpolate(x_to_val, rtV).free_values ≈ rt_interpolator(θ0)
 
   j2(θ) = l2_norm(rt_interpolator(θ))
@@ -159,11 +159,37 @@ end
   manu_grad = cdf_gradient(j3, u0)
   @test maximum(abs.(auto_grad - manu_grad)) < ϵ∇
 
-  nc_interpolator = ParamFuncFEInterpolator(ncV, nedelec, u_nn, θ0)
+  nc_interpolator = SingleFieldParamFuncFEInterpolator(ncV, nedelec, u_nn, θ0)
   @test interpolate(x_to_val, ncV).free_values ≈ nc_interpolator(θ0)
 
   j4(θ) = l2_norm(nc_interpolator(θ))
   cdf_grad = cdf_gradient(j4, θ0)
   auto_grad = Zygote.gradient(j4, θ0)[1]
   @test maximum(abs, cdf_grad .- auto_grad) < ϵ∇
+end
+
+@testset "it should work with multi-field spaces" begin
+  order = 1
+  rtV = FESpace(model, ReferenceFE(raviart_thomas, Float64, order),
+    conformity=:HDiv, dirichlet_tags=["dirichlet_points", "dirichlet_surfaces"])
+  lgQ = FESpace(model, ReferenceFE(lagrangian, Float64, order), conformity=:L2)
+  rtU = TrialFESpace(rtV, VectorValue(1.2, 4.3))
+  lgP = TrialFESpace(lgQ)
+  X = MultiFieldFESpace([rtU, lgP])
+
+  uθ0, unn = destructure(f64(Chain(Dense(2, 3, tanh), Dense(3, 2))))
+  pθ0, pnn = destructure(f64(Chain(Dense(2, 3, tanh), Dense(3, 1))))
+  θ0 = vcat(uθ0, pθ0)
+  u_interpolator = SingleFieldParamFuncFEInterpolator(rtU, raviart_thomas, unn, uθ0)
+  p_interpolator = SingleFieldParamFuncFEInterpolator(lgP, lagrangian, pnn, pθ0)
+  x_interpolator = MultiFieldParamFuncFEInterpolator(X, [u_interpolator, p_interpolator])
+
+  function j1(θ)
+    x⃗ = x_interpolator(θ)
+    x⃗ ⋅ x⃗
+  end
+
+  manu_grad = cdf_gradient(j1, θ0)
+  auto_grad = Zygote.gradient(j1, θ0)[1]
+  @test maximum(abs.(auto_grad - manu_grad)) < ϵ∇
 end

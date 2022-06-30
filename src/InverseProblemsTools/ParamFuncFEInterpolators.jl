@@ -1,7 +1,8 @@
+abstract type ParamFuncFEInterpolator end
+
 """
-An operator that given a set of parameter values
-of a parameterized mathematical function defined on
-the domain returns the free DoF values of the interpolated
+An operator that given a set of parameter values of a parameterized mathematical
+function defined on the domain returns the free DoF values of the interpolated
 FE function.
 
 # Fields
@@ -13,7 +14,7 @@ FE function.
 - jac_cache: Preallocated jacobian matrix.
 - jac_config: Configuration for computing jacobian matrix using ForwardDiff.
 """
-struct ParamFuncFEInterpolator{R<:ReferenceFEName,T<:Real}
+struct SingleFieldParamFuncFEInterpolator{R<:ReferenceFEName,T<:Real} <: ParamFuncFEInterpolator
   interpolation_space::FESpace
   ref_fe_name::ReferenceFEName
   p_to_values::Function
@@ -23,22 +24,22 @@ struct ParamFuncFEInterpolator{R<:ReferenceFEName,T<:Real}
   jac_config::JacobianConfig
 end
 
-function ParamFuncFEInterpolator(fe_space::FESpace, ref_fe_name::Lagrangian,
+function SingleFieldParamFuncFEInterpolator(fe_space::FESpace, ref_fe_name::Lagrangian,
   p_x_to_values, p0, jac_chunk_size=0)
   R, T = typeof(ref_fe_name), eltype(p0)
   node_coords, moments = _gather_node_coords(fe_space), spzeros(T, Int32, 0)
   p_to_values = _get_p_to_values(node_coords, p_x_to_values)
   jac_cache, jac_config = _jacobian_utils(p_to_values, jac_chunk_size, p0, size(node_coords, 2))
-  ParamFuncFEInterpolator{R,T}(fe_space, ref_fe_name, p_to_values, node_coords, moments, jac_cache, jac_config)
+  SingleFieldParamFuncFEInterpolator{R,T}(fe_space, ref_fe_name, p_to_values, node_coords, moments, jac_cache, jac_config)
 end
 
-function ParamFuncFEInterpolator(fe_space::FESpace, ref_fe_name::Union{RaviartThomas,Nedelec},
+function SingleFieldParamFuncFEInterpolator(fe_space::FESpace, ref_fe_name::Union{RaviartThomas,Nedelec},
   p_x_to_values, p0, jac_chunk_size=0)
   R, T = typeof(ref_fe_name), eltype(p0)
   node_coords, moments = _gather_quad_node_coords_and_moments(fe_space)
   p_to_values = _get_p_to_values(node_coords, p_x_to_values)
   jac_cache, jac_config = _jacobian_utils(p_to_values, jac_chunk_size, p0, length(node_coords))
-  ParamFuncFEInterpolator{R,T}(fe_space, ref_fe_name, p_to_values, node_coords, moments, jac_cache, jac_config)
+  SingleFieldParamFuncFEInterpolator{R,T}(fe_space, ref_fe_name, p_to_values, node_coords, moments, jac_cache, jac_config)
 end
 
 
@@ -48,19 +49,19 @@ Interpolate the parametrized function, and return the free DoF values.
 # Arguments
 - p: A vector of parameters.
 """
-function (interpolator::ParamFuncFEInterpolator{R,T1})(p::AbstractVector{T2}) where {
+function (interpolator::SingleFieldParamFuncFEInterpolator{R,T1})(p::AbstractVector{T2}) where {
   R<:Lagrangian,T1<:Real,T2<:Real}
   interpolator.p_to_values(p)
 end
 
-function (interpolator::ParamFuncFEInterpolator{R,T1})(p::AbstractVector{T2}) where {
+function (interpolator::SingleFieldParamFuncFEInterpolator{R,T1})(p::AbstractVector{T2}) where {
   R<:Union{RaviartThomas,Nedelec},T1<:Real,T2<:Real}
   values = interpolator.p_to_values(p)
   interpolator.moments * values
 end
 
-function ChainRulesCore.rrule(interpolator::ParamFuncFEInterpolator{R,T1}, p::AbstractVector{T2}) where {
-  R<:Lagrangian,T1<:Real,T2<:Real}
+function ChainRulesCore.rrule(interpolator::SingleFieldParamFuncFEInterpolator{R,T1},
+  p::AbstractVector{T2}) where {R<:Lagrangian,T1<:Real,T2<:Real}
   free_values = interpolator(p)
 
   function p_to_free_values_pullback(v̄als)
@@ -72,8 +73,8 @@ function ChainRulesCore.rrule(interpolator::ParamFuncFEInterpolator{R,T1}, p::Ab
   free_values, p_to_free_values_pullback
 end
 
-function ChainRulesCore.rrule(interpolator::ParamFuncFEInterpolator{R,T1}, p::AbstractVector{T2}) where {
-  R<:Union{RaviartThomas,Nedelec},T1<:Real,T2<:Real}
+function ChainRulesCore.rrule(interpolator::SingleFieldParamFuncFEInterpolator{R,T1},
+  p::AbstractVector{T2}) where {R<:Union{RaviartThomas,Nedelec},T1<:Real,T2<:Real}
   free_values = interpolator(p)
 
   function p_to_free_values_pullback(v̄als)
@@ -84,6 +85,70 @@ function ChainRulesCore.rrule(interpolator::ParamFuncFEInterpolator{R,T1}, p::Ab
 
   free_values, p_to_free_values_pullback
 end
+
+
+"""
+Interpolator for multi-field FE space.
+
+# Fields
+- interpolation_space: The multi-field FE space.
+- interpolators: A vector of single-filed interpolators.
+- dofidx_ranges: A vector of indices range for DoF values.
+- paramidx_ranges: A vector of indices range for parameters of the parameterized functions.
+"""
+struct MultiFieldParamFuncFEInterpolator <: ParamFuncFEInterpolator
+  interpolation_space::MultiFieldFESpace
+  interpolators::Vector{<:ParamFuncFEInterpolator}
+  dofidx_ranges::Vector{UnitRange{Int32}}
+  paramidx_ranges::Vector{UnitRange{Int32}}
+end
+
+function MultiFieldParamFuncFEInterpolator(fe_space::MultiFieldFESpace,
+  interpolators::Vector{<:ParamFuncFEInterpolator})
+  dofidx_ranges = Vector{UnitRange{Int32}}(undef, length(fe_space.spaces))
+  paramidx_ranges = Vector{UnitRange{Int32}}(undef, length(fe_space.spaces))
+  dofidx, paramidx = 1, 1
+  for i in eachindex(dofidx_ranges)
+    ndof = num_free_dofs(fe_space.spaces[i])
+    dofidx_ranges[i] = Int32(dofidx):Int32(dofidx + ndof - 1)
+    dofidx += ndof
+
+    nparam = size(interpolators[i].jac_cache, 2)
+    paramidx_ranges[i] = Int32(paramidx):Int32(paramidx + nparam - 1)
+    paramidx += nparam
+  end
+  MultiFieldParamFuncFEInterpolator(fe_space, interpolators, dofidx_ranges, paramidx_ranges)
+end
+
+function (interpolator::MultiFieldParamFuncFEInterpolator)(p::AbstractVector{T}) where {T<:Real}
+  dofidx_ranges, paramidx_ranges = interpolator.dofidx_ranges, interpolator.paramidx_ranges
+  interpolators = interpolator.interpolators
+  v = Vector{T}(undef, num_free_dofs(interpolator.interpolation_space))
+  for i in eachindex(interpolator.interpolators)
+    v[dofidx_ranges[i]] .= interpolators[i](view(p, paramidx_ranges[i]))
+  end
+  v
+end
+
+function ChainRulesCore.rrule(interpolator::MultiFieldParamFuncFEInterpolator,
+  p::AbstractVector{T}) where {T<:Real}
+  free_values = interpolator(p)
+
+  function p_to_free_values_pullback(v̄als)
+    interpolators = interpolator.interpolators
+    dofidx_ranges, paramidx_ranges = interpolator.dofidx_ranges, interpolator.paramidx_ranges
+    p̄ = Vector{T}(undef, length(p))
+    for i in eachindex(interpolators)
+      subp, subv = view(p, paramidx_ranges[i]), view(v̄als, dofidx_ranges[i])
+      _, pullback = ChainRulesCore.rrule(interpolators[i], subp)
+      p̄[paramidx_ranges[i]] .= pullback(subv)[2]
+    end
+    _interpolator_tangent(false), p̄
+  end
+
+  free_values, p_to_free_values_pullback
+end
+
 
 function _gather_node_coords(fe_space)
   cell_coords = get_cell_points(get_fe_dof_basis(fe_space)).cell_phys_point
@@ -203,15 +268,24 @@ function _compute_jacobian!(interpolator, p)
   jac
 end
 
-function _interpolator_tangent()
-  Tangent{ParamFuncFEInterpolator}(;
-    interpolation_space=NoTangent(),
-    ref_fe_name=NoTangent(),
-    p_to_values=NoTangent(),
-    node_coords=NoTangent(),
-    moments=NoTangent(),
-    jac_cache=NoTangent(),
-    jac_config=NoTangent())
+function _interpolator_tangent(single=true)
+  if single
+    Tangent{SingleFieldParamFuncFEInterpolator}(;
+      interpolation_space=NoTangent(),
+      ref_fe_name=NoTangent(),
+      p_to_values=NoTangent(),
+      node_coords=NoTangent(),
+      moments=NoTangent(),
+      jac_cache=NoTangent(),
+      jac_config=NoTangent())
+  else
+    Tangent{MultiFieldParamFuncFEInterpolator}(;
+      interpolation_space=NoTangent(),
+      interpolators=NoTangent(),
+      dofidx_ranges=NoTangent(),
+      paramidx_ranges=NoTangent()
+    )
+  end
 end
 
 ## ========================================================================== ##
