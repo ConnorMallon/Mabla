@@ -112,7 +112,7 @@ end
   grad_j2_θ = Zygote.gradient(j2, θ0)[1]
   @test grad_j1_θ == grad_j2_θ
 
-  cdf_grad_j1_θ = cdf_gradient(j1, θ0)
+  cdf_grad_j1_θ = cdf_gradient(j1, θ0, 1e-5)
   @test maximum(abs.(grad_j1_θ - cdf_grad_j1_θ)) < ϵ∇
 
   x_to_val(x) = u_nn(θ0)([x.data...])[1]
@@ -172,10 +172,9 @@ end
 end
 
 @testset "it should work with multi-field spaces" begin
-  order = 1
-  rtV = FESpace(model, ReferenceFE(raviart_thomas, Float64, order),
+  rtV = FESpace(model, ReferenceFE(raviart_thomas, Float64, 0),
     conformity=:HDiv, dirichlet_tags=["dirichlet_points", "dirichlet_surfaces"])
-  lgQ = FESpace(model, ReferenceFE(lagrangian, Float64, order), conformity=:L2)
+  lgQ = FESpace(model, ReferenceFE(lagrangian, Float64, 1), conformity=:L2)
   rtU = TrialFESpace(rtV, VectorValue(1.2, 4.3))
   lgP = TrialFESpace(lgQ)
   X = MultiFieldFESpace([rtU, lgP])
@@ -204,4 +203,21 @@ end
     r⃗ ⋅ r⃗
   end
   test_gradient(j2, θ0)
+
+  lgM = FESpace(model, ReferenceFE(lagrangian, Float64, 1))
+  mθ0, mnn = destructure(f64(Chain(Dense(2, 2, tanh), Dense(2, 1))))
+  m_interpolator = SingleFieldParamFuncFEInterpolator(lgM, lagrangian, mnn, mθ0)
+  M = MultiFieldFESpace([lgM])
+  xh = FEFunction(X, rand(num_free_dofs(X)))
+
+  a((m,), (u, p), (v, q)) = ∫(v ⋅ (m * u) - (∇ ⋅ v) * p + q * (∇ ⋅ u))dΩ
+  mres_form(mhs, yh) = a(mhs..., xh, yh)
+  mres_cal = ResidualCalculator(Y, (M,), mres_form)
+
+  function j3(θ)
+    u⃗ = m_interpolator(θ)
+    r⃗ = mres_cal(u⃗)
+    r⃗ ⋅ r⃗
+  end
+  test_gradient(j3, mθ0)
 end

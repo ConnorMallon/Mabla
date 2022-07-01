@@ -41,71 +41,17 @@ function ChainRulesCore.rrule(cal::ResidualCalculator, pfrees...)
 
   function pfrees_to_residual_pullback(r̄)
     r̄h = _restrict_cell_wise_residual(r̄, cal.assembly_space, triangulations)
-    cal_jac(i) = jacobian(p -> phs_to_rh(phs[1:i-1]..., p, phs[i+1:end]...), phs[i])
-    pjacs = [cal_jac(i) for i in eachindex(phs)]
     p̄hs = [DomainContribution() for _ in eachindex(phs)]
-    for i in eachindex(pjacs)
-      _eval_then_add_pullback_contribution!(p̄hs[i], pjacs[i], r̄h, triangulations, fe_spaces[i])
+    if isa(cal.assembly_space, MultiFieldFESpace)
+      _multi_field_cellwise_pullbacks!(p̄hs, r̄h, phs, fe_spaces, phs_to_rh, triangulations)
+    else
+      _single_field_cellwise_pullbacks!(p̄hs, r̄h, phs, phs_to_rh, triangulations)
     end
     p̄s = [assemble_vector(p̄hs[i], fe_spaces[i]) for i in eachindex(p̄hs)]
-    cal_tangent = Tangent{ResidualCalculator}(; interpolation_spaces=NoTangent(),
-      assembly_space=NoTangent(), residual_form=NoTangent())
-    return cal_tangent, p̄s...
+    return _calculator_tangent(), p̄s...
   end
 
   return residual, pfrees_to_residual_pullback
-end
-
-
-struct TransformSubArrayToArray <: Gridap.Fields.Map end
-
-function Gridap.Arrays.return_cache(m::TransformSubArrayToArray,
-  subarrays::Gridap.Fields.ArrayBlock{T,N}) where {T<:SubArray,N}
-  i = findfirst(subarrays.touched)
-  ai = collect(subarrays.array[i])
-  array = Array{typeof(ai),N}(undef, size(subarrays.array))
-  for j in eachindex(subarrays.touched)
-    if i == j
-      array[j] = ai
-    elseif subarrays.touched[j]
-      array[j] = collect(subarrays.array[j])
-    end
-  end
-  Gridap.Fields.ArrayBlock(array, subarrays.touched)
-end
-
-function Gridap.Arrays.evaluate!(cache, m::TransformSubArrayToArray,
-  subarrays::Gridap.Fields.ArrayBlock{T,N}) where {T<:SubArray,N}
-  # Gridap.Helpers.@check all(cache.touched == subarrays.touched)
-  ip = findfirst(subarrays.touched)
-  if ip === nothing
-    return cache
-  end
-
-  parent = subarrays.array[ip].parent'
-  for j in eachindex(subarrays.touched)
-    if subarrays.touched[j]
-      cache.array[j] .= view(parent, subarrays.array[j].indices...)
-    end
-  end
-  cache
-end
-
-function _eval_then_add_pullback_contribution!(p̄h, jac, r̄h, trians, fe_space)
-  for trian in trians
-    if isa(fe_space, MultiFieldFESpace)
-      sub2array = TransformSubArrayToArray()
-      cache = Gridap.Arrays.return_cache(sub2array, first(jac[trian]))
-      function transform_then_evaluate(sub_mat_block, vec_block)
-        mat_block = Gridap.Arrays.evaluate!(cache, sub2array, sub_mat_block)
-        mat_block * vec_block
-      end
-      contri = lazy_map(transform_then_evaluate, jac[trian], r̄h[trian])
-    else
-      contri = lazy_map(*, lazy_map(transpose, jac[trian]), r̄h[trian])
-    end
-    add_contribution!(p̄h, trian, contri)
-  end
 end
 
 function _restrict_cell_wise_residual(r̄, fe_space, triangulations)
@@ -117,4 +63,96 @@ function _restrict_cell_wise_residual(r̄, fe_space, triangulations)
     add_contribution!(r̄h, trian, cell_dof_vals[cell_ids])
   end
   return r̄h
+end
+
+function _single_field_cellwise_pullbacks!(p̄hs, r̄h, phs, phs_to_rh, trians)
+  cal_jac(i) = jacobian(p -> phs_to_rh(phs[1:i-1]..., p, phs[i+1:end]...), phs[i])
+  pjacs = [cal_jac(i) for i in eachindex(phs)]
+  for i in eachindex(p̄hs), trian in trians
+    contri = lazy_map(*, lazy_map(transpose, pjacs[i][trian]), r̄h[trian])
+    add_contribution!(p̄hs[i], trian, contri)
+  end
+end
+
+function _multi_field_cellwise_pullbacks!(p̄hs, r̄h, phs, fe_spaces, phs_to_rh, trians)
+  densifier, merger = DensifyInnerMostBlockLevelMap(), VectorBlockMerger()
+  for i in eachindex(phs)
+    nfields, fieldoffsets = length(fe_spaces[i].spaces), _get_cell_dofs_field_offsets(phs[i])
+    touched = [true for _ in 1:nfields]  # assume ALL touched!
+    f(p) = phs_to_rh(phs[1:i-1]..., p, phs[i+1:end]...)
+    for trian in trians
+      ∇f = _change_argument(jacobian, f, trian, phs[i])
+      cell_vals = lazy_map(densifier, get_cell_dof_values(phs[i]))
+      cell_ids = _compute_cell_ids(phs[i], trian)
+      cell_jac = autodiff_array_jacobian(∇f, cell_vals, cell_ids)
+      cache = Gridap.Arrays.return_cache(merger, first(r̄h[trian]))
+
+      function transpose_then_multiply(mat, vec_blk)
+        raw_vec = mat' * evaluate!(cache, merger, vec_blk)
+        views = Vector{SubArray{eltype(raw_vec)}}(undef, nfields)
+        for i in 1:nfields
+          views[i] = view(raw_vec, fieldoffsets[i]:fieldoffsets[i+1]-1)
+        end
+        Gridap.Fields.ArrayBlock(views, touched)
+      end
+
+      contri = lazy_map(transpose_then_multiply, cell_jac, r̄h[trian])
+      add_contribution!(p̄hs[i], trian, contri)
+    end
+  end
+end
+
+function _calculator_tangent()
+  Tangent{ResidualCalculator}(;
+    interpolation_spaces=NoTangent(),
+    assembly_space=NoTangent(),
+    residual_form=NoTangent()
+  )
+end
+
+
+struct VectorBlockMerger <: Gridap.Fields.Map end
+
+function Gridap.Arrays.return_cache(m::VectorBlockMerger,
+  vec_blocks::Gridap.Fields.VectorBlock{<:Vector{T}}) where {T}
+  sumlen = 0
+  idx_ranges = Vector{UnitRange{Int32}}(undef, length(vec_blocks.array))
+  for i in eachindex(vec_blocks)
+    idx_ranges[i] = Int32(sumlen + 1):Int32(sumlen + length(vec_blocks.array[i]))
+    sumlen += length(vec_blocks.array[i])
+  end
+  Gridap.Arrays.CachedArray(Vector{T}(undef, sumlen)), idx_ranges
+end
+
+function Gridap.Arrays.evaluate!(cache, m::VectorBlockMerger,
+  vec_blocks::Gridap.Fields.VectorBlock{<:Vector{T}}) where {T}
+  # Gridap.Helpers.@check all(vec_blocks.touched)
+  merged, idx_ranges = cache
+  for i in 1:length(vec_blocks.array)
+    merged[idx_ranges[i]] .= vec_blocks.array[i]
+  end
+  merged
+end
+
+function Gridap.FESpaces._change_argument(op::typeof(Gridap.Algebra.jacobian),
+  f, trian, uh::MultiFieldFEFunction)
+  U = get_fe_space(uh)
+  function ∇f(cell_u)
+    single_fields = GenericCellField[]
+    nfields = length(U.spaces)
+    cell_dofs_field_offsets = _get_cell_dofs_field_offsets(uh)
+    for i in 1:nfields
+      view_range = cell_dofs_field_offsets[i]:cell_dofs_field_offsets[i+1]-1
+      cell_values_field = lazy_map(a -> view(a, view_range), cell_u)
+      cf = CellField(U.spaces[i], cell_values_field)
+      push!(single_fields, cf)
+    end
+    cell_grad = f(MultiFieldCellField(single_fields))
+    cell_grad_cont_block = get_contribution(cell_grad, trian)
+    bs = map(length, first(cell_grad_cont_block).array)
+    lazy_map(DensifyInnerMostBlockLevelMap(),
+      Fill(bs, length(cell_grad_cont_block)),
+      cell_grad_cont_block)
+  end
+  ∇f
 end

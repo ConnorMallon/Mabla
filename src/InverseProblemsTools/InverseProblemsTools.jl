@@ -6,17 +6,20 @@ import Gridap: assemble_vector, lazy_map, ⋅
 import Gridap: num_free_dofs, num_dirichlet_dofs, num_cells, jacobian, get_array
 import Gridap: get_cell_dof_ids, get_cell_dof_values, get_triangulation
 import Gridap.FESpaces: _compute_cell_ids, _cell_vals, scatter_free_and_dirichlet_values
-import Gridap.FESpaces: DirichletFESpace, zero_dirichlet_values
+import Gridap.FESpaces: DirichletFESpace, zero_dirichlet_values, _change_argument
 import Gridap.FESpaces: get_free_dof_values, get_dirichlet_dof_values
 import Gridap.FESpaces: get_fe_space, get_fe_basis, get_fe_dof_basis
-import Gridap.Arrays: autodiff_array_jacobian, array_cache, getindex!, evaluate
+import Gridap.Arrays: return_cache, array_cache, getindex!, evaluate, evaluate!
+import Gridap.Arrays: autodiff_array_jacobian, CachedArray
 import Gridap.CellData: get_contribution, add_contribution!, _point_to_cell!
 import Gridap.CellData: make_inverse_table, _point_to_cell_cache, get_data, get_domains
 import Gridap.CellData: KDTreeSearch, Broadcasting, DomainContribution, Reindex
-import Gridap.CellData: get_cell_points
+import Gridap.CellData: GenericCellField, CellField, get_cell_points
 import Gridap.Fields: inverse_map
 import Gridap.Geometry: get_cell_map
 import Gridap.ReferenceFEs: ReferenceFEName, Lagrangian, RaviartThomas, Nedelec
+import Gridap.MultiField: DensifyInnerMostBlockLevelMap, MultiFieldFEFunction
+import Gridap.MultiField: MultiFieldCellField, _get_cell_dofs_field_offsets
 import ChainRulesCore
 import ChainRulesCore: Tangent, NoTangent
 import FillArrays: Fill
