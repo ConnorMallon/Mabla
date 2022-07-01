@@ -182,42 +182,34 @@ end
 
   uθ0, unn = destructure(f64(Chain(Dense(2, 2, tanh), Dense(2, 2))))
   pθ0, pnn = destructure(f64(Chain(Dense(2, 2, tanh), Dense(2, 1))))
-  θ0 = vcat(uθ0, pθ0)
+  xθ0 = vcat(uθ0, pθ0)
   u_interpolator = SingleFieldParamFuncFEInterpolator(rtU, raviart_thomas, unn, uθ0)
   p_interpolator = SingleFieldParamFuncFEInterpolator(lgP, lagrangian, pnn, pθ0)
   x_interpolator = MultiFieldParamFuncFEInterpolator(X, [u_interpolator, p_interpolator])
 
-  function j1(θ)
-    x⃗ = x_interpolator(θ)
-    x⃗ ⋅ x⃗
-  end
-  test_gradient(j1, θ0)
-
-  a((u, p), (v, q)) = ∫(v ⋅ u - (∇ ⋅ v) * p + q * (∇ ⋅ u))dΩ
-  residual_form(xhs, yh) = a(xhs..., yh)
-  residual_cal = ResidualCalculator(Y, (X,), residual_form)
-
-  function j2(θ)
-    x⃗ = x_interpolator(θ)
-    r⃗ = residual_cal(x⃗)
-    r⃗ ⋅ r⃗
-  end
-  test_gradient(j2, θ0)
-
-  lgM = FESpace(model, ReferenceFE(lagrangian, Float64, 1))
-  mθ0, mnn = destructure(f64(Chain(Dense(2, 2, tanh), Dense(2, 1))))
+  lgM = FESpace(model, ReferenceFE(lagrangian, VectorValue{2,Float64}, 1))
+  lgN = FESpace(model, ReferenceFE(lagrangian, Float64, 1))
+  K = MultiFieldFESpace([lgM, lgN])
+  mθ0, mnn = destructure(f64(Chain(Dense(2, 2, tanh), Dense(2, 2))))
+  nθ0, nnn = destructure(f64(Chain(Dense(2, 2, tanh), Dense(2, 1))))
+  kθ0 = vcat(mθ0, nθ0)
   m_interpolator = SingleFieldParamFuncFEInterpolator(lgM, lagrangian, mnn, mθ0)
-  M = MultiFieldFESpace([lgM])
-  xh = FEFunction(X, rand(num_free_dofs(X)))
+  n_interpolator = SingleFieldParamFuncFEInterpolator(lgN, lagrangian, nnn, nθ0)
+  k_interpolator = MultiFieldParamFuncFEInterpolator(K, [m_interpolator, n_interpolator])
 
-  a((m,), (u, p), (v, q)) = ∫(v ⋅ (m * u) - (∇ ⋅ v) * p + q * (∇ ⋅ u))dΩ
-  mres_form(mhs, yh) = a(mhs..., xh, yh)
-  mres_cal = ResidualCalculator(Y, (M,), mres_form)
+  invκ = TensorValue(0.0, 1.0, 1.0, 0.0)
+  a((m, n), (u, p), (v, q)) = ∫(v ⋅ (m .* u + invκ ⋅ u * n) - (∇ ⋅ v) * p + q * (∇ ⋅ u))dΩ
+  residual_form(mhs, yh) = a(mhs..., yh)
+  residual_cal = ResidualCalculator(Y, (K, X), residual_form)
 
-  function j3(θ)
-    u⃗ = m_interpolator(θ)
-    r⃗ = mres_cal(u⃗)
-    r⃗ ⋅ r⃗
+  function j(kθ, xθ)
+    k, x = k_interpolator(kθ), x_interpolator(xθ)
+    r = residual_cal(k, x)
+    r ⋅ r
   end
-  test_gradient(j3, mθ0)
+  ∂j_∂kθ_auto, ∂j_∂xθ_auto = Zygote.gradient(j, kθ0, xθ0)
+  ∂j_∂kθ_manu = cdf_gradient(kθ -> j(kθ, xθ0), kθ0)
+  ∂j_∂xθ_manu = cdf_gradient(xθ -> j(kθ0, xθ), xθ0)
+  @test maximum(abs, ∂j_∂kθ_auto - ∂j_∂kθ_manu) < ϵ∇
+  @test maximum(abs, ∂j_∂xθ_auto - ∂j_∂xθ_manu) < ϵ∇
 end

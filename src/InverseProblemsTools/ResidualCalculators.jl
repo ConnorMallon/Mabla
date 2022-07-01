@@ -31,21 +31,21 @@ function (cal::ResidualCalculator)(pfrees...)
 end
 
 function ChainRulesCore.rrule(cal::ResidualCalculator, pfrees...)
-  fe_spaces = cal.interpolation_spaces
+  fe_spaces, assem_space = cal.interpolation_spaces, cal.assembly_space
   phs = map(FEFunction, fe_spaces, pfrees)
-  dv = get_fe_basis(cal.assembly_space)
+  dv = get_fe_basis(assem_space)
   rh = cal.residual_form(phs, dv)
   phs_to_rh(phs...) = cal.residual_form(phs, dv)
-  triangulations = get_domains(rh)
-  residual = assemble_vector(rh, cal.assembly_space)
+  trians = get_domains(rh)
+  residual = assemble_vector(rh, assem_space)
 
   function pfrees_to_residual_pullback(r̄)
-    r̄h = _restrict_cell_wise_residual(r̄, cal.assembly_space, triangulations)
+    r̄h = _restrict_cell_wise_residual(r̄, assem_space, trians)
     p̄hs = [DomainContribution() for _ in eachindex(phs)]
-    if isa(cal.assembly_space, MultiFieldFESpace)
-      _multi_field_cellwise_pullbacks!(p̄hs, r̄h, phs, fe_spaces, phs_to_rh, triangulations)
+    if isa(assem_space, MultiFieldFESpace)
+      _multi_field_cellwise_pullbacks!(p̄hs, r̄h, phs, fe_spaces, phs_to_rh, trians, assem_space)
     else
-      _single_field_cellwise_pullbacks!(p̄hs, r̄h, phs, phs_to_rh, triangulations)
+      _single_field_cellwise_pullbacks!(p̄hs, r̄h, phs, phs_to_rh, trians)
     end
     p̄s = [assemble_vector(p̄hs[i], fe_spaces[i]) for i in eachindex(p̄hs)]
     return _calculator_tangent(), p̄s...
@@ -74,14 +74,14 @@ function _single_field_cellwise_pullbacks!(p̄hs, r̄h, phs, phs_to_rh, trians)
   end
 end
 
-function _multi_field_cellwise_pullbacks!(p̄hs, r̄h, phs, fe_spaces, phs_to_rh, trians)
+function _multi_field_cellwise_pullbacks!(p̄hs, r̄h, phs, fe_spaces, phs_to_rh, trians, assem_space)
   densifier, merger = DensifyInnerMostBlockLevelMap(), VectorBlockMerger()
   for i in eachindex(phs)
-    nfields, fieldoffsets = length(fe_spaces[i].spaces), _get_cell_dofs_field_offsets(phs[i])
+    nfields, fieldoffsets = length(fe_spaces[i].spaces), _get_dofs_field_offsets(fe_spaces[i])
     touched = [true for _ in 1:nfields]  # assume ALL touched!
     f(p) = phs_to_rh(phs[1:i-1]..., p, phs[i+1:end]...)
     for trian in trians
-      ∇f = _change_argument(jacobian, f, trian, phs[i])
+      ∇f = _get_grad_f(f, trian, phs[i], assem_space)
       cell_vals = lazy_map(densifier, get_cell_dof_values(phs[i]))
       cell_ids = _compute_cell_ids(phs[i], trian)
       cell_jac = autodiff_array_jacobian(∇f, cell_vals, cell_ids)
@@ -134,25 +134,33 @@ function Gridap.Arrays.evaluate!(cache, m::VectorBlockMerger,
   merged
 end
 
-function Gridap.FESpaces._change_argument(op::typeof(Gridap.Algebra.jacobian),
-  f, trian, uh::MultiFieldFEFunction)
-  U = get_fe_space(uh)
-  function ∇f(cell_u)
+function _get_grad_f(f, trian, xh::MultiFieldFEFunction, Y::MultiFieldFESpace)
+  X, densifier = get_fe_space(xh), DensifyInnerMostBlockLevelMap()
+  function ∇f(cell_vals)
     single_fields = GenericCellField[]
-    nfields = length(U.spaces)
-    cell_dofs_field_offsets = _get_cell_dofs_field_offsets(uh)
+    nfields = length(X.spaces)
+    in_dofs_field_offsets = _get_dofs_field_offsets(X)
     for i in 1:nfields
-      view_range = cell_dofs_field_offsets[i]:cell_dofs_field_offsets[i+1]-1
-      cell_values_field = lazy_map(a -> view(a, view_range), cell_u)
-      cf = CellField(U.spaces[i], cell_values_field)
+      view_range = in_dofs_field_offsets[i]:in_dofs_field_offsets[i+1]-1
+      cell_values_field = lazy_map(a -> view(a, view_range), cell_vals)
+      cf = CellField(X.spaces[i], cell_values_field)
       push!(single_fields, cf)
     end
-    cell_grad = f(MultiFieldCellField(single_fields))
-    cell_grad_cont_block = get_contribution(cell_grad, trian)
-    bs = map(length, first(cell_grad_cont_block).array)
-    lazy_map(DensifyInnerMostBlockLevelMap(),
-      Fill(bs, length(cell_grad_cont_block)),
-      cell_grad_cont_block)
+    out_dofs_field_offsets = _get_dofs_field_offsets(Y)
+    trian_cell_jac = get_contribution(f(MultiFieldCellField(single_fields)), trian)
+    bs = [out_dofs_field_offsets[i+1] - out_dofs_field_offsets[i] for i in 1:nfields]
+    lazy_map(densifier, Fill(bs, length(trian_cell_jac)), trian_cell_jac)
   end
   ∇f
+end
+
+function _get_dofs_field_offsets(M::MultiFieldFESpace)
+  dof_ids = first(get_cell_dof_ids(M))
+  nfields = length(M.spaces)
+  offsets = Vector{Int}(undef, nfields + 1)
+  offsets[1] = 1
+  for i in 1:nfields
+    offsets[i+1] = offsets[i] + length(dof_ids.array[i])
+  end
+  offsets
 end
