@@ -119,10 +119,10 @@ end
   @test interpolate(x_to_val, V0).free_values ≈ interpolator_defchunk(θ0)
 end
 
-@testset "it should work with Raviart-Thomas and Nedelec elements" begin
+@testset "it should work with Raviart-Thomas, Nedelec and vector-valued Lagrangian elements" begin
   obs_points = [[Point(x, y) for x in range(0, 1.0, 5), y in range(0, 1.0, 10)]...]
   θ0, u_nn = destructure(f64(Chain(Dense(2, 2, tanh), Dense(2, 2))))
-  x_to_val(x) = u_nn(θ0)([x.data...])
+  x_to_val(x) = VectorValue(u_nn(θ0)([x.data...]))
 
   # Raviart-Thomas elements
   rt_reffe = ReferenceFE(raviart_thomas, Float64, 1)
@@ -158,6 +158,17 @@ end
 
   j4(θ) = l2_norm(nc_interpolator(θ))
   test_gradient(j4, θ0)
+
+  # Vector-valued Lagrangian elements
+  vl_reffe = ReferenceFE(lagrangian, VectorValue{2,Float64}, 1)
+  vlV = TestFESpace(model, vl_reffe, dirichlet_tags=["dirichlet_points", "dirichlet_surfaces"])
+  vlU = TrialFESpace(vlV, VectorValue(1.0, 2.0))
+
+  vl_interpolator = SingleFieldParamFuncFEInterpolator(vlU, lagrangian, u_nn, θ0)
+  @test interpolate(x_to_val, vlU).free_values ≈ vl_interpolator(θ0)
+
+  j5(θ) = l2_norm(vl_interpolator(θ))
+  test_gradient(j5, θ0)
 end
 
 @testset "it should work with multi-field spaces" begin

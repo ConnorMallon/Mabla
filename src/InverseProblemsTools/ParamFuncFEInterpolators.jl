@@ -29,7 +29,7 @@ function SingleFieldParamFuncFEInterpolator(fe_space::FESpace, ref_fe_name::Lagr
   R, T = typeof(ref_fe_name), eltype(p0)
   node_coords, moments = _gather_node_coords(fe_space), spzeros(T, Int32, 0)
   p_to_values = _get_p_to_values(node_coords, p_x_to_values)
-  jac_cache, jac_config = _jacobian_utils(p_to_values, jac_chunk_size, p0, size(node_coords, 2))
+  jac_cache, jac_config = _jacobian_utils(p_to_values, jac_chunk_size, p0, num_free_dofs(fe_space))
   SingleFieldParamFuncFEInterpolator{R,T}(fe_space, ref_fe_name, p_to_values, node_coords, moments, jac_cache, jac_config)
 end
 
@@ -153,15 +153,22 @@ end
 function _gather_node_coords(fe_space)
   cell_coords = get_cell_points(get_fe_dof_basis(fe_space)).cell_phys_point
   cell_dof_ids = get_cell_dof_ids(fe_space)
-  coord = first(first(cell_coords))
-  node_coords = Matrix{eltype(coord)}(undef, (length(coord), num_free_dofs(fe_space)))
   cache_cell_dofids, cache_cell_coords = array_cache(cell_dof_ids), array_cache(cell_coords)
+  ccoords, cdof_ids = first(cell_coords), first(cell_dof_ids)
+  dim = length(cdof_ids) ÷ length(ccoords)
+  N, T = length(eltype(ccoords)), eltype(eltype(ccoords))
+  node_coords = Matrix{T}(undef, (N, num_free_dofs(fe_space) ÷ dim))
+  visited = Set{Int32}()
+
   for k = 1:length(cell_dof_ids)
     curr_dofids = getindex!(cache_cell_dofids, cell_dof_ids, k)
     curr_coords = getindex!(cache_cell_coords, cell_coords, k)
-    for (i, id) in enumerate(curr_dofids)
-      if id > 0
-        node_coords[:, curr_dofids[i]] .= curr_coords[i].data
+    for i in eachindex(curr_coords)
+      dof_id = curr_dofids[i]
+      if dof_id > 0 && !(dof_id in visited)
+        idx = ceil(Int32, dof_id / dim)
+        node_coords[:, idx] .= curr_coords[i].data
+        push!(visited, dof_id)
       end
     end
   end
