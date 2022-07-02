@@ -120,7 +120,7 @@ end
 end
 
 @testset "it should work with Raviart-Thomas, Nedelec and vector-valued Lagrangian elements" begin
-  obs_points = [[Point(x, y) for x in range(0, 1.0, 5), y in range(0, 1.0, 10)]...]
+  obs_points = [[Point(x, y) for x in range(0, 1.0, 5), y in range(0, 1.0, 3)]...]
   θ0, u_nn = destructure(f64(Chain(Dense(2, 2, tanh), Dense(2, 2))))
   x_to_val(x) = VectorValue(u_nn(θ0)([x.data...]))
 
@@ -167,7 +167,14 @@ end
   vl_interpolator = SingleFieldParamFuncFEInterpolator(vlU, lagrangian, u_nn, θ0)
   @test interpolate(x_to_val, vlU).free_values ≈ vl_interpolator(θ0)
 
-  j5(θ) = l2_norm(vl_interpolator(θ))
+  u0 = rand(num_free_dofs(vlU))
+  vl_observer = FEObservationOperator(obs_points, vlU)
+  @test vl_observer(u0) ≈ FEFunction(vlU, u0)(obs_points)
+
+  function j5(θ)
+    u = vl_interpolator(θ)
+    l2_norm(vl_observer(u))
+  end
   test_gradient(j5, θ0)
 end
 
