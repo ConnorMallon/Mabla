@@ -19,7 +19,6 @@ Zygote = "e88e6eb3-aa80-5325-afca-941959d7151f"
 
 [compat]
 Gridap = "0.17"
-Flux = "< 0.13.4"
 julia = "1.7"
 
 [extras]
