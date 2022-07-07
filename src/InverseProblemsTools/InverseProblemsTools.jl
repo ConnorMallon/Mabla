@@ -6,7 +6,7 @@ import Gridap: assemble_vector, lazy_map, ⋅
 import Gridap: num_free_dofs, num_dirichlet_dofs, num_cells, jacobian, get_array
 import Gridap: get_cell_dof_ids, get_cell_dof_values, get_triangulation
 import Gridap.FESpaces: _compute_cell_ids, _cell_vals, scatter_free_and_dirichlet_values
-import Gridap.FESpaces: DirichletFESpace, zero_dirichlet_values
+import Gridap.FESpaces: DirichletFESpace, ConstraintStyle, zero_dirichlet_values
 import Gridap.FESpaces: get_free_dof_values, get_dirichlet_dof_values
 import Gridap.FESpaces: get_fe_space, get_fe_basis, get_fe_dof_basis
 import Gridap.Arrays: return_cache, array_cache, getindex!, evaluate, evaluate!
@@ -19,7 +19,9 @@ import Gridap.Fields: inverse_map
 import Gridap.Geometry: get_cell_map
 import Gridap.ReferenceFEs: ReferenceFEName, Lagrangian, RaviartThomas, Nedelec
 import Gridap.MultiField: DensifyInnerMostBlockLevelMap, MultiFieldFEFunction
-import Gridap.MultiField: MultiFieldCellField
+import Gridap.MultiField: MultiFieldCellField, ConsecutiveMultiFieldStyle
+import Gridap.MultiField: StridedMultiFieldStyle, MultiFieldStyle
+import Gridap.Helpers: @notimplemented
 import ChainRulesCore
 import ChainRulesCore: Tangent, NoTangent
 import FillArrays: Fill

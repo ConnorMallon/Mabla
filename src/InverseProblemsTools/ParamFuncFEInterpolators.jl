@@ -96,15 +96,20 @@ Interpolator for multi-field FE space.
 - dofidx_ranges: A vector of indices range for DoF values.
 - paramidx_ranges: A vector of indices range for parameters of the parameterized functions.
 """
-struct MultiFieldParamFuncFEInterpolator <: ParamFuncFEInterpolator
+struct MultiFieldParamFuncFEInterpolator{MT<:MultiFieldStyle} <: ParamFuncFEInterpolator
   interpolation_space::MultiFieldFESpace
-  interpolators::Vector{<:ParamFuncFEInterpolator}
+  interpolators::Vector{<:SingleFieldParamFuncFEInterpolator}
   dofidx_ranges::Vector{UnitRange{Int32}}
   paramidx_ranges::Vector{UnitRange{Int32}}
 end
 
 function MultiFieldParamFuncFEInterpolator(fe_space::MultiFieldFESpace,
   interpolators::Vector{<:ParamFuncFEInterpolator})
+  @assert fe_space.spaces == map(x -> x.interpolation_space, interpolators) """\n
+  The FE spaces and the order of them in the argument `fe_space` must
+  be the same as in the argument `interpolators`!"
+  """
+
   dofidx_ranges = Vector{UnitRange{Int32}}(undef, length(fe_space.spaces))
   paramidx_ranges = Vector{UnitRange{Int32}}(undef, length(fe_space.spaces))
   dofidx, paramidx = 1, 1
@@ -117,10 +122,11 @@ function MultiFieldParamFuncFEInterpolator(fe_space::MultiFieldFESpace,
     paramidx_ranges[i] = Int32(paramidx):Int32(paramidx + nparam - 1)
     paramidx += nparam
   end
-  MultiFieldParamFuncFEInterpolator(fe_space, interpolators, dofidx_ranges, paramidx_ranges)
+  MT = typeof(fe_space.multi_field_style)
+  MultiFieldParamFuncFEInterpolator{MT}(fe_space, interpolators, dofidx_ranges, paramidx_ranges)
 end
 
-function (interpolator::MultiFieldParamFuncFEInterpolator)(p::AbstractVector{T}) where {T<:Real}
+function (interpolator::MultiFieldParamFuncFEInterpolator{ConsecutiveMultiFieldStyle})(p::AbstractVector{T}) where {T<:Real}
   dofidx_ranges, paramidx_ranges = interpolator.dofidx_ranges, interpolator.paramidx_ranges
   interpolators = interpolator.interpolators
   v = Vector{T}(undef, num_free_dofs(interpolator.interpolation_space))
@@ -128,6 +134,10 @@ function (interpolator::MultiFieldParamFuncFEInterpolator)(p::AbstractVector{T})
     v[dofidx_ranges[i]] .= interpolators[i](view(p, paramidx_ranges[i]))
   end
   v
+end
+
+function (interpolator::MultiFieldParamFuncFEInterpolator{StridedMultiFieldStyle})(p::AbstractVector{T}) where {T<:Real}
+  @notimplemented "Interpolation in StridedMultiFieldStyle FE spaces is not implemented."
 end
 
 function ChainRulesCore.rrule(interpolator::MultiFieldParamFuncFEInterpolator,
