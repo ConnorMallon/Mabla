@@ -1,7 +1,13 @@
+# we don't want to use this but directly the Gridap AD API
+# so to with Gridap AD approach, we have created an NNSpace
+# which when passed along with vector of params to CellField
+# constructor returns a TrainableModelCellField, specifically
+# the GenericCellNNField
+
 # f(uh)=∫(u-uh)*(u-uh)dΩ
 function Gridap.gradient(f::Function,uh::TrainableModelCellField)
   fuh = f(uh)
-  _gradient(f,uh,fuh)
+  gradientₓ(f,uh,fuh)
 end
 
 function _change_argument(::typeof(Gridap.gradient),

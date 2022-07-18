@@ -1,5 +1,10 @@
-mutable struct TrainableModelCellField{DS,M<:TrainableModel} <: CellField
-  θ::AbstractVector{<:Real} # Global vector of Trainable Model Parameters
+# The structure of GenericCellNNField has been taken from GenericCellField
+
+abstract type TrainableModelCellField{M<:TrainableModelField} <: CellField end
+
+abstract type CellNNField{M} <: TrainableModelCellField{M} end
+
+struct GenericCellNNField{DS,M<:NNField,T} <: CellNNField{M}
 
   # We decided to have a Vector (instead of AbstractVector)
   # here for safety reasons. Namely, the user might be able
@@ -7,66 +12,68 @@ mutable struct TrainableModelCellField{DS,M<:TrainableModel} <: CellField
   # does not work properly, as LazyArray does not store all
   # FluxModels simultaneously, but the only the one corresponding
   # to the current cell temporarily.
-  cell_field::Vector{M}
 
+  θ::Vector{T} # Global vector of Trainable Model Cell Field parameters
+  cell_wise_nnfields::Vector{M}
   cell_wise_num_params::Vector{Int}
   trian::Triangulation
   domain_style::DS
-  function TrainableModelCellField(
-    cell_field::Vector{<:TrainableModel},
-    trian::Triangulation,
-    domain_style::DomainStyle)
 
-    cell_wise_num_params = collect(lazy_map(num_params,cell_field))
-    θ = Vector{Real}(undef,sum(cell_wise_num_params))
-    update_global_params!(θ,cell_field,cell_wise_num_params)
+  function GenericCellNNField(
+    cell_wise_nnfields::Vector{<:NNField{T}},
+    trian::Triangulation,
+    domain_style::Gridap.CellData.DomainStyle=Gridap.CellData.ReferenceDomain()) where T
+
+    # cell_wise_num_params = collect(lazy_map(num_params,cell_wise_nnfields))
+    cell_wise_num_params = map(num_params,cell_wise_nnfields)
+    θ = Vector{T}(undef,sum(cell_wise_num_params))
+    update_global_params!(θ,cell_wise_nnfields,cell_wise_num_params)
     DS = typeof(domain_style)
-    M  = eltype(cell_field)
-    new{DS,M}(θ,
-              Gridap.Fields.MemoArray(cell_field),
+    M  = eltype(cell_wise_nnfields)
+    new{DS,M,T}(θ,
+              Gridap.Fields.MemoArray(cell_wise_nnfields),
               cell_wise_num_params,
               trian,
               domain_style)
   end
 end
 
-function update_global_params!(θ,
-                               cell_field::Vector{<:TrainableModel},
-                               cell_wise_num_params)
+function update_global_params!(
+  θ, cell_wise_nnfields::Vector{<:NNField},cell_wise_num_params::Vector{Int})
 
-  @Gridap.Helpers.check length(cell_field) == length(cell_wise_num_params)
+  @Gridap.Helpers.check length(cell_wise_nnfields) == length(cell_wise_num_params)
   @Gridap.Helpers.check length(θ) == sum(cell_wise_num_params)
-  cache=array_cache(cell_field)
-  s=1
-  for cell=1:length(cell_field)
-    e=s+cell_wise_num_params[cell]-1
-    model=getindex!(cache,cell_field,cell)
+  cache = array_cache(cell_wise_nnfields)
+  s = 1
+  for cell in 1:length(cell_wise_nnfields)
+    e = s + cell_wise_num_params[cell] - 1
+    model = getindex!(cache,cell_wise_nnfields,cell)
     view(θ,s:e) .= get_params(model)
-    s=e+1
+    s = e+1
   end
 end
 
-function _update_models!(cell_field::Vector{<:TrainableModel},
+function _update_models!(cell_field::Vector{<:TrainableModelField},
                          θ::AbstractVector,
                          cell_wise_num_params)
 
   @Gridap.Helpers.check length(cell_field) == length(cell_wise_num_params)
   @Gridap.Helpers.check length(θ) == sum(cell_wise_num_params)
-  cache=array_cache(cell_field)
-  s=1
-  for cell=1:length(cell_field)
-    e=s+cell_wise_num_params[cell]-1
-    model=getindex!(cache,cell_field,cell)
+  cache = array_cache(cell_field)
+  s = 1
+  for cell in 1:length(cell_field)
+    e = s + cell_wise_num_params[cell] - 1
+    model = getindex!(cache,cell_field,cell)
     update_model!(cell_field[cell],view(θ,s:e))
-    s+=cell_wise_num_params[cell]
-    s=e+1
+    s += cell_wise_num_params[cell]
+    s = e + 1
   end
 end
 
 function update_models!(
   trainable_model_cell_field::TrainableModelCellField,
   θ::AbstractVector)
-  
+
   trainable_model_cell_field.θ = θ
   _update_models!(trainable_model_cell_field.cell_field,
                   trainable_model_cell_field.θ,

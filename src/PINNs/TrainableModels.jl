@@ -1,97 +1,144 @@
 """
   An abstract type for any approximation model that is trainable!
   Although FE model is also trainable, here are we are specific to
-  models that can be written as a Neural Network and the approximation
-  is via Training i.e. Optimization with problem dependent loss function
+  models that can be written as a Neural Network or the approximation
+  is predominantly via Training i.e. Optimization with problem
+  dependent loss function. The implementation can be tested by having
+  a polynomial linear combination written as a TrainableModelField.
 """
-abstract type TrainableModel{T} <: Gridap.Fields.Field end
+abstract type TrainableModelField{T} <: Gridap.Fields.Field end
 
 """
-  Given a TrainableModel, return the number of parameters that
-  have to be trained along with the optimization loop.
+  Given a TrainableModelField, return the number of parameters that
+  have to be trained during with the optimization loop.
 """
-function num_params(::TrainableModel)
+function num_params(::TrainableModelField)
   Gridap.Helpers.@abstractmethod
 end
 
 """
-  Given a TrainableModel, returns an array with the internal params.
+  Given a TrainableModelField, returns an array with the internal params.
 """
-function get_params(::TrainableModel{T})::AbstractVector{T} where T
+function get_params(::TrainableModelField{T})::AbstractVector{T} where T
   Gridap.Helpers.@abstractmethod
 end
 
 """
-  Given a TrainableModel, and an array of parameter values,
+  Given a TrainableModelField, and an array of parameter values,
   updates the model with these parameters.
 """
-function update_model!(::TrainableModel,::AbstractVector)
+function update_model!(::TrainableModelField,::AbstractVector)
   Gridap.Helpers.@abstractmethod
 end
+
+"""
+  This is specific to TrainableModelFields which are Neural Networks.
+  They are Feed Forward NNs, usually the Fully-connected ones (also
+  called as Densely connected), but it can also be linear combinations
+  of NNs or even sparsely connected. The activation function can be
+  fixed or trainable as well.
+"""
+abstract type NNField{T} <: TrainableModelField{T} end
 
 """
   This Trainable model is specific to Flux.jl Dense Neural Networks
   (fully connected MLPs) and the related functionalities. We leverage
   destructure functionality to have mixed gradients woking with
-  ForwardDiff.jl, ReverseDiff.jl and use Optim.jl for optimization
-
-  This is mutable since the nn_model needs to be updated whenever the
-  parameters are updated as we are using destructured model and parameters.
-  We still have the nn_model for faster direct evaluations
+  ForwardDiff.jl, ReverseDiff.jl and use Flux.jl and Optim.jl for optimization.
+  Can also use the GalacticOptim.jl package along with ParametersScheduler.jl
 """
-mutable struct FluxModel{T,DM,N} <: TrainableModel{T}
-  nn_model # of type Flux.Chain
-  ds_nn_model :: DM # useful for reconstructing the model when θ changes
-  nfree :: N # number of free parameters
-
-  # the type of nn_model is not inferred as this creates problems with
-  # ForwardDiff, in particular
-  # f.nn_model = f.ds_nn_model(ν) results in as error as the type of
-  # new nn is not the same as f.nn_model to the core as ν is dualized
-  # good to have input_dim and output_dim in the NN cell field so that
-  # return_type and a representative input are not computed every single
-  # time we run gradient/hessian or assemble ForwardDiff Config
+struct FluxNNField{T,F,NF,P} <: NNField{T}
+  nn :: F # of type Flux.Chain
+  nnfield :: NF # this can evaluate the nn at a Gridap Point type
+  params :: P # Flux.params of Flux nn_model
+  # params are useful for updating the model using a new θ
+  θ :: Vector{T}
+  nfree :: Int  # number of free parameters
+  in_dim :: Int
+  out_dim :: Int
 
   """
     The Floating point type is inherited from that of the nn_model
-    in this constructor
+    in this constructor. This constructor is usually not used directly
+    and the FluxNNField is actually build from the NNParamMap, which reuses
+    the reference NN information. The constructor that can be used is the
+    FluxNNField(m::NNParamMap). Input being a subtype of Flux.Chain,
+    can be changed to union Flux.Parallel or Flux.ParallelLinearCombination
   """
-  function FluxModel(nn_model::M) where M <: Flux.Chain # TO-THINK: type annotate?
-    θ, ds_nn_model = Flux.destructure(nn_model)
-    nfree = length(θ)
-    T = eltype(θ)
+  function FluxNNField(nnref::NN) where NN <: Flux.Chain
+    # using nn directly is unsafe as mentioned below but as this constructor
+    # is intended to be used with destructure as it creates a new neural network
+    # nn = nnref
+    nn = deepcopy(nnref) # we do a deepcopy here to eliminate the risk
+    # multiple FluxNNFields created using a single nnref, this is risky
+    # as when we update the model it can update some other FluxNNField
+    # which wasn't intended
+    ps = Flux.params(nn)
+    nfree = sum(length(p) for p in ps)
+    T = eltype(nn.layers[end].bias)
+    θ = Vector{T}(undef,nfree)
+    Paramstoθcopy!(θ, ps)
 
-    DM = typeof(ds_nn_model)
-    N = typeof(nfree)
-    new{T,DM,N}(nn_model, ds_nn_model, nfree)
+    in_dim = size(nn.layers[1].weight,2)
+    out_dim = size(nn.layers[end].bias,1)
+    nnfield(x) = sum(nn(get_array(x))) # this captures nn
+    # so when nn is updated this adapts automatically, a closure
+    # currently this works only with the
+
+    F = typeof(nn)
+    NF = typeof(nnfield)
+    P = typeof(ps)
+
+    new{T,F,NF,P}(nn, nnfield, ps, θ, nfree, in_dim, out_dim)
+  end
+
+  function FluxNNField(nnpsmap::FluxNNParamMap, v::AbstractVector{T}) where T
+    @Gridap.Helpers.check length(v) == nnpsmap.nfree
+
+    nn = nnpsmap.dsnn(v) # works also with Dual Number and ReverseDiff types
+    # FluxNNField(nn) # directly doing this doesn't reuse many things
+    # from NNParamsMap
+    ps = Flux.params(nn)
+    nnfield(x) = sum(nn(get_array(x)))
+
+    θ = deepcopy(v) # to avoid dangers in changes in θ due to modifications
+    # in v, due to some external effects, but having v directly reduces the
+    # memory, this can be a view from the global param vector and changes
+    # there reflect immediately here and then have to be synced with params
+    # To Think!
+
+    F = typeof(nn)
+    NF = typeof(nnfield)
+    P = typeof(ps)
+
+    new{T,F,NF,P}(nn,nnfield,ps,θ,nnpsmap.nfree,nnpsmap.in_dim,nnpsmap.out_dim)
   end
 end
 
 """
   Returns the flattened vector of `Flux.params` obtained via `destructure`
 """
-function get_params(f::FluxModel)
-  θ,_ = Flux.destructure(f.nn_model)
-  θ
+function get_params(f::FluxNNField)
+  f.θ
 end
 
-function num_params(f::FluxModel)
+# probably better to change to number of free params, if we want free params
+function num_params(f::FluxNNField)
   f.nfree
 end
-"""
-  This function should be made such that it allows views of vectors
-  view results in a type whose supertype is AbstractArray. The type
-  parameter T enforces having same Floating point types throughout.
 
-  In case where the length of the parameters is same for NNs, we can
-  have a cache vector to copy the parameters of a specific NN for
-  updating the model
 """
-function update_model!(f::FluxModel, ν::AbstractVector)
-  f.nn_model = f.ds_nn_model(ν)
+  When the floating point types of the FluxNNField and ν a new vector
+  of flattened parameters, the copy happens. For dual numbers or
+  ReverseDiff a new FluxNNField needs to be constructed for things to AD
+  to work properly. The below has no allocations.
+"""
+function update_model!(f::FluxNNField{T}, v::AbstractVector{T}) where T
+  f.θ .= v # automatically throws DimensionMismatch error if lengths are unequal
+  θtoParamscopy!(f.params,f.θ) # can be replaced by a syncing params method
 end
 
-function Gridap.Arrays.return_cache(f::FluxModel,x::Point)
+function Gridap.Arrays.return_cache(f::FluxNNField,x::Point)
    return nothing
 end
 
@@ -100,11 +147,11 @@ This is currently only aimed at a scalar valued functions.
 The dispatch can be based on the the output dimensions of
 the nn_model
 """
-function Gridap.Arrays.evaluate!(c,f::FluxModel,x::Point)
-  sum(f.nn_model(get_array(x)))
+function Gridap.Arrays.evaluate!(c,f::FluxNNField,x::Point)
+  f.nnfield(x)
 end
 
-function Gridap.Arrays.return_cache(f::FluxModel,x::AbstractVector{<:Point})
+function Gridap.Arrays.return_cache(f::FluxNNField,x::AbstractVector{<:Point})
   T = Gridap.Arrays.return_type(f,x[1]) # is this to support Dual numbers?
   cf = Gridap.Arrays.CachedArray(T,1) # 1. Where we are going to store the result
   cx = Gridap.Arrays.array_cache(x) # 2. The cache to go over the entries of x efficiently
@@ -120,7 +167,7 @@ end
 # 1. FixedQuadrature 2. AdaptiveQuadrature
 # For AdaptiveQuadrature it would be required to convert every single time
 # or have Quadrature in Gridap able to work with vector of SVectors
-function Gridap.Arrays.evaluate!(c,f::FluxModel,x::AbstractVector{<:Point{D}}) where D
+function Gridap.Arrays.evaluate!(c,f::FluxNNField,x::AbstractVector{<:Point{D}}) where D
    cf,cx,cc = c
    Gridap.Arrays.setsize!(cf,size(x)) # can reuse the return value size, type
    Gridap.Arrays.setsize!(cc,(D,length(x)))
@@ -131,7 +178,7 @@ function Gridap.Arrays.evaluate!(c,f::FluxModel,x::AbstractVector{<:Point{D}}) w
      cc.array[:,i] .= xi.data
    end
 
-   cf.array .= f.nn_model(cc.array)'
+   cf.array .= f.nn(cc.array)'
    # best to directly use nn_model rather than use ds_nn_model or nn_func
    # it is efficient and much faster, but this efficiency and speed
    # are not inherited by the temporal or spatial derivative of nn_model
@@ -161,31 +208,26 @@ end
 # only for Real valued functions for now for testing
 # we have to overload cfg version functions in src/Fields/AutoDiff.jl
 # TO DO: discuss about it!
-function _gradient(f::Function,x::Point,fx::Number,cfg::GradientConfig)
+function gradientₓ(f::Function,x::Point,fx::Number,cfg::ForwardDiff.GradientConfig)
   VectorValue(ForwardDiff.gradient(f, get_array(x), cfg))
 end
 
-# # TO DO: have DiffReults API here to use the local order derivatives and primal
+# # TO DO: have DiffResults API here to use the local order derivatives and primal
 # # TO DO: Use the Gridap machinery of FieldGradient API to go the below
 # which can reuse the caches and cfg map etc
 # # For this we can have the phys_grad_nn_func return both gradient and primal
 # # similarly laplacian can return gradient and primal along with laplacian
 # # we might have to return a Struct -- TO DO: have to discuss about this
-struct GradientFluxModel{S} <: Gridap.Fields.Field
+struct GradientFluxNNField{S} <: Gridap.Fields.Field
   phys_grad_nn_func::S
-  function GradientFluxModel(fm::FluxModel{T}) where T
-    input_dim = size(fm.nn_model[1].weight, 2)
-    # should be same as the ambient dimension (counting in time, if needed)
-    # r = return_value(fm.nn_model, zero(Point{input_dim,F})) # not exported
-    r = sum(fm.nn_model(zeros(T,input_dim)))
-
-    x_repr = zeros(T, input_dim) # a representative for the input
-    cfg = GradientConfig(x->sum(fm.nn_model(get_array(x))), x_repr, Chunk{input_dim}())
+  function GradientFluxNNField(f::FluxNNField{T}) where T
+    x_repr = zeros(T, f.in_dim) # a representative for the input vector
+    r = sum(zeros(T,f.out_dim)) # scalarized representative of output
+    nnfunc(x) = sum(f.nn(get_array(x)))
+    cfg = ForwardDiff.GradientConfig(nnfunc, x_repr, ForwardDiff.Chunk{f.in_dim}())
     # test the difference in time and memory between Chunks 1 and input_dim
     # for the whole PINN run and decide whether it would useful!
-    fmfunc(y) = sum(fm.nn_model(get_array(y)))
-    # phys_grad_nn_func(x) = _gradient(fm, x, r, cfg)
-    phys_grad_nn_func(x) = _gradient(fmfunc, x, r, cfg)
+    phys_grad_nn_func(x) = gradientₓ(nnfunc, x, r, cfg)
     # return value for a particular nn_func remains same over the whole run
     # it might be be unneccessary to go through that path every single time
     S = typeof(phys_grad_nn_func)
@@ -193,15 +235,15 @@ struct GradientFluxModel{S} <: Gridap.Fields.Field
   end
 end
 
-function Gridap.gradient(m::FluxModel)
-  GradientFluxModel(m)
+function Gridap.gradient(f::FluxNNField)
+  GradientFluxNNField(f)
 end
 
-function Gridap.Arrays.return_cache(f::GradientFluxModel,x::Point)
+function Gridap.Arrays.return_cache(f::GradientFluxNNField,x::Point)
   return nothing
 end
 
-function Gridap.Arrays.evaluate!(c,f::GradientFluxModel,x::Point)
+function Gridap.Arrays.evaluate!(c,f::GradientFluxNNField,x::Point)
   f.phys_grad_nn_func(x)
 end
 # have just nn_func and not ds_nn_func because
@@ -213,14 +255,14 @@ end
 # function
 # Remember that field gradient can also be used
 
-function Gridap.Arrays.return_cache(f::GradientFluxModel,x::AbstractVector{<:Point})
+function Gridap.Arrays.return_cache(f::GradientFluxNNField,x::AbstractVector{<:Point})
  T = Gridap.Arrays.return_type(f,x[1])
  cf = Gridap.Arrays.CachedArray(T,1) # 1. Where we are going to store the result
  cx = Gridap.Arrays.array_cache(x) # 2. The cache to go over the entries of x efficiently
  cf,cx
 end
 
-function Gridap.Arrays.evaluate!(c,f::GradientFluxModel,x::AbstractVector{<:Point{D}}) where D
+function Gridap.Arrays.evaluate!(c,f::GradientFluxNNField,x::AbstractVector{<:Point{D}}) where D
   cf, cx = c # cc not being used
   # Gridap.Arrays.setsize!(cf,(D,length(x)))
   Gridap.Arrays.setsize!(cf,size(x)) # works only if FluxModel returns scalar?
@@ -242,7 +284,7 @@ end
 
 # to use HessianConfig, it is better to directly use hessian here
 # rather than the approach followed in Gridap
-function _hessian(f::Function,x::Point,fx::Number,cfg::HessianConfig)
+function hessianₓ(f::Function,x::Point,fx::Number,cfg::ForwardDiff.HessianConfig)
   TensorValue(ForwardDiff.hessian(f, get_array(x), cfg))
 end
 
@@ -250,18 +292,18 @@ end
 # share ForwardDiff config for Gradient and Hessian etc for all FluxModel
 # try to have something similar to the autodiff_array_ family to share
 # various aspects of ForwardDiff API storage
-struct HessianFluxModel{S} <: Gridap.Fields.Field
+struct HessianFluxNNField{S} <: Gridap.Fields.Field
   phys_hessian_nn_func::S
-  function HessianFluxModel(fm::FluxModel{T}) where T
-    input_dim = size(fm.nn_model[1].weight, 2)
-    # should be same as the ambient dimension (counting in time, if needed)
-    r = sum(fm.nn_model(zeros(T,input_dim)))
-    x_repr = zeros(T, input_dim) # a representative for the input
-    cfg = HessianConfig(x->sum(fm.nn_model(get_array(x))), x_repr, Chunk{input_dim}())
+  function HessianFluxNNField(f::FluxNNField{T}) where T
+    # r = sum(f.nn(zeros(T, f.in_dim))) # this passed through for vector-values too, better to use the out_dim here
+    r = sum(zeros(T,f.out_dim)) # only works for scalar valued NNs
+    x_repr = zeros(T, f.in_dim) # a representative for the input
+    nnfunc(x) = sum(f.nn(get_array(x)))
+    cfg = ForwardDiff.HessianConfig(nnfunc, x_repr, ForwardDiff.Chunk{f.in_dim}())
     # test the difference in time and memory between Chunks 1 and input_dim
     # for the whole PINN run and decide whether it would useful!
 
-    phys_hessian_nn_func(x) = _hessian(y->sum(fm.nn_model(get_array(y))), x, r, cfg)
+    phys_hessian_nn_func(x) = hessianₓ(nnfunc, x, r, cfg)
     # return value for a particualr nn_func remains same over the whole run
     # it might be be unneccessary to go through that path every single time
     S = typeof(phys_hessian_nn_func)
@@ -269,23 +311,23 @@ struct HessianFluxModel{S} <: Gridap.Fields.Field
   end
 end
 
-function Gridap.laplacian(m::FluxModel)
+function Gridap.laplacian(m::FluxNNField)
   Gridap.tr(Gridap.∇∇(m))
 end
 
-function Gridap.∇∇(m::FluxModel)
-  HessianFluxModel(m)
+function Gridap.∇∇(m::FluxNNField)
+  HessianFluxNNField(m)
 end
 
-function Gridap.Arrays.return_cache(f::HessianFluxModel,x::Point)
+function Gridap.Arrays.return_cache(f::HessianFluxNNField,x::Point)
   return nothing
 end
 
-function Gridap.Arrays.evaluate!(c,f::HessianFluxModel,x::Point)
+function Gridap.Arrays.evaluate!(c,f::HessianFluxNNField,x::Point)
   f.phys_hessian_nn_func(x)
 end
 
-function Gridap.Arrays.return_cache(f::HessianFluxModel,x::AbstractVector{<:Point})
+function Gridap.Arrays.return_cache(f::HessianFluxNNField,x::AbstractVector{<:Point})
  T=Gridap.Arrays.return_type(f,x[1])
  cf=Gridap.Arrays.CachedArray(T,1)  # 1. Where we are going to store the result
  cx=Gridap.Arrays.array_cache(x)
@@ -293,7 +335,7 @@ function Gridap.Arrays.return_cache(f::HessianFluxModel,x::AbstractVector{<:Poin
  cf,cx
 end
 
-function Gridap.Arrays.evaluate!(c,f::HessianFluxModel,x::AbstractVector{<:Point{D}}) where D
+function Gridap.Arrays.evaluate!(c,f::HessianFluxNNField,x::AbstractVector{<:Point{D}}) where D
   cf, cx = c # cc not being used
   Gridap.Arrays.setsize!(cf,size(x)) # works only if FluxModel returns scalar?
 
@@ -303,6 +345,73 @@ function Gridap.Arrays.evaluate!(c,f::HessianFluxModel,x::AbstractVector{<:Point
     # a scalar valued function
   end
   cf.array
+end
+
+# The below are for no allocation in-place copy of
+# flattened params (obtained from Optimisers.jl destructure) to Flux params
+# The existing copy! from Zygote although is in-place but allocates memory
+# due to reshaping probably
+
+# these are useful in updating the FluxModel params when not having AD
+# calls over the top, i.e. when we jsut udpate the model after getting back
+# the udpated flattened params from Optim or Flux. This doesn't create a new
+# model but just updates the params. Ofcourse doesn't work with AD as the
+# copy is in-place. For parts where AD would enter we will have to recreate
+# the model using the destructured model
+@inline function _memseqwisecopy!(
+  num_elems::Integer, p::AbstractArray, p_offset::Integer, x::AbstractArray, x_offset::Integer)
+
+  for j in 1:num_elems
+    @inbounds p[p_offset + j] = x[x_offset + j]
+  end
+end
+
+@inline function _memseqwisecopy!(
+  num_elems::Integer, p::AbstractArray, x::AbstractArray)
+
+  for j in 1:num_elems
+    @inbounds p[j] = x[j]
+  end
+end
+
+@inline function _memseqwisecopy!(
+  num_elems::Integer, p::AbstractArray, p_offset::Integer, x::AbstractArray)
+
+  for j in 1:num_elems
+    @inbounds p[p_offset + j] = x[j]
+  end
+end
+
+@inline function _memseqwisecopy!(
+  num_elems::Integer, p::AbstractArray, x::AbstractArray, x_offset::Integer)
+
+  for j in 1:num_elems
+    @inbounds p[j] = x[x_offset + j]
+  end
+end
+
+# has no allocations is about 8-10x faster compared to that of Zygote
+# copy flattened params (obtained from destructure) to Flux.params
+function θtoParamscopy!(ps::Flux.Params, θ::AbstractVector)
+  @assert length(θ) == sum(length(p) for p in ps)
+  i = 0
+  for p in ps
+    l = length(p)
+    _memseqwisecopy!(l,p,θ,i)
+    i += l
+  end
+  # ps
+end
+
+function Paramstoθcopy!(θ::AbstractVector, ps::Flux.Params)
+  @assert length(θ) == sum(length(p) for p in ps)
+  i = 0
+  for p in ps
+    l = length(p)
+    _memseqwisecopy!(l,θ,i,p)
+    i += l
+  end
+  # x
 end
 
 #= Fixed this! Have a HessianFluxModel to return the hessian

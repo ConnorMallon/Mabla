@@ -2,6 +2,7 @@ module Mabla
 
 using Gridap
 using Flux
+using Optimisers
 using Distributions
 using Plots
 using ForwardDiff, ReverseDiff
@@ -19,7 +20,7 @@ export montecarlo
 include("PINNs/TrainableModels.jl")
 export FluxModel
 export GradientFluxModel
-export HessianFluxModel
+export HessianFluxNNField
 
 include("PINNs/TrainableModelCellFields.jl")
 export TrainableModelCellField
