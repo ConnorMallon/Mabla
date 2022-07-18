@@ -19,8 +19,18 @@ struct GenericRefNNE{T,D} <: ReferenceNNE{D}
   end
 end
 
-# can have an evaluate method instead if required 
-function (refnne::GenericRefNNE)(θ::Vector{T}) where T
+function Gridap.Arrays.return_cache(
+  a::GenericRefNNE, θ::Vector{T}) where T<:Number
+  nothing
+end
+
+function Gridap.Arrays.evaluate!(
+  cache, a::GenericRefNNE, θ::Vector{T}) where T<:Number
+  a(θ)
+end
+
+# can have an evaluate method instead if required
+function (refnne::GenericRefNNE)(θ::Vector{T}) where T<:Number
   refnne.nn_model(θ)
 end
 
@@ -35,6 +45,8 @@ function Gridap.ReferenceFEs.Conformity(refnne::GenericRefNNE,sym::Symbol)
     """
   end
 end
+
+Gridap.CellData.DomainStyle(refnne::GenericRefNNE) = refnne.domain_style
 
 # similar to ReferenceFE, but the difference is that
 # the construction of NN is independent of the kind of Polytope

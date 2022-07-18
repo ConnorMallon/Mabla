@@ -33,7 +33,7 @@
 
 # think about the parameters for these types
 
-abstract type NNSpace <: GridapType end
+abstract type NNSpace <: Gridap.FESpaces.FESpace end
 
 function Gridap.FESpaces._get_vector_type(vector_type,cell_refnne)
   if vector_type == nothing
@@ -122,6 +122,12 @@ struct SingleFieldPiecewiseNNSpace{V} <: NNSpace # L2 conformal
   end
 end
 
+function NNSpace(args...;kwargs...)
+  SingleFieldPiecewiseNNSpace(args...;kwargs...)
+end
+
+Gridap.FESpaces.get_cell_dof_ids(f::SingleFieldPiecewiseNNSpace) = f.cell_dofs_ids
+
 Gridap.FESpaces.num_free_dofs(f::SingleFieldPiecewiseNNSpace) = f.nfree
 
 # The below two are required if we want to have something like the FEFunction
@@ -138,10 +144,10 @@ function NNSpace(model::DiscreteModel,nn_model::NNParamMap;conformity=:L2)
   PiecewiseNNSpace(model,cell_refnne,conformity=conformity)
 end
 
-function Gridap.CellData.CellField(V::PiecewiseNNSpace,cell_vals)
+function Gridap.CellData.CellField(V::SingleFieldPiecewiseNNSpace,cell_vals::AbstractVector)
   cell_refnne = V.cell_wise_refnne
-  cell_wise_nn = map(cell_refnne,cell_vals) # lazy_map would help?
-  cell_field = GenericCellNNField(cell_wise_nn,V.trian,V.refnne_domain_style)
+  cell_wise_nn = map(evaluate,cell_refnne,cell_vals) # lazy_map would help?
+  cell_field = GenericCellNNField(V,cell_wise_nn,V.trian,V.refnne_domain_style)
   # by default the domain style is ReferenceDomain()
   # but better to take it from the NNParamMap like it is taken from FEBasis
   # so the cell_wise
@@ -149,9 +155,22 @@ function Gridap.CellData.CellField(V::PiecewiseNNSpace,cell_vals)
 end
 
 # a constructor similar to FEFunction
-function CellWiseNNFunction(V,θ::Vector{T}) where T
+function CellWiseNNFunction(V::SingleFieldPiecewiseNNSpace,θ::AbstractVector{T}) where T
   diri_values = zeros(T,num_dirichlet_dofs(V))
   cell_vals = Gridap.FESpaces.scatter_free_and_dirichlet_values(V,θ,diri_values)
   cell_field = CellField(V,cell_vals)
   cell_field
+end
+
+
+function Gridap.FESpaces.scatter_free_and_dirichlet_values(f::SingleFieldPiecewiseNNSpace,free_values,dirichlet_values)
+  Gridap.Helpers.@check eltype(free_values) == eltype(dirichlet_values) """\n
+  The entries stored in free_values and dirichlet_values should be of the same type.
+
+  This error shows up e.g. when trying to build a FEFunction from a vector of integers
+  if the Dirichlet values of the underlying space are of type Float64, or when the
+  given free values are Float64 and the Dirichlet values ComplexF64.
+  """
+  cell_dof_ids = get_cell_dof_ids(f)
+  lazy_map(Gridap.Arrays.Broadcasting(Gridap.Arrays.PosNegReindex(free_values,dirichlet_values)),cell_dof_ids)
 end

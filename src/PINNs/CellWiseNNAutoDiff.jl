@@ -7,7 +7,7 @@
 # f(uh)=∫(u-uh)*(u-uh)dΩ
 function Gridap.gradient(f::Function,uh::TrainableModelCellField)
   fuh = f(uh)
-  gradientₓ(f,uh,fuh)
+  Gridap.gradient(f,uh,fuh)
 end
 
 function _change_argument(::typeof(Gridap.gradient),
