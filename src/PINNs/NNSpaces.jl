@@ -33,9 +33,19 @@
 
 # think about the parameters for these types
 
-abstract type NNSpace <: Gridap.FESpaces.FESpace end
+# NN spaces are nonlinear spaces, and FESpaces are assumed to be linear spaces
+# but at every instant of internal parameters it ends up being a linear space
+# where the basis functions are generated
+# we have the below for code reuse purposes especially in Gridap AD
+# abstract type NNSpace <: Gridap.FESpaces.FESpace end
+# but for a particular instance of fixed internal parameters it is linear
+# space with respect to the basis generated + unit bias (constant everywhere)
+# abstract type NNSpace <: Gridap.GridapType end or <: FESpace
 
-function Gridap.FESpaces._get_vector_type(vector_type,cell_refnne)
+# for code reuse purposes NNSpace has been removed and
+# SingleFieldPiecewiseNNSpace is now a subtype of SingleFieldFESpace
+
+function Gridap.FESpaces._get_vector_type(vector_type,cell_refnne::AbstractArray{<:ReferenceNNE})
   if vector_type == nothing
     T = get_fp_type(Gridap.Arrays.testitem(cell_refnne))
     _vector_type = Vector{T}
@@ -49,7 +59,8 @@ function Gridap.FESpaces._get_vector_type(vector_type,cell_refnne)
 end
 
 # inside NNSpace and TrialNNSpace
-struct SingleFieldPiecewiseNNSpace{V} <: NNSpace # L2 conformal
+struct SingleFieldPiecewiseNNSpace{V} <: Gridap.FESpaces.SingleFieldFESpace
+  # <: NNSpace # L2 conformal
   # we need to have an AbstractArray of nn_models
   # here we call nn_model as the one when passed parameters gives us a nn
   # for example in case of Flux it can be thought of the Restructure struct
@@ -141,7 +152,7 @@ Gridap.FESpaces.zero_dirichlet_values(f::SingleFieldPiecewiseNNSpace) = Gridap.A
 # can change to implicit args and kwargs if needed
 function NNSpace(model::DiscreteModel,nn_model::NNParamMap;conformity=:L2)
   cell_refnne = ReferenceNNE(model,nn_model)
-  PiecewiseNNSpace(model,cell_refnne,conformity=conformity)
+  SingleFieldPiecewiseNNSpace(model,cell_refnne,conformity=conformity)
 end
 
 function Gridap.CellData.CellField(V::SingleFieldPiecewiseNNSpace,cell_vals::AbstractVector)
@@ -155,11 +166,27 @@ function Gridap.CellData.CellField(V::SingleFieldPiecewiseNNSpace,cell_vals::Abs
 end
 
 # a constructor similar to FEFunction
-function CellWiseNNFunction(V::SingleFieldPiecewiseNNSpace,θ::AbstractVector{T}) where T
-  diri_values = zeros(T,num_dirichlet_dofs(V))
-  cell_vals = Gridap.FESpaces.scatter_free_and_dirichlet_values(V,θ,diri_values)
-  cell_field = CellField(V,cell_vals)
+# CellWiseNNFunction can be a subtype of FEFunction
+# and can be renamed as SingleFieldCellWiseNNFunction
+function CellWiseNNFunction(fs::SingleFieldPiecewiseNNSpace,θ::AbstractVector{T}) where T
+  diri_values = zeros(T,num_dirichlet_dofs(fs))
+  cell_vals = Gridap.FESpaces.scatter_free_and_dirichlet_values(fs,θ,diri_values)
+  cell_field = CellField(fs,cell_vals)
   cell_field
+end
+
+# instead of the CellWiseNNFunction we wish to reuse the FEFunction
+# constructor for the SingleFieldFEFunction
+
+# we don't provide the dirichlet input function for the NNSpace as they
+# for now never strongly enforced
+# but as per the type parametrization in the SingleFieldFEFunction struct
+# the the space must be a type of SingleFieldFEFunction
+function Gridap.FESpaces.FEFunction(fs::SingleFieldPiecewiseNNSpace, θ::AbstractVector{T}) where T
+  diri_values = zeros(T,num_dirichlet_dofs(fs))
+  cell_vals = Gridap.FESpaces.scatter_free_and_dirichlet_values(fs,θ,diri_values)
+  cell_field = CellField(fs,cell_vals)
+  Gridap.FESpaces.SingleFieldFEFunction(cell_field,cell_vals,θ,diri_values,fs)
 end
 
 
@@ -171,6 +198,23 @@ function Gridap.FESpaces.scatter_free_and_dirichlet_values(f::SingleFieldPiecewi
   if the Dirichlet values of the underlying space are of type Float64, or when the
   given free values are Float64 and the Dirichlet values ComplexF64.
   """
+  Gridap.Helpers.@check length(free_values) == f.nfree
+  Gridap.Helpers.@check length(dirichlet_values) == f.ndirichlet
+  
   cell_dof_ids = get_cell_dof_ids(f)
   lazy_map(Gridap.Arrays.Broadcasting(Gridap.Arrays.PosNegReindex(free_values,dirichlet_values)),cell_dof_ids)
 end
+
+# For assemble_vector to work
+# we need this as we don't go via the UnconstrainedFESpace for NNs
+#
+
+Gridap.FESpaces.get_triangulation(f::SingleFieldPiecewiseNNSpace) = f.trian
+
+function Gridap.FESpaces.get_dof_value_type(f::SingleFieldPiecewiseNNSpace{Vector{T}}) where T
+  T
+end
+
+Gridap.FESpaces.get_free_dof_ids(f::SingleFieldPiecewiseNNSpace) = Base.OneTo(f.nfree)
+
+Gridap.FESpaces.ConstraintStyle(f::SingleFieldPiecewiseNNSpace) = Gridap.FESpaces.UnConstrained()

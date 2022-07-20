@@ -2,12 +2,17 @@ module Mabla
 
 using Gridap
 using Flux
+using Optim
+using LineSearches
+using ParameterSchedulers
+using FillArrays
 using Optimisers
 using Distributions
 using Plots
 using ForwardDiff, ReverseDiff
 using ChainRules, ChainRulesCore
 using DiffResults
+using UnicodePlots
 
 using ForwardDiff: GradientConfig, HessianConfig, Chunk
 

@@ -13,15 +13,19 @@ struct GenericCellNNField{DS,M<:NNField,T} <: CellNNField{DS,M}
   # FluxModels simultaneously, but the only the one corresponding
   # to the current cell temporarily.
 
+  # since we have wrapped the GenericCellNNField inside FEFunction
+  # which also contains the free values, again having θ would be a
+  # redundancy
+
   θ::AbstractVector{T} # Global vector of Trainable Model Cell Field parameters
   # cell_dof_values::AbstractVector{Vector{T}}
   cell_field::Vector{M} # cell_wise_nnfields
   cell_wise_num_params::Vector{Int}
-  nnspace::NNSpace
+  nnspace::SingleFieldPiecewiseNNSpace
   trian::Triangulation
   domain_style::DS
 
-  function GenericCellNNField(nnspace::NNSpace,
+  function GenericCellNNField(nnspace::SingleFieldPiecewiseNNSpace,
     cell_wise_nnfields::Vector{<:NNField{T}},
     trian::Triangulation,
     domain_style::Gridap.CellData.DomainStyle=Gridap.CellData.ReferenceDomain()) where T
@@ -56,9 +60,10 @@ function update_global_params!(
   end
 end
 
-function _update_models!(cell_field::Vector{<:TrainableModelField},
-                         θ::AbstractVector,
-                         cell_wise_num_params)
+function _update_cellfield!(
+  cell_field::Vector{<:TrainableModelField},
+  θ::AbstractVector,
+  cell_wise_num_params)
 
   @Gridap.Helpers.check length(cell_field) == length(cell_wise_num_params)
   @Gridap.Helpers.check length(θ) == sum(cell_wise_num_params)
@@ -67,27 +72,29 @@ function _update_models!(cell_field::Vector{<:TrainableModelField},
   for cell in 1:length(cell_field)
     e = s + cell_wise_num_params[cell] - 1
     model = getindex!(cache,cell_field,cell)
-    update_model!(model,view(θ,s:e))
+    update_field!(model,view(θ,s:e))
     s += cell_wise_num_params[cell]
     s = e + 1
   end
 end
 
-function update_models!(
+function update_cellfield!(
   trainable_model_cell_field::TrainableModelCellField,
   θ::AbstractVector)
 
   trainable_model_cell_field.θ .= θ
-  _update_models!(trainable_model_cell_field.cell_field,
-                  trainable_model_cell_field.θ,
-                  trainable_model_cell_field.cell_wise_num_params)
+  _update_cellfield!(trainable_model_cell_field.cell_field,
+                     trainable_model_cell_field.θ,
+                     trainable_model_cell_field.cell_wise_num_params)
 end
-# the above has problems with direct use of ForwardDiff on the whole loss
-# function with global θ being the input, it is sort of like the last resort
-# for ForwardDiff working with TrainableModelCellField. A big chunk size
-# can be chosen
-# the problem also exists at the TrainableModelCellField which is type
-# annotated for θ
+
+function update_cellfield!(
+  uh::Gridap.FESpaces.SingleFieldFEFunction{<:GenericCellNNField},
+  θ::AbstractVector)
+
+  uh.free_values .= θ
+  update_cellfield!(uh.cell_field,θ)
+end
 
 Gridap.CellData.get_data(f::TrainableModelCellField) = f.cell_field
 Gridap.Geometry.get_triangulation(f::TrainableModelCellField) = f.trian

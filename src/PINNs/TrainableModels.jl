@@ -27,7 +27,7 @@ end
   Given a TrainableModelField, and an array of parameter values,
   updates the model with these parameters.
 """
-function update_model!(::TrainableModelField,::AbstractVector)
+function update_field!(::TrainableModelField,::AbstractVector)
   Gridap.Helpers.@abstractmethod
 end
 
@@ -133,7 +133,7 @@ end
   ReverseDiff a new FluxNNField needs to be constructed for things to AD
   to work properly. The below has no allocations.
 """
-function update_model!(f::FluxNNField{T}, v::AbstractVector{T}) where T
+function update_field!(f::FluxNNField{T}, v::AbstractVector{T}) where T
   f.θ .= v # automatically throws DimensionMismatch error if lengths are unequal
   θtoParamscopy!(f.params,f.θ) # can be replaced by a syncing params method
 end
