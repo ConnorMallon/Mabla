@@ -14,7 +14,7 @@ model = CartesianDiscreteModel(domain,partition)
 Λ = SkeletonTriangulation(model)
 Γ = BoundaryTriangulation(model)
 
-dΩ = Measure(Ω,100)
+dΩ = Measure(Ω,200)
 dΛ = Measure(Λ,30)
 dΓ = Measure(Γ,30)
 
@@ -45,7 +45,7 @@ f(x) = π*π*sin(π*x[1])
 g(x) = sin(π*x[1])
 l_Ω(v) = ∫( v*f )dΩ
 
-order =  5 # have to test this one
+order =  2 # have to test this one
 L = 1.0
 n = 3
 h = L / n
@@ -60,7 +60,7 @@ a_Λ(u,v) = ∫( - jump(v*n_Λ)⊙Gridap.mean(∇(u))
 a_dg(u,v) = a_Ω(u,v) + a_Γ(u,v) + a_Λ(u,v)
 l(v) = l_Ω(v) + l_Γ(v)
 
-reffe = ReferenceFE(lagrangian,Float64,2)
+reffe = ReferenceFE(lagrangian,Float64,5)
 V = TestFESpace(model,reffe,conformity=:L2)
 
 U = V
@@ -85,18 +85,42 @@ norm(gradreved - gradforwd)
 @time gridapgrad = assemble_vector(Gridap.gradient(ener,uh),N)
 norm(gridapgrad - gradforwd)
 
+# function f(x)
+#   if x[1] < 1.0/3
+#     return 0.0
+#   elseif x[1] > 2.0/3
+#     return 0.0
+#   else
+#     return 1.0
+#   end
+# end
+
+function f(x)
+  if x[1] <= 1.0/3
+    return 3.0*x[1]*(2.0-3.0*x[1])
+  elseif 1.0/3 < x[1] < 0.7
+    return 36*(x[1] - 0.5)^2
+  elseif 0.7 <= x[1] < 1.5
+    return 0.0
+  else
+    return x[1] - 1.5
+  end
+end
+
 function L2loss(uh)
   tmp = uh - f
   ∫(tmp*tmp)*dΩ
 end
 
+# loss has no boundary terms and no interface terms as well
+
 function func_approx(uh)
   θ = uh.free_values
   grad_result = similar(θ)
 
-  num_epochs = 1500
+  num_epochs = 1000 # 1500
   # opt = Flux.Optimise.ADAM(0.003) # doesn't work with Optimise.ADAM
-  opt = ParameterSchedulers.Scheduler(Step(λ = 0.2, γ = 0.5, step_sizes = [500,500,500]), Flux.ADAM())
+  opt = ParameterSchedulers.Scheduler(Step(λ = 0.2, γ = 0.5, step_sizes = [500,500,]), Flux.ADAM())
 
   history_loss = zeros(Float64, num_epochs + 1)
 
@@ -124,7 +148,7 @@ function func_approx(uh)
     sum(L2loss(uh))
   end
 
-  res = Optim.optimize(L2loss_opt, g!, θ, LBFGS(), Optim.Options(iterations = 1000, show_trace = true, store_trace = true))
+  res = Optim.optimize(L2loss_opt, g!, θ, LBFGS(), Optim.Options(iterations = 500, show_trace = true, store_trace = true))
 
   update_cellfield!(uh,θ)
 
@@ -137,3 +161,26 @@ end
 err = uh - f
 
 writevtk(Ω,"results",nsubcells=10,cellfields=["uh"=>uh,"g"=>g, "error"=>err])
+
+uhfunc(x) = uh(Point(x))
+
+pltmesh = domain[1]:0.001:domain[2]
+plot(pltmesh,uhfunc)
+plot!(pltmesh,f)
+# when does the optimization process start to overfit?
+
+finterp = interpolate_everywhere(f,V)
+finterpfunc(x) = finterp(Point(x))
+
+plot!(pltmesh,finterpfunc)
+# adaptive approximation with a coarser mesh, without local adaptivity of mesh
+# oscillations in the solution effect if initialization, reproducability if
+# optimization has stochasticity involved.
+# repeat ADAM+LBFGS combi cycles - ADAM doesn't seem to overfitting but LBFGS
+# is trying to overfit
+# our aim is to approximate piecewise smooth functions
+
+# Gridap.jacobian with Skeleton terms has long compilation terms
+# additionally is almost 100 times slower than just the Ω terms
+
+jac = Gridap.jacobian(t,uh)
