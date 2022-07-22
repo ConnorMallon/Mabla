@@ -40,19 +40,11 @@ function scatter_free_values(f::SingleFieldPiecewiseNNSpace,free_values)
 end
 
 """
-An operator that given the DoF values of a FE function returns
-a global vector resulting from evaluating the function at a set
-of arbitrary observation points within the computational domain.
-# Fields
-- obs_points: A vector of observation points.
-- fe_space: An FE space where points belong to.
-- cell_to_points: The mapping from triangulation cells to the points within it.
-- cell_w_points: The list of triangulation cells where there is at least one point within it.
-- cell_to_weights: FE space shape functions evaluated at observation points, stored cell-wise.
 """
-struct WeakResidualOperator{A<:Function,B<:FESpace}
-  weak_residual::A
-  NNSpace::B
+struct WeakResidualOperator{A<:Function,B<:FESpace,C<:FESpace}
+  residual_form :: A
+  nnspace       :: B
+  testspace     :: C
 end
 
 """
@@ -62,17 +54,18 @@ FE function at the observation points.
 - θ: A global vector with the cell-wise NN parameters struck together
 """
 function (operator::WeakResidualOperator)(θ)
-  uh = FEFunction(operator.NNSpace, θ)
-  assemble_vector(operator.weak_residual(uh),operator.NNSpace)
+  uh = FEFunction(operator.nnspace, θ)
+  dv = get_fe_basis(operator.testspace)
+  assemble_vector(operator.residual_form(uh,dv),operator.nnspace)
 end
 
 function ChainRulesCore.rrule(operator::WeakResidualOperator, θ)
   residual = operator(θ)
   function weak_residual_operator_pullback(adjoint_parent)
-    weak_residual_operator_adjoint  = Vector{eltype(θ)}(undef, num_free_dofs(operator.NNSpace))
+    weak_residual_operator_adjoint  = Vector{eltype(θ)}(undef, num_free_dofs(operator.nnspace))
     weak_residual_operator_jacobian =
-         assemble_vector(Gridap.gradient(operator.weak_residual,uh),operator.NNSpace)
-    cell_dof_ids = get_cell_dof_ids(operator.NNSpace)
+         assemble_vector(Gridap.gradient(operator.residual_form,uh),operator.nnspace)
+    cell_dof_ids = get_cell_dof_ids(operator.nnspace)
     compute_adjoints!(weak_residual_operator_adjoint,
                       weak_residual_operator_jacobian,
                       cell_dof_ids,
@@ -91,7 +84,7 @@ function compute_adjoints!(weak_residual_operator_adjoint,
 
   cell_vals=lazy_map(transpose,lazy_map(Broadcasting(Reindex(adjoint_parent)),cell_dof_ids))
   cell_vals_mul_jacobian=lazy_map(*,cell_vals, weak_residual_operator_jacobian)
-  assemble_vector()
+  #assemble_vector()
 end
 
 Base.:*(a::VectorValue, b::VectorValue) = Gridap.dot(a, b)

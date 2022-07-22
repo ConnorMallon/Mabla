@@ -24,8 +24,10 @@ export MonteCarloQuadrature
 export montecarlo
 
 include("PINNs/NNParamMap.jl")
+export FluxNNParamMap
 
 include("PINNs/ReferenceNNEs.jl")
+export ReferenceNNE
 
 include("PINNs/TrainableModels.jl")
 export FluxModel
@@ -33,8 +35,13 @@ export GradientFluxModel
 export HessianFluxNNField
 
 include("PINNs/NNSpaces.jl")
+export NNSpace
+export CellWiseNNFunction
 
 include("PINNs/TrainableModelCellFields.jl")
 export TrainableModelCellField
+
+include("PINNs/WeakResidualOperators.jl")
+export WeakResidualOperator
 
 end
