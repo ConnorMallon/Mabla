@@ -10,7 +10,7 @@ domain = (0,1,0,1)
 partition = (2,2)
 model = CartesianDiscreteModel(domain,partition)
 
-refnn = f64(Flux.Chain(Flux.Dense(1,3,tanh),Flux.Dense(3,1)))
+refnn = f64(Flux.Chain(Flux.Dense(2,3,tanh),Flux.Dense(3,1)))
 refnnfunc(x) = sum(refnn(get_array(x)))
 
 nnparammap = FluxNNParamMap(refnn)
@@ -34,6 +34,8 @@ op=WeakResidualOperator(a_Λ,N,V)
 
 uh = FEFunction(N, θ)
 a_Λ(uh,uh)
+
+get_fe_basis(operator.testspace)
 
 op(θ)
 

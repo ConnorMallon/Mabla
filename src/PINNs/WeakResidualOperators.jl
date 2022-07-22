@@ -56,7 +56,7 @@ FE function at the observation points.
 function (operator::WeakResidualOperator)(θ)
   uh = FEFunction(operator.nnspace, θ)
   dv = get_fe_basis(operator.testspace)
-  assemble_vector(operator.residual_form(uh,dv),operator.nnspace)
+  assemble_vector(operator.residual_form(uh,dv),operator.testspace)
 end
 
 function ChainRulesCore.rrule(operator::WeakResidualOperator, θ)
