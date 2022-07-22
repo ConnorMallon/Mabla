@@ -28,9 +28,16 @@ the problem is that, in order to differentiate through the loss
 # we wish to directly work with weakres_uh_tb, weakres_vec and jac
 
 # for that we need we need to disassemble the assembled weakres_vec
-# and this can done lazy sense 
+# and this can done lazy sense
 
 =#
+
+# this is aimed at the spaces where Dirichlet values are enforced weakly
+# the scattering is done lazily
+function scatter_free_values(f::SingleFieldPiecewiseNNSpace,free_values)
+  Gridap.Helpers.@check f.ndirichlet == 0
+  Gridap.FESpaces.scatter_free_and_dirichlet_values(f,free_values,zeros(eltype(free_values), f.ndirichlet))
+end
 
 """
 An operator that given the DoF values of a FE function returns
