@@ -49,7 +49,8 @@ end
 function (operator::WeakResidualOperator)(θ)
   uh = FEFunction(operator.trialspace, θ)
   dv = get_fe_basis(operator.testspace)
-  assemble_vector(operator.residual_form(uh,dv),operator.testspace)
+  res_vec = Vector{eltype(θ)}(undef,num_free_dofs(operator.testspace))
+  Gridap.FESpaces.assemble_vector!(operator.residual_form(uh,dv),res_vec,operator.testspace)
 end
 
 function ChainRulesCore.rrule(operator::WeakResidualOperator, θ)
@@ -64,14 +65,15 @@ function ChainRulesCore.rrule(operator::WeakResidualOperator, θ)
       _vector_to_domain_contribution(adjoint_parent, operator.testspace, trians)
     residual_form(xh)=operator.residual_form(xh,dv)
     dc_jacobian = Gridap.jacobian(residual_form,uh)
-    dc_adjoint=setup_dc_adjoint(dc_jacobian,dc_adjoint_parent)
-    adjoint=assemble_vector(dc_adjoint,operator.trialspace)
+    dc_adjoint = setup_dc_adjoint(dc_jacobian,dc_adjoint_parent)
+    adjoint = assemble_vector(dc_adjoint,operator.trialspace)
     operator_tangent = Tangent{WeakResidualOperator}(;
           residual_form=NoTangent(),
           trialspace=NoTangent(),
           testspace=NoTangent())
     return operator_tangent, adjoint
   end
+  
   return residual, operator_pullback
 end
 
@@ -80,9 +82,9 @@ function setup_dc_adjoint(dc_jacobian,
 
   trians1 = Gridap.CellData.get_domains(dc_adjoint_parent)
   trians2 = Gridap.CellData.get_domains(dc_jacobian)
-  Gridap.Helpers.@check length(trians1)==length(trians2)
-  Gridap.Helpers.@check objectid.(trians1)==objectid.(trians2)
-  dc=Gridap.CellData.DomainContribution()
+  Gridap.Helpers.@check length(trians1) == length(trians2)
+  Gridap.Helpers.@check objectid.(trians1) == objectid.(trians2)
+  dc = Gridap.CellData.DomainContribution()
   for trian in trians1
     contrib = _setup_transpose_matvec(dc_jacobian[trian],dc_adjoint_parent[trian])
     Gridap.CellData.add_contribution!(dc, trian, contrib)
@@ -104,8 +106,8 @@ function _setup_transpose_matvec(
     J22 = J.args[4]
     x1  = x.args[1]
     x2  = x.args[2]
-    y1=lazy_map(+,_setup_transpose_matvec(J11,x1),_setup_transpose_matvec(J12,x2))
-    y2=lazy_map(+,_setup_transpose_matvec(J21,x1),_setup_transpose_matvec(J22,x2))
+    y1 = lazy_map(+,_setup_transpose_matvec(J11,x1),_setup_transpose_matvec(J12,x2))
+    y2 = lazy_map(+,_setup_transpose_matvec(J21,x1),_setup_transpose_matvec(J22,x2))
     lazy_map(Gridap.Fields.BlockMap(2,[1,2]),y1,y2)
 end
 
