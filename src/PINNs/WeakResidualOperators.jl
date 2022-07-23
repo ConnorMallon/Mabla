@@ -63,7 +63,7 @@ function ChainRulesCore.rrule(operator::WeakResidualOperator, θ)
   function operator_pullback(adjoint_parent)
     dc_adjoint_parent =
       _vector_to_domain_contribution(adjoint_parent, operator.testspace, trians)
-    residual_form(xh)=operator.residual_form(xh,dv)
+    residual_form(xh) = operator.residual_form(xh,dv)
     dc_jacobian = Gridap.jacobian(residual_form,uh)
     dc_adjoint = setup_dc_adjoint(dc_jacobian,dc_adjoint_parent)
     adjoint = assemble_vector(dc_adjoint,operator.trialspace)
@@ -73,7 +73,7 @@ function ChainRulesCore.rrule(operator::WeakResidualOperator, θ)
           testspace=NoTangent())
     return operator_tangent, adjoint
   end
-  
+
   return residual, operator_pullback
 end
 
@@ -106,8 +106,8 @@ function _setup_transpose_matvec(
     J22 = J.args[4]
     x1  = x.args[1]
     x2  = x.args[2]
-    y1 = lazy_map(+,_setup_transpose_matvec(J11,x1),_setup_transpose_matvec(J12,x2))
-    y2 = lazy_map(+,_setup_transpose_matvec(J21,x1),_setup_transpose_matvec(J22,x2))
+    y1 = lazy_map(+,_setup_transpose_matvec(J11,x1),_setup_transpose_matvec(J21,x2))
+    y2 = lazy_map(+,_setup_transpose_matvec(J12,x1),_setup_transpose_matvec(J22,x2))
     lazy_map(Gridap.Fields.BlockMap(2,[1,2]),y1,y2)
 end
 
