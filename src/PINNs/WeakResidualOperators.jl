@@ -32,59 +32,105 @@ the problem is that, in order to differentiate through the loss
 
 =#
 
-# this is aimed at the spaces where Dirichlet values are enforced weakly
-# the scattering is done lazily
-function scatter_free_values(f::SingleFieldPiecewiseNNSpace,free_values)
-  Gridap.Helpers.@check f.ndirichlet == 0
-  Gridap.FESpaces.scatter_free_and_dirichlet_values(f,free_values,zeros(eltype(free_values), f.ndirichlet))
-end
-
 """
 """
+# IMPORTANT NOTE: there are high parallelisms among this type
+#                 and ResidualCalculator in Wei's branch.
+#                 I have the impression that both types should
+#                 converge into a unified type.
 struct WeakResidualOperator{A<:Function,B<:FESpace,C<:FESpace}
   residual_form :: A
-  nnspace       :: B
+  trialspace    :: B
   testspace     :: C
 end
 
 """
-Given the free DoF values, evaluate the corresponding
-FE function at the observation points.
-# Arguments
-- θ: A global vector with the cell-wise NN parameters struck together
 """
 function (operator::WeakResidualOperator)(θ)
-  uh = FEFunction(operator.nnspace, θ)
+  uh = FEFunction(operator.trialspace, θ)
   dv = get_fe_basis(operator.testspace)
   assemble_vector(operator.residual_form(uh,dv),operator.testspace)
 end
 
 function ChainRulesCore.rrule(operator::WeakResidualOperator, θ)
-  residual = operator(θ)
-  function weak_residual_operator_pullback(adjoint_parent)
-    weak_residual_operator_adjoint  = Vector{eltype(θ)}(undef, num_free_dofs(operator.nnspace))
-    weak_residual_operator_jacobian =
-         assemble_vector(Gridap.gradient(operator.residual_form,uh),operator.nnspace)
-    cell_dof_ids = get_cell_dof_ids(operator.nnspace)
-    compute_adjoints!(weak_residual_operator_adjoint,
-                      weak_residual_operator_jacobian,
-                      cell_dof_ids,
-                      adjoint_parent)
+  uh       = FEFunction(operator.trialspace, θ)
+  dv       = get_fe_basis(operator.testspace)
+  dc       = operator.residual_form(uh,dv)
+  residual = assemble_vector(dc,operator.testspace)
+  trians   = Gridap.CellData.get_domains(dc)
+
+  function operator_pullback(adjoint_parent)
+    dc_adjoint_parent =
+      _vector_to_domain_contribution(adjoint_parent, operator.testspace, trians)
+    residual_form(xh)=operator.residual_form(xh,dv)
+    dc_jacobian = Gridap.jacobian(residual_form,uh)
+    dc_adjoint=setup_dc_adjoint(dc_jacobian,dc_adjoint_parent)
+    adjoint=assemble_vector(dc_adjoint,operator.trialspace)
     operator_tangent = Tangent{WeakResidualOperator}(;
-        weak_residual=NoTangent(), NNSpace=NoTangent())
-    return operator_tangent, weak_residual_operator_adjoint
+          residual_form=NoTangent(),
+          trialspace=NoTangent(),
+          testspace=NoTangent())
+    return operator_tangent, adjoint
   end
-  return residual, weak_residual_operator_pullback
+  return residual, operator_pullback
 end
 
-function compute_adjoints!(weak_residual_operator_adjoint,
-                           weak_residual_operator_jacobian,
-                           cell_dof_ids,
-                           adjoint_parent)
+function setup_dc_adjoint(dc_jacobian,
+                          dc_adjoint_parent)
 
-  cell_vals=lazy_map(transpose,lazy_map(Broadcasting(Reindex(adjoint_parent)),cell_dof_ids))
-  cell_vals_mul_jacobian=lazy_map(*,cell_vals, weak_residual_operator_jacobian)
-  #assemble_vector()
+  trians1 = Gridap.CellData.get_domains(dc_adjoint_parent)
+  trians2 = Gridap.CellData.get_domains(dc_jacobian)
+  Gridap.Helpers.@check length(trians1)==length(trians2)
+  Gridap.Helpers.@check objectid.(trians1)==objectid.(trians2)
+  dc=Gridap.CellData.DomainContribution()
+  for trian in trians1
+    contrib = _setup_transpose_matvec(dc_jacobian[trian],dc_adjoint_parent[trian])
+    Gridap.CellData.add_contribution!(dc, trian, contrib)
+  end
+  dc
 end
 
-Base.:*(a::VectorValue, b::VectorValue) = Gridap.dot(a, b)
+function _setup_transpose_matvec(J,x)
+  Jt = lazy_map(transpose,J)
+  cell_array = lazy_map(*, Jt, x)
+end
+
+function _setup_transpose_matvec(
+              J::Gridap.Arrays.LazyArray{<:FillArrays.Fill{<:Gridap.Fields.BlockMap}},
+              x::Gridap.Arrays.LazyArray{<:FillArrays.Fill{<:Gridap.Fields.BlockMap}})
+    J11 = J.args[1]
+    J21 = J.args[2]
+    J12 = J.args[3]
+    J22 = J.args[4]
+    x1  = x.args[1]
+    x2  = x.args[2]
+    y1=lazy_map(+,_setup_transpose_matvec(J11,x1),_setup_transpose_matvec(J12,x2))
+    y2=lazy_map(+,_setup_transpose_matvec(J21,x1),_setup_transpose_matvec(J22,x2))
+    lazy_map(Gridap.Fields.BlockMap(2,[1,2]),y1,y2)
+end
+
+# This function is almost replicated from Wei's work on inverse problems.
+# The name of the function there is _restrict_cell_wise_residual
+# I think the name can be improved. Not yet sure the current one
+# is the best possible. I have also improved its performance using
+# lazy maps with _restrict, and added support for SkeletonTriangulations.
+function _vector_to_domain_contribution(vector, fe_space, trians)
+  vh = FEFunction(fe_space, vector)
+  cell_dof_vals = get_cell_dof_values(vh)
+  dc = Gridap.CellData.DomainContribution()
+  for trian in trians
+    cell_ids = Gridap.FESpaces._compute_cell_ids(vh, trian)
+    Gridap.CellData.add_contribution!(dc, trian, _restrict(cell_dof_vals,cell_ids))
+  end
+  return dc
+end
+
+function _restrict(cell_dof_ids,cell_ids)
+  lazy_map(Reindex(cell_dof_ids),cell_ids)
+end
+
+function _restrict(cell_dof_ids,cell_ids::Gridap.CellData.SkeletonPair)
+  plus  = _restrict(cell_dof_ids,cell_ids.plus)
+  minus = _restrict(cell_dof_ids,cell_ids.minus)
+  lazy_map(Gridap.Fields.BlockMap(2,[1,2]),plus,minus)
+end
