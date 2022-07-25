@@ -71,3 +71,16 @@ end
 
 # compare the memory allocated for deepcopy(nn) and destructure based
 # construction, this would be inline when using other packages
+
+# we need to have a have a FluxPolyNNParamMap and PolyNNField
+# for NNs with polynomial features with features coming from Gridap basis
+# a different construct is needed to leaverage the direct eveluation
+# with the Point type. If we want tuse the existing methodology, we need
+# to convert back to Point type from vector, which was converted from Point
+# earlier
+
+# we can also have a Parallel connection between Flux NN and Polynomials
+# for this we need both nn models to be evaluated in the same way and both
+# have to be neural networks
+
+# so it would be best to have basis which can be evaluated at a vector

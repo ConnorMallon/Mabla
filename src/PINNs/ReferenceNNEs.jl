@@ -117,3 +117,128 @@ end
 get_fp_type(ref::GenericRefNNE{T}) where T = T
 
 isReferenceDomain(ds::Gridap.CellData.DomainStyle) = (ds == Gridap.CellData.ReferenceDomain())
+
+# wrappers for construction reference NN for constructing reference elements
+
+function buildFluxNN(
+  model::Gridap.Geometry.DiscreteModel,
+  nodes_per_hidden_layer::AbstractVector{Int},
+  σ_per_layer::AbstractVector{<:Function},
+  out_dim::Int,
+  ::Type{<:Number},
+  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(σ_per_layer)+1))
+
+  throw("Accepting either Float32 or Float64 floating point types only!")
+end
+
+function buildFluxNN(
+  model::Gridap.Geometry.DiscreteModel,
+  nodes_per_hidden_layer::AbstractVector{Int},
+  σ_per_layer::AbstractVector{<:Function},
+  out_dim::Int,
+  ::Type{Float64},
+  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(σ_per_layer)+1))
+
+  Flux.f64(buildFluxNN(model,nodes_per_hidden_layer,σ_per_layer,out_dim,Float32,layer_wise_bias))
+end
+
+"""
+  Builds a Fully connected feed-forward Neural network
+  with same activation for whole layer, non-trainable
+  activation function - plain vanilla. Can accept even
+  Fill vector to save memory. Last later has a identity
+  activation function, just resulting linear combination
+  along with a bias.
+
+  We use model to extract the input_dim for the NN
+"""
+function buildFluxNN(
+  model::Gridap.Geometry.DiscreteModel,
+  nodes_per_hidden_layer::AbstractVector{Int},
+  σ_per_layer::AbstractVector{<:Function},
+  out_dim::Int,
+  ::Type{Float32},
+  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(σ_per_layer)+1))
+
+  Gridap.Helpers.@check length(nodes_per_hidden_layer) == length(σ_per_layer)
+  Gridap.Helpers.@check length(layer_wise_bias) == length(σ_per_layer) + 1
+  in_dim = num_dims(model)
+
+  num_hidden_layers = length(nodes_per_hidden_layer)
+  nn = Flux.Chain()
+
+  nn = Flux.Chain(nn...,Flux.Dense(in_dim,nodes_per_hidden_layer[1],σ_per_layer[1],bias=layer_wise_bias[1]))
+
+  for i in 2:num_hidden_layers
+    nn = Flux.Chain(nn...,Flux.Dense(nodes_per_hidden_layer[i],nodes_per_hidden_layer[i+1],σ_per_layer[i+1],bias=layer_wise_bias[i]))
+  end
+
+  nn = Flux.Chain(nn...,Flux.Dense(nodes_per_hidden_layer[end],out_dim,bias=layer_wise_bias[end])) # identity activation
+  nn
+end
+
+# since we need not adapt the polynomial features to the Polytope we
+# do not need to use the Gridap basis functions
+
+# idea of using Combinatorics is taken from https://discourse.julialang.org/t/generation-of-multivariate-polynomial-basis-with-given-degree/60757/3
+
+"""
+  n ∈ N: length of array, i.e., x ∈ Rⁿ
+  d ∈ N: degree
+  The monomials have no bias, i.e. no constant part.
+  Has been optimized for memory.
+
+  usage example
+  p = PolynomialBasis(Float64,2,1)
+  nn1 = Flux.Chain(p, Flux.Dense(2,3,tanh),Flux.Dense(3,1))
+
+  # above is similar to
+  k(x) = [x[1],x[2]]
+  nn2 = Flux.Chain(k,nn1[2:end]...)
+
+  p can be declared once and reused
+"""
+struct PolynomialBasis{E} #,V}
+  exponents::E
+  n::Int
+  d::Int
+  l::Int
+  # cache::V # can also use SVector here if required
+
+  function PolynomialBasis(n::Int, d::Int)
+    _exponents = collect(multiexponents(n, d))
+    l = length(_exponents)
+    exponents = Vector{typeof(_exponents[1])}(undef,l)
+    exponents .= _exponents
+    # cache = Vector{T}(undef,length(exponents))
+    # new{typeof(exponents),typeof(cache)}(exponents,n,d,l,cache)
+    new{typeof(exponents)}(exponents,n,d,l)
+  end
+end
+
+function (p::PolynomialBasis)(x::Vector{T}) where T
+  tmp = Vector{T}(undef,p.l)
+  # if p.cache is used in place of tmp there would no allocations
+  # but can have side effects
+  Gridap.Helpers.@check length(x) == p.n
+  count = 1
+  @inbounds for expon in p.exponents
+    tmp[count] = T(1.0)
+    for i in 1:p.n
+      @inbounds tmp[count] *= x[i]^expon[i]
+    end
+    count += 1
+  end
+  tmp
+end
+
+#= usage example
+p = PolynomialBasis(Float64,2,1)
+nn1 = Flux.Chain(p, Flux.Dense(2,3,tanh),Flux.Dense(3,1))
+
+# above is similar to
+k(x) = [x[1],x[2]]
+nn2 = Flux.Chain(k,nn1[2:end]...)
+
+p can be declared once and reused
+=#
