@@ -7,10 +7,12 @@ using Zygote
 using ForwardDiff
 using ReverseDiff
 using FiniteDifferences
+using BenchmarkTools
+using DiffResults
 
 # setting up the DiscreteModel of the domain and the quadratures
 domain = (0,1,0,1)
-partition = (2,2)
+partition = (40,40)
 model = CartesianDiscreteModel(domain,partition)
 
 refnn = f64(Flux.Chain(Flux.Dense(2,3,tanh),Flux.Dense(3,1)))
@@ -47,8 +49,8 @@ a_Γ(u,v) = ∫( - v*(∇(u)⋅n_Γ) - (∇(v)⋅n_Γ)*u + (γ/hΓ)*v*u )dΓ
 
 a_dg(u,v) = a_Ω(u,v) + a_Γ(u,v) + a_Λ(u,v)
 
-f(x) = π*π*sin(π*x[1])
-g(x) = sin(π*x[1])
+f(x) = 2*π*π*sin(π*x[1])*sin(π*x[2])
+g(x) = sin(π*x[1])*sin(π*x[2])
 l_Ω(v) = ∫( v*f )dΩ
 l_Γ(v) = ∫(- (∇(v)⋅n_Γ)*g + (γ/hΓ)*v*g )dΓ
 l(v) = l_Ω(v) + l_Γ(v)
@@ -65,14 +67,38 @@ end
 
 # jacobian with Skeleton terms has huge compile times
 ∂j_∂θ = Zygote.gradient(j, θ)
+@btime Zygote.gradient(j, θ)
 ∇j = ∂j_∂θ[1]
 
-# TO-DO: test that ∂j_∂θ is correct!!!
+# Checking the correctness of ∂j_∂θ
+
+# @btime ForwardDiff.gradient(j,θ) # direct is too slow for 40x40
+@btime ReverseDiff.gradient(j,θ)
+# @btime grad(central_fdm(5,1),j,θ)[1] # very long for lengths over 100
+
+# fastest ForwardDiff with DiffResults and Chunk
+# direct ForwardDiff is definitely very slow
+grad_result = DiffResults.GradientResult(θ)
+length_θ_per_cell = length(θ)÷num_cells(model)*8
+cfg = ForwardDiff.GradientConfig(j,θ,ForwardDiff.Chunk{length_θ_per_cell}())
+@btime ForwardDiff.gradient!(grad_result, j, θ, cfg)
+
+# fastest ReverseDiff, works when the Quadrature remains unchanged
+# or else we have to construct the tape again, in that case Gridap
+# is faster, and is also parallelizable
+grad_result = DiffResults.GradientResult(θ)
+j_tape = ReverseDiff.GradientTape(j, θ)
+compiled_j_tape = ReverseDiff.compile(j_tape)
+@btime ReverseDiff.gradient!(grad_result, compiled_j_tape, θ)
+
 ∇j_forwarddiff = ForwardDiff.gradient(j,θ)
 ∇j_reversediff = ReverseDiff.gradient(j,θ)
-∇j_finitediff  = grad(central_fdm(5,1),j,θ)[1]
+# ∇j_finitediff  = grad(central_fdm(5,1),j,θ)[1]
 
-norm(∇j - ∇j_finitediff)
-norm(∇j_forwarddiff - ∇j_finitediff)
+# norm(∇j - ∇j_finitediff)
+norm(∇j - ∇j_forwarddiff)
+norm(∇j - DiffResults.gradient(grad_result))
+# norm(∇j_forwarddiff - ∇j_finitediff)
 norm(∇j_forwarddiff - ∇j_reversediff)
+norm(DiffResults.gradient(grad_result) - ∇j_reversediff)
 # end
