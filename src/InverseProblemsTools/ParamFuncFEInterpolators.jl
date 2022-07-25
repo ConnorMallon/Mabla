@@ -197,7 +197,7 @@ function _gather_quad_node_coords_and_moments(fe_space)
 
   tQ, dQ = eltype(eltype(cell_dof1.nodes)), length(eltype(cell_dof1.nodes))
   node_coords = Matrix{tQ}(undef, (dQ, num_cells(trian) * length(cell_dof1.nodes)))
-  tM = eltype(eltype(first(cell_dof1.face_moments)))
+  tM, dM = eltype(eltype(first(cell_dof1.face_moments))), length(eltype(first(cell_dof1.face_moments)))
   idx_dof, idx_node, moment_entries = Int32[], Int32[], tM[]
   visited_dofs = Set{eltype(dof_id_cache)}()
   inode = 0
@@ -220,7 +220,7 @@ function _gather_quad_node_coords_and_moments(fe_space)
         end
       end
 
-      start = (inode - length(dof_nodes[idof])) * 2
+      start = (inode - length(dof_nodes[idof])) * dM
       for i in eachindex(dof_moments[idof])
         push!(idx_dof, dof_id)
         push!(idx_node, Int32(i + start))
@@ -229,7 +229,7 @@ function _gather_quad_node_coords_and_moments(fe_space)
       push!(visited_dofs, dof_id)
     end
   end
-  moments = sparse(idx_dof, idx_node, moment_entries, num_free_dofs(fe_space), inode * 2)
+  moments = sparse(idx_dof, idx_node, moment_entries, num_free_dofs(fe_space), inode * dM)
   node_coords[:, 1:inode], moments
 end
 
