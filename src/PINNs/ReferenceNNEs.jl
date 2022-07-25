@@ -182,62 +182,6 @@ function buildFluxNN(
   nn
 end
 
-function buildFluxNN(
-  poly_features::PolynomialFeatures,
-  nodes_per_hidden_layer::AbstractVector{Int},
-  σ_per_layer::AbstractVector{<:Function},
-  out_dim::Int,
-  ::Type{<:Number},
-  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(σ_per_layer)+1))
-
-  throw("Accepting either Float32 or Float64 floating point types only!")
-end
-
-function buildFluxNN(
-  poly_features::PolynomialFeatures,
-  nodes_per_hidden_layer::AbstractVector{Int},
-  σ_per_layer::AbstractVector{<:Function},
-  out_dim::Int,
-  ::Type{Float64},
-  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(σ_per_layer)+1))
-
-  Flux.f64(buildFluxNN(poly_features,nodes_per_hidden_layer,σ_per_layer,out_dim,Float32,layer_wise_bias))
-end
-
-"""
-  For only polynomial model
-  buildFluxNN(p,Int[],Function[],1,Float32)
-"""
-function buildFluxNN(
-  poly_features::PolynomialFeatures, # has input dimension information, from model
-  nodes_per_hidden_layer::AbstractVector{Int},
-  σ_per_layer::AbstractVector{<:Function},
-  out_dim::Int,
-  ::Type{Float32},
-  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(σ_per_layer)+1))
-
-  Gridap.Helpers.@check length(nodes_per_hidden_layer) == length(σ_per_layer)
-  Gridap.Helpers.@check length(layer_wise_bias) == length(σ_per_layer) + 1
-  in_dim = poly_features.l
-
-  num_hidden_layers = length(nodes_per_hidden_layer)
-  nn = Flux.Chain(poly_features)
-
-  if num_hidden_layers==0
-    nn = Flux.Chain(nn...,Flux.Dense(in_dim,out_dim,bias=layer_wise_bias[end]))
-    return nn
-  end
-
-  nn = Flux.Chain(nn...,Flux.Dense(in_dim,nodes_per_hidden_layer[1],σ_per_layer[1],bias=layer_wise_bias[1]))
-
-  for i in 2:num_hidden_layers
-    nn = Flux.Chain(nn...,Flux.Dense(nodes_per_hidden_layer[i],nodes_per_hidden_layer[i+1],σ_per_layer[i+1],bias=layer_wise_bias[i]))
-  end
-
-  nn = Flux.Chain(nn...,Flux.Dense(nodes_per_hidden_layer[end],out_dim,bias=layer_wise_bias[end])) # identity activation
-  nn
-end
-
 # since we need not adapt the polynomial features to the Polytope we
 # do not need to use the Gridap basis functions
 
@@ -296,13 +240,58 @@ function (p::PolynomialFeatures)(x::Vector{T}) where T
   tmp
 end
 
-#= usage example
-p = PolynomialFeatures(Float64,2,1)
-nn1 = Flux.Chain(p, Flux.Dense(2,3,tanh),Flux.Dense(3,1))
+function buildFluxNN(
+  poly_features::PolynomialFeatures,
+  nodes_per_hidden_layer::AbstractVector{Int},
+  σ_per_layer::AbstractVector{<:Function},
+  out_dim::Int,
+  ::Type{<:Number},
+  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(σ_per_layer)+1))
 
-# above is similar to
-k(x) = [x[1],x[2]]
-nn2 = Flux.Chain(k,nn1[2:end]...)
+  throw("Accepting either Float32 or Float64 floating point types only!")
+end
 
-p can be declared once and reused
-=#
+function buildFluxNN(
+  poly_features::PolynomialFeatures,
+  nodes_per_hidden_layer::AbstractVector{Int},
+  σ_per_layer::AbstractVector{<:Function},
+  out_dim::Int,
+  ::Type{Float64},
+  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(σ_per_layer)+1))
+
+  Flux.f64(buildFluxNN(poly_features,nodes_per_hidden_layer,σ_per_layer,out_dim,Float32,layer_wise_bias))
+end
+
+"""
+  For only polynomial model
+  buildFluxNN(p,Int[],Function[],1,Float32)
+"""
+function buildFluxNN(
+  poly_features::PolynomialFeatures, # has input dimension info, from model
+  nodes_per_hidden_layer::AbstractVector{Int},
+  σ_per_layer::AbstractVector{<:Function},
+  out_dim::Int,
+  ::Type{Float32},
+  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(σ_per_layer)+1))
+
+  Gridap.Helpers.@check length(nodes_per_hidden_layer) == length(σ_per_layer)
+  Gridap.Helpers.@check length(layer_wise_bias) == length(σ_per_layer) + 1
+  in_dim = poly_features.l
+
+  num_hidden_layers = length(nodes_per_hidden_layer)
+  nn = Flux.Chain(poly_features)
+
+  if num_hidden_layers==0
+    nn = Flux.Chain(nn...,Flux.Dense(in_dim,out_dim,bias=layer_wise_bias[end]))
+    return nn
+  end
+
+  nn = Flux.Chain(nn...,Flux.Dense(in_dim,nodes_per_hidden_layer[1],σ_per_layer[1],bias=layer_wise_bias[1]))
+
+  for i in 2:num_hidden_layers
+    nn = Flux.Chain(nn...,Flux.Dense(nodes_per_hidden_layer[i],nodes_per_hidden_layer[i+1],σ_per_layer[i+1],bias=layer_wise_bias[i]))
+  end
+
+  nn = Flux.Chain(nn...,Flux.Dense(nodes_per_hidden_layer[end],out_dim,bias=layer_wise_bias[end])) # identity activation
+  nn
+end
