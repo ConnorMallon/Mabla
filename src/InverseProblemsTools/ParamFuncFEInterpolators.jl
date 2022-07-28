@@ -194,8 +194,8 @@ function _gather_quad_node_coords_and_moments(fe_space)
 
   dof_id_cache = Gridap.Arrays.array_cache(cell_dof_ids)
   basis_cache = Gridap.Arrays.array_cache(cell_dofs)
-
-  tQ, dQ = eltype(eltype(cell_dof1.nodes)), length(eltype(cell_dof1.nodes))
+  coord_type = eltype(first(cell_coords))
+  tQ, dQ = eltype(coord_type), length(coord_type)
   node_coords = Matrix{tQ}(undef, (dQ, num_cells(trian) * length(cell_dof1.nodes)))
   tM, dM = eltype(eltype(first(cell_dof1.face_moments))), length(eltype(first(cell_dof1.face_moments)))
   idx_dof, idx_node, moment_entries = Int32[], Int32[], tM[]
