@@ -47,6 +47,7 @@ end
 """
 """
 function (operator::WeakResidualOperator)(θ)
+  # diri = Vector{eltype(θ)}(undef,0) # works when Dirichlet are enforced weakly
   uh = FEFunction(operator.trialspace, θ)
   dv = get_fe_basis(operator.testspace)
   res_vec = Vector{eltype(θ)}(undef,num_free_dofs(operator.testspace))
@@ -135,4 +136,24 @@ function _restrict(cell_dof_ids,cell_ids::Gridap.CellData.SkeletonPair)
   plus  = _restrict(cell_dof_ids,cell_ids.plus)
   minus = _restrict(cell_dof_ids,cell_ids.minus)
   lazy_map(Gridap.Fields.BlockMap(2,[1,2]),plus,minus)
+end
+
+# ideally we would have liked to checked the underlying floating point type but
+# there is no Type annotation that works for all - gradient, jacobian, hessian
+# if done recursively it makes the gradients slow due to the inference and
+# and checks
+function Gridap.FESpaces.scatter_free_and_dirichlet_values(
+  f::Gridap.FESpaces.UnconstrainedFESpace,
+  free_values::Union{<:Vector{<:ForwardDiff.Dual}, <:ReverseDiff.TrackedArray},
+  dirichlet_values)
+
+  cell_dof_ids = get_cell_dof_ids(f)
+  lazy_map(Gridap.Arrays.Broadcasting(Gridap.Arrays.PosNegReindex(free_values,dirichlet_values)),cell_dof_ids)
+end
+
+function Gridap.Arrays.testargs(k::Gridap.Arrays.PosNegReindex{<:Union{<:Vector{<:ForwardDiff.Dual},<:ReverseDiff.TrackedArray}}, i::Integer)
+
+  Gridap.Helpers.@check length(k.values_pos) !=0 || length(k.values_neg) != 0 "This map has empty domain"
+
+  length(k.values_pos) !=0 ? (one(i),) : (-one(i))
 end

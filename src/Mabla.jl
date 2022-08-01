@@ -13,8 +13,9 @@ using ForwardDiff, ReverseDiff
 using ChainRules, ChainRulesCore
 using DiffResults
 using UnicodePlots
-
-using ForwardDiff: GradientConfig, HessianConfig, Chunk
+using Combinatorics
+using FiniteDifferences
+using LinearAlgebra
 
 include("InverseProblems/InverseProblems.jl")
 
@@ -28,6 +29,8 @@ export FluxNNParamMap
 
 include("PINNs/ReferenceNNEs.jl")
 export ReferenceNNE
+export PolynomialFeatures
+export buildFluxNN
 
 include("PINNs/TrainableModels.jl")
 export FluxModel

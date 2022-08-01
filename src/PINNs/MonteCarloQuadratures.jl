@@ -76,6 +76,33 @@ function _generate_montecarlo_quadrature(
   Gridap.ReferenceFEs.GenericQuadrature(x, w, msg)
 end
 
+# this is for triangles only i.e. 2D
+# have to extend for in general simplices of general order
+# function _generate_montecarlo_quadrature(
+#   T::Type{<:AbstractFloat},
+#   p::Polytope{D}, # is_simplex
+#   num_points_x_dir::NTuple{D,<:Integer},
+#   random_dist) where {D}
+
+#   # TO-DO: to see how we can extract the range from p
+#   points_x_dir = [_generate_random_values(T, n, random_dist)
+#                   for (i, n) in enumerate(num_points_x_dir)]
+#   cis = CartesianIndices(num_points_x_dir)
+#   N = prod(num_points_x_dir)
+#   x = Array{Point{D,T}}(undef, N)
+#   w = fill(one(T) / T(N), N)
+#   current_point = Vector{T}(undef, D)
+#   for (i, ci) in enumerate(cis)
+#     tci = Tuple(ci)
+#     for (d, i) in enumerate(tci)
+#       current_point[d] = points_x_dir[d][i]
+#     end
+#     x[i] = Point(current_point...)
+#   end
+#   msg = "$(D)-dim MonteCarlo Quadrature with $(num_points_x_dir) evaluation points per direction"
+#   Gridap.ReferenceFEs.GenericQuadrature(x, w, msg)
+# end
+
 function _generate_random_values(T::Type{<:AbstractFloat}, N, random_dist)
   # Returns a vector of size N with random values within range
   rand(random_dist, N)

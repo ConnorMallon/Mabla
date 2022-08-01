@@ -224,11 +224,10 @@ struct PolynomialFeatures{E} #,V}
   end
 end
 
-function (p::PolynomialFeatures)(x::Vector{T}) where T
-  tmp = Vector{T}(undef,p.l)
-  # if p.cache is used in place of tmp there would no allocations
-  # but can have side effects
+# we can use the cache function below but length check happens again 
+function (p::PolynomialFeatures)(x::AbstractVector{T}) where T
   Gridap.Helpers.@check length(x) == p.n
+  tmp = Vector{T}(undef,p.l)
   count = 1
   @inbounds for expon in p.exponents
     tmp[count] = T(1.0)
@@ -236,6 +235,28 @@ function (p::PolynomialFeatures)(x::Vector{T}) where T
       @inbounds tmp[count] *= x[i]^expon[i]
     end
     count += 1
+  end
+  tmp
+end
+
+function (p::PolynomialFeatures)(cache::AbstractVector{T},x::AbstractVector{T}) where T
+  Gridap.Helpers.@check length(x) == p.n
+  tmp = cache
+  count = 1
+  @inbounds for expon in p.exponents
+    tmp[count] = T(1.0)
+    for i in 1:p.n
+      @inbounds tmp[count] *= x[i]^expon[i]
+    end
+    count += 1
+  end
+end
+
+function (p::PolynomialFeatures)(x::AbstractMatrix{T}) where T
+  Gridap.Helpers.@check size(x,1) == p.n
+  tmp = Matrix{T}(undef,p.l,size(x,2))
+  for i in 1:size(x,2)
+    p(view(tmp,:,i),view(x,:,i))
   end
   tmp
 end

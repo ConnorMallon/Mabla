@@ -24,7 +24,11 @@ struct FluxNNParamMap{T,D,N,P,DS} <: NNParamMap{T}
     θ,dsnn = Optimisers.destructure(nn)
     T = eltype(θ) # origin_ftype
 
-    in_dim = size(nn.layers[1].weight,2)
+    if nn.layers[1] isa PolynomialFeatures
+      in_dim = nn.layers[1].n
+    else
+      in_dim = size(nn.layers[1].weight,2)
+    end 
     out_dim = size(nn.layers[end].bias,1)
     nfree = dsnn.length # can also use length(θ)
 
