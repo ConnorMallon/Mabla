@@ -96,11 +96,13 @@ Interpolator for multi-field FE space.
 - dofidx_ranges: A vector of indices range for DoF values.
 - paramidx_ranges: A vector of indices range for parameters of the parameterized functions.
 """
-struct MultiFieldParamFuncFEInterpolator{MT<:MultiFieldStyle} <: ParamFuncFEInterpolator
+struct MultiFieldParamFuncFEInterpolator{MT<:MultiFieldStyle,PT<:Real} <: ParamFuncFEInterpolator
   interpolation_space::MultiFieldFESpace
   interpolators::Vector{<:SingleFieldParamFuncFEInterpolator}
   dofidx_ranges::Vector{UnitRange{Int32}}
+  dofs_cache::Vector{Vector{PT}}
   paramidx_ranges::Vector{UnitRange{Int32}}
+  params_cache::Vector{Vector{PT}}
 end
 
 function MultiFieldParamFuncFEInterpolator(fe_space::MultiFieldFESpace,
@@ -110,33 +112,41 @@ function MultiFieldParamFuncFEInterpolator(fe_space::MultiFieldFESpace,
   be the same as in the argument `interpolators`!"
   """
 
-  dofidx_ranges = Vector{UnitRange{Int32}}(undef, length(fe_space.spaces))
-  paramidx_ranges = Vector{UnitRange{Int32}}(undef, length(fe_space.spaces))
+  PT, nspaces = eltype(first(interpolators).jac_cache), length(fe_space.spaces)
+  dofidx_ranges = Vector{UnitRange{Int32}}(undef, nspaces)
+  dofs_cache = Vector{Vector{PT}}(undef, nspaces)
+  paramidx_ranges = Vector{UnitRange{Int32}}(undef, nspaces)
+  params_cache = Vector{Vector{PT}}(undef, nspaces)
+
   dofidx, paramidx = 1, 1
   for i in eachindex(dofidx_ranges)
     ndof = num_free_dofs(fe_space.spaces[i])
     dofidx_ranges[i] = Int32(dofidx):Int32(dofidx + ndof - 1)
     dofidx += ndof
+    dofs_cache[i] = Vector{PT}(undef, ndof)
 
     nparam = size(interpolators[i].jac_cache, 2)
     paramidx_ranges[i] = Int32(paramidx):Int32(paramidx + nparam - 1)
     paramidx += nparam
+    params_cache[i] = Vector{PT}(undef, nparam)
   end
   MT = typeof(fe_space.multi_field_style)
-  MultiFieldParamFuncFEInterpolator{MT}(fe_space, interpolators, dofidx_ranges, paramidx_ranges)
+  MultiFieldParamFuncFEInterpolator{MT,PT}(fe_space, interpolators,
+    dofidx_ranges, dofs_cache, paramidx_ranges, params_cache)
 end
 
-function (interpolator::MultiFieldParamFuncFEInterpolator{ConsecutiveMultiFieldStyle})(p::AbstractVector{T}) where {T<:Real}
+function (interpolator::MultiFieldParamFuncFEInterpolator{ConsecutiveMultiFieldStyle,PT})(p::AbstractVector{T}) where {PT<:Real,T<:Real}
   dofidx_ranges, paramidx_ranges = interpolator.dofidx_ranges, interpolator.paramidx_ranges
-  interpolators = interpolator.interpolators
+  interpolators, params_cache = interpolator.interpolators, interpolator.params_cache
   v = Vector{T}(undef, num_free_dofs(interpolator.interpolation_space))
-  for i in eachindex(interpolator.interpolators)
-    v[dofidx_ranges[i]] .= interpolators[i](view(p, paramidx_ranges[i]))
+  for i in eachindex(interpolators)
+    params_cache[i] .= p[paramidx_ranges[i]]
+    v[dofidx_ranges[i]] .= interpolators[i](params_cache[i])
   end
   v
 end
 
-function (interpolator::MultiFieldParamFuncFEInterpolator{StridedMultiFieldStyle})(p::AbstractVector{T}) where {T<:Real}
+function (interpolator::MultiFieldParamFuncFEInterpolator{StridedMultiFieldStyle,PT})(p::AbstractVector{T}) where {PT<:Real,T<:Real}
   @notimplemented "Interpolation in StridedMultiFieldStyle FE spaces is not implemented."
 end
 
@@ -147,11 +157,13 @@ function ChainRulesCore.rrule(interpolator::MultiFieldParamFuncFEInterpolator,
   function p_to_free_values_pullback(v̄als)
     interpolators = interpolator.interpolators
     dofidx_ranges, paramidx_ranges = interpolator.dofidx_ranges, interpolator.paramidx_ranges
+    dofs_cache, params_cache = interpolator.dofs_cache, interpolator.params_cache
     p̄ = Vector{T}(undef, length(p))
     for i in eachindex(interpolators)
-      subp, subv = view(p, paramidx_ranges[i]), view(v̄als, dofidx_ranges[i])
-      _, pullback = ChainRulesCore.rrule(interpolators[i], subp)
-      p̄[paramidx_ranges[i]] .= pullback(subv)[2]
+      dofs_cache[i] .= v̄als[dofidx_ranges[i]]
+      params_cache[i] .= p[paramidx_ranges[i]]
+      _, pullback = ChainRulesCore.rrule(interpolators[i], params_cache[i])
+      p̄[paramidx_ranges[i]] .= pullback(dofs_cache[i])[2]
     end
     _interpolator_tangent(false), p̄
   end
