@@ -60,7 +60,7 @@ function _restrict_cell_wise_residual(r̄, fe_space, triangulations)
   r̄h = DomainContribution()
   for trian in triangulations
     cell_ids = _compute_cell_ids(r̄h_func, trian)
-    add_contribution!(r̄h, trian, cell_dof_vals[cell_ids])
+    add_contribution!(r̄h, trian, lazy_map(Reindex(cell_dof_vals), cell_ids))
   end
   return r̄h
 end
