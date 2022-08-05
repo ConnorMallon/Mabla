@@ -135,7 +135,7 @@ function resmin!(j,θ)
     ReverseDiff.gradient!(G, compiled_j_tape, θ)
   end
 
-  res = Optim.optimize(j, g!, θ, LBFGS(), Optim.Options(iterations = 5000, show_trace = true, store_trace = true))
+  res = Optim.optimize(j, g!, θ, LBFGS(m=100), Optim.Options(iterations = 5000, show_trace = true, store_trace = true))
 
   θ .= Optim.minimizer(res) # or else final minimiser θ is not updated
 
@@ -251,7 +251,7 @@ println(err_cg < err_min) # they are very close and min does very well here
 # let's try the difficult slope problem
 # choosing a nn deep enough but lower parameters restrict the expressivity
 # of the nn and hence when fed to FE dofs can cause a regularizing effect
-# trying to choose the simplet possible function 
+# trying to choose the simplet possible function
 
 θ_min = deepcopy(θ_nn)
 resmin!(j_nn,θ_min)
@@ -266,4 +266,7 @@ err = sum(∫((uh_nn_min - uh_nn_test)*(uh_nn_min - uh_nn_test))*dΩ)
 # have to pass AD to gather and use FEFunction, but how does it then work
 # in the Gridap AD when the CellField is used in the case of CG
 
-writevtk(Ω,"results",nsubcells=10,cellfields=["uh"=>uh,"uh_nn_min"=>uh_nn_min,"g"=>g,"f"=>f])
+writevtk(Ω,"results",nsubcells=10,cellfields=["uh"=>uh,"uh_nn_min"=>uh_nn_min,"g"=>g,"f"=>f]) 
+
+# convergence of direct CG is faster than direct DG minimizations
+# but direct CG minimization is slower than direct CG solver

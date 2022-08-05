@@ -16,6 +16,7 @@ using UnicodePlots
 using Combinatorics
 using FiniteDifferences
 using LinearAlgebra
+using StaticArrays
 
 include("InverseProblems/InverseProblems.jl")
 

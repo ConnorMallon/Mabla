@@ -1,6 +1,7 @@
 using Mabla, Gridap, Flux, Optimisers, ForwardDiff, ReverseDiff, FillArrays
 using Zygote, FiniteDifferences, LinearAlgebra, BenchmarkTools, Combinatorics
-using ParameterSchedulers, Optim, DiffResults
+using ParameterSchedulers, Optim, DiffResults, StaticArrays
+using Gridap: mean
 
 # with NN coarser meshes would be good
 # domain = (-0.5,1.0,-0.5,0.5)
@@ -28,9 +29,19 @@ end
 
 (p::simple_poly)(x) = p.p(x)
 
+f(x) = 2*π*π*sin(π*x[1])*sin(π*x[2])
+g(x) = sin(π*x[1])*sin(π*x[2])
+
+reffe = ReferenceFE(lagrangian,Float64,2)
+V = FESpace(model,reffe,conformity=:L2)
+V0 = TestFESpace(model,reffe,conformity=:H1)
+U0 = TrialFESpace(V0,g)
+
+
 p2D2direct(x) = [x[1], x[2], x[1]*x[1], x[2]*x[2], x[1]*x[2]]
-p = simple_poly(rand(1,num_dims(model)), rand(1,1), p2D2direct)
-refnn = Flux.Chain(p, Flux.Dense(5,1))
+q2D2direct(x) = [x[1], x[2], x[1]*x[2], x[2]*x[2], x[1]*x[1], x[2]*x[2]*x[1], x[1]*x[1]*x[2], x[1]*x[1]*x[2]*x[2]]
+p = simple_poly(rand(1,num_dims(model)), rand(1,1), q2D2direct)
+refnn = Flux.Chain(p, Flux.Dense(8,1))
 
 
 
@@ -41,8 +52,8 @@ refnn = Flux.Chain(p, Flux.Dense(5,1))
 # so the problem is not with working of PolynomialFeatures but the usage
 # of monomials and also the nature of SIPG DG formulation
 
-p = PolynomialFeatures(num_dims(model),2)
-refnn = buildFluxNN(p,Int[],Function[],1,Float64)
+p = PolynomialFeatures(num_dims(model),2,:Qₖ,V.fe_basis.cell_basis.value.values)
+refnn = buildFluxNN(p,Int[],Function[],1,Float64,[false])
 
 nnparammap = FluxNNParamMap(refnn)
 cell_refnne = ReferenceNNE(model,nnparammap)
@@ -53,9 +64,6 @@ uh = FEFunction(N,rand(nfree))
 
 n_Γ = get_normal_vector(Γ)
 n_Λ = get_normal_vector(Λ)
-
-reffe = ReferenceFE(lagrangian,Float64,2)
-V = FESpace(model,reffe,conformity=:L2)
 
 order = 2
 γ = 10*order*(order+1)
@@ -70,8 +78,6 @@ a_Γ(u,v) = ∫( - v*(∇(u)⋅n_Γ) - (∇(v)⋅n_Γ)*u + (γ/hΓ)*v*u )dΓ
 
 a_dg(u,v) = a_Ω(u,v) + a_Γ(u,v) + a_Λ(u,v)
 
-f(x) = 2*π*π*sin(π*x[1])*sin(π*x[2])
-g(x) = sin(π*x[1])*sin(π*x[2])
 l_Ω(v) = ∫( v*f )dΩ
 l_Γ(v) = ∫(- (∇(v)⋅n_Γ)*g + (γ/hΓ)*v*g )dΓ
 l(v) = l_Ω(v) + l_Γ(v)
@@ -79,7 +85,7 @@ l(v) = l_Ω(v) + l_Γ(v)
 r_dg(u,v) = a_dg(u,v) - l(v)
 
 U = V
-op = AffineFEOperator(a_dg, l, U, V)
+op = AffineFEOperator(a_dg, l, V, V)
 uh_dg = solve(op)
 num_free_dofs(V)
 
@@ -145,7 +151,7 @@ function weak_res(
   return res,history_ener
 end
 
-optim_res, history = weak_res(j,θ,30,30)
+optim_res, history = weak_res(j,θ,10,10)
 
 uh = FEFunction(V,θ)
 sum(∫((uh - g)*(uh - g))*dΩ)
@@ -160,7 +166,7 @@ writevtk(Ω,"results",nsubcells=10,cellfields=["uh"=>uh,"uh_dg"=>uh_dg,"g"=>g, "
 
 # the problem with PolynomialFeatures can be that these basis functions are
 # not suited for optimization - there can be a scaling problem although in
-# unit cell 
+# unit cell
 
 # Lagrangian basis has much better convergence that monomials with
 # direct minimizing using their coefficients

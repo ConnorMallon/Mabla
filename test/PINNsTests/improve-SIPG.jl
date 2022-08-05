@@ -8,7 +8,7 @@ using Gridap: mean
 # partition = (3,1)
 
 domain = (-1.,1.,-1.,1.)
-partition = (10,10)
+partition = (3,3)
 
 model = CartesianDiscreteModel(domain,partition)
 
@@ -16,14 +16,14 @@ model = CartesianDiscreteModel(domain,partition)
 Λ = SkeletonTriangulation(model)
 Γ = BoundaryTriangulation(model)
 
-dΩ = Measure(Ω,2)
-dΛ = Measure(Λ,2)
-dΓ = Measure(Γ,2)
+dΩ = Measure(Ω,50)
+dΛ = Measure(Λ,50)
+dΓ = Measure(Γ,50)
 
 n_Γ = get_normal_vector(Γ)
 n_Λ = get_normal_vector(Λ)
 
-order = 1
+order = 2
 reffe = ReferenceFE(lagrangian,Float64,order)
 V = FESpace(model,reffe,conformity=:L2)
 
@@ -54,7 +54,7 @@ jump(dv*n_Λ)(cpΛ)
 (dv*∇(uh)⋅n_Λ).plus(cpΛ)
 jump(dv*∇(uh)⋅n_Λ)(cpΛ)
 
-γ = 10*order*(order+1)*5
+γ = 10*order*(order+1)*2
 τ = γ
 hΛ = CellField(get_array(∫(1.0)dΛ),Λ)
 hΓ = CellField(get_array(∫(1.0)dΓ),Γ)
@@ -75,20 +75,34 @@ l_Ω(v) = ∫( v*f )dΩ
 l_Γ(v) = ∫((γ/hΓ)*v*g )dΓ
 l(v) = l_Ω(v) + l_Γ(v)
 
-# SIPG
+τ = 1.0
+
+# SIPG / NIPG / IIPG
 a_Ω(u,v) = ∫( ∇(v)⊙∇(u) )dΩ
-a_Λ(u,v) = ∫( - jump(v*n_Λ)⊙Gridap.mean(∇(u))
-              - Gridap.mean(∇(v))⊙jump(u*n_Λ)
+a_Λ(u,v) = ∫( - jump(v*n_Λ)⊙mean(∇(u))
+              - τ*mean(∇(v))⊙jump(u*n_Λ)
               + (γ/hΛ)*jump(v*n_Λ)⊙jump(u*n_Λ) )dΛ
-a_Γ(u,v) = ∫( - v*(∇(u)⋅n_Γ) - (∇(v)⋅n_Γ)*u + (γ/hΓ)*v*u )dΓ
+a_Γ(u,v) = ∫( - v*(∇(u)⋅n_Γ) - τ*(∇(v)⋅n_Γ)*u + (γ/hΓ)*v*u )dΓ
 
 a(u,v) = a_Ω(u,v) + a_Γ(u,v) + a_Λ(u,v)
 
 r(u,v) = a(u,v) - l(v)
 
-op = WeakResidualOperator(r,V,V)
-num_free_per_cell = n÷num_cells(model)
-_θ = rand(num_free_per_cell)
+# cell-wise NNs
+
+refnn = buildFluxNN(model,[5,5],[tanh,tanh],1,Float64)
+_θ,_ = Optimisers.destructure(refnn)
+
+nnparammap = FluxNNParamMap(refnn)
+cell_refnne = ReferenceNNE(model,nnparammap)
+N = NNSpace(model,cell_refnne)
+
+nfree = num_free_dofs(N)
+
+# op = WeakResidualOperator(r,V,V)
+op = WeakResidualOperator(r,N,V)
+# num_free_per_cell = n÷num_cells(model)
+# _θ = rand(num_free_per_cell)
 θ = repeat(_θ,num_cells(model))
 op(θ)
 
@@ -113,7 +127,7 @@ compiled_j_tape = ReverseDiff.compile(j_tape)
 function weak_res(
   j,θ,
   num_lbfgs,
-  num_adam,
+  num_adam=0,
   adam_start=0.2)
 
   num_epochs = num_adam # = 300
@@ -146,14 +160,68 @@ function weak_res(
   return res,history_ener
 end
 
-optim_res, history = weak_res(j,θ,2000,30)
-uh = FEFunction(V,θ)
-sum(∫((uh - g)*(uh - g))*dΩ)
-error = uh - g
-
 U = V
 opDG = AffineFEOperator(a, l, U, V)
 uh_dg = solve(opDG)
 sum(∫((uh_dg - g)*(uh_dg - g))*dΩ)
 
+function learn_fe_sol(θ)
+  uh = FEFunction(N,θ)
+  sum(∫((uh - uh_dg)*(uh - uh_dg))*dΩ)
+end
+
+function optimize!(
+  j,θ,
+  num_lbfgs,
+  num_adam=0,
+  adam_start=0.2)
+
+  num_epochs = num_adam # = 300
+  opt = ParameterSchedulers.Scheduler(Step(λ = adam_start, γ = 0.5, step_sizes = [125,175]), Flux.ADAM())
+
+  grad_result = DiffResults.GradientResult(θ)
+  j_tape = ReverseDiff.GradientTape(j, θ)
+  compiled_j_tape = ReverseDiff.compile(j_tape)
+  # ReverseDiff.gradient!(grad_result, compiled_j_tape, θ)
+
+  history_ener = zeros(Float64, num_epochs + 1)
+
+  for i in 1:num_epochs
+    ReverseDiff.gradient!(grad_result, compiled_j_tape, θ)
+    grad = DiffResults.gradient(grad_result)
+    history_ener[i] = DiffResults.value(grad_result)
+    println("loss at epoch (", i-1, "): ", history_ener[i])
+    Flux.Optimise.update!(opt, θ, grad)
+  end
+  history_ener[num_epochs+1] = j(θ)
+  println("loss at epoch (", num_epochs, "): ", history_ener[num_epochs+1])
+
+  # LBFGS iterations
+
+  # G = similar(θ)
+  function g!(G,θ)
+    ReverseDiff.gradient!(G, compiled_j_tape, θ)
+  end
+
+  res = Optim.optimize(j, g!, θ, LBFGS(), Optim.Options(iterations = num_lbfgs, show_trace = true, store_trace = true))
+
+  θ .= Optim.minimizer(res) # or else final θ is not updated
+
+  history_ener = [history_ener..., [iteration.value for iteration in Optim.trace(res)]...]
+  return res,history_ener
+end
+
+optimize!(learn_fe_sol,θ,1000)
+
+optim_res, history = weak_res(j,θ,10000)
+uh = FEFunction(N,θ)
+sum(∫((uh - g)*(uh - g))*dΩ)
+error = uh - g
+
 writevtk(Ω,"results",nsubcells=10,cellfields=["uh"=>uh,"uh_dg"=>uh_dg,"g"=>g, "error"=>error])
+
+# distributed optimization would be crucial here
+# we can try to stop optimizing the cells which have reached reasonable
+# accuracy
+# residual vector already divides the contributions dof wise so we can
+# just sum for a particular cell
