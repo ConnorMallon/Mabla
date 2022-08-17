@@ -10,7 +10,7 @@ using Gridap: mean
 
 # simpler case
 domain = (-1.,1.,-1.,1.)
-partition = (10,10)
+partition = (3,3)
 model = CartesianDiscreteModel(domain,partition)
 
 Ω = Triangulation(model)
@@ -55,12 +55,14 @@ refnn = Flux.Chain(p, Flux.Dense(8,1))
 p = PolynomialFeatures(num_dims(model),2,:Qₖ,V.fe_basis.cell_basis.value.values)
 refnn = buildFluxNN(p,Int[],Function[],1,Float64,[false])
 
+refnn = buildFluxNN(model,[5,5],[tanh,tanh],1,Float64)
 nnparammap = FluxNNParamMap(refnn)
 cell_refnne = ReferenceNNE(model,nnparammap)
 N = NNSpace(model,cell_refnne)
-
+_θ,_ = Optimisers.destructure(refnn)
+θ = repeat(_θ,num_cells(model))
 nfree = num_free_dofs(N)
-uh = FEFunction(N,rand(nfree))
+uh = FEFunction(N,θ)
 
 n_Γ = get_normal_vector(Γ)
 n_Λ = get_normal_vector(Λ)
@@ -108,12 +110,12 @@ end
 ∇j = ∂j_∂θ.grad[1]
 j(θ)
 
-@btime ReverseDiff.gradient(j,θ)
+ReverseDiff.gradient(j,θ)
 
 grad_result = DiffResults.GradientResult(θ)
 j_tape = ReverseDiff.GradientTape(j, θ)
 compiled_j_tape = ReverseDiff.compile(j_tape)
-@btime ReverseDiff.gradient!(grad_result, compiled_j_tape, θ)
+ReverseDiff.gradient!(grad_result, compiled_j_tape, θ)
 
 function weak_res(
   j,θ,
@@ -151,13 +153,13 @@ function weak_res(
   return res,history_ener
 end
 
-optim_res, history = weak_res(j,θ,10,10)
+optim_res, history = weak_res(j,θ,5000,300)
 
-uh = FEFunction(V,θ)
+uh = FEFunction(N,θ)
 sum(∫((uh - g)*(uh - g))*dΩ)
 error = uh - g
 
-weak_res(j,θ,1000,0)
+weak_res(j,θ,5000,0)
 
 writevtk(Ω,"results",nsubcells=10,cellfields=["uh"=>uh,"uh_dg"=>uh_dg,"g"=>g, "error"=>error])
 
