@@ -79,8 +79,8 @@ l(v) = l_Ω(v) + l_Γ(v)
 r_dg(u,v) = a_dg(u,v) - l(v)
 
 U = V
-op = AffineFEOperator(a_dg, l, V, V)
-uh_dg = solve(op)
+opdg = AffineFEOperator(a_dg, l, V, V)
+uh_dg = solve(opdg)
 num_free_dofs(V)
 
 sum(∫((uh_dg - g)*(uh_dg - g))*dΩ)
@@ -88,7 +88,7 @@ sum(∫((uh_dg - g)*(uh_dg - g))*dΩ)
 # op = WeakResidualOperator(r_dg,V,V)
 op = WeakResidualOperator(r_dg,N,V)
 num_free_per_cell = num_free_dofs(N)÷num_cells(model)
-# _θ = rand(num_free_per_cell)
+ _θ = rand(num_free_per_cell)
 θ = repeat(_θ,num_cells(model))
 op(θ)
 function j(θ)
@@ -157,6 +157,7 @@ errormin = uh - g
 error_dg = uh_dg - g
 sum(∫((uh - uh_dg)*(uh - uh_dg))*dΩ)
 sum(∫((uh_dg - g)*(uh_dg - g))*dΩ)
+sum(∫((uh - g)*(uh - g))*dΩ)
 # weak_res(j,θ,5000,0)
 
 writevtk(Ω,"results",nsubcells=10,cellfields=["uh"=>uh,"uh_dg"=>uh_dg,"g"=>g, "errormin"=>errormin, "error_dg"=>error_dg])
