@@ -11,11 +11,24 @@ Store ingredients for computing PDE residual vector.
 - residual_form: A callable object (e.g., a Function) corresponding to the residual form.
   The signature of residual_form is assumed to be residual_form(phs,vh), where phs is a
   tuple of FE functions, and vh is a FE test basis.
+- PA: The preconditioning matrix.
+- precon_rate: The rate that computes the preconditioning matrix, zero means no preconditioning.
 """
-struct ResidualCalculator{A<:FESpace,B<:Tuple{Vararg{FESpace}},C}
+struct ResidualCalculator{A<:FESpace,B<:Tuple{Vararg{FESpace}},C,D<:Real}
   assembly_space::A
   interpolation_spaces::B
   residual_form::C
+  PA::Matrix{D}
+  precon_rate::Int64
+  precon_tick::Vector{Int64}
+end
+
+function ResidualCalculator(assem_space, interpolation_spaces, residual_form, precon_rate=0)
+  A, B = typeof(assem_space), typeof(interpolation_spaces)
+  C, D = typeof(residual_form), eltype(get_vector_type(assem_space))
+  sz = precon_rate <= 0 ? 0 : num_free_dofs(assem_space)
+  PA = Matrix{D}(I, sz, sz)
+  ResidualCalculator{A, B, C, D}(assem_space, interpolation_spaces, residual_form, PA, precon_rate, [0, 0])
 end
 
 """
@@ -31,6 +44,8 @@ function (cal::ResidualCalculator)(pfrees...)
 end
 
 function ChainRulesCore.rrule(cal::ResidualCalculator, pfrees...)
+  cal.precon_tick[1] = cal.precon_tick[1] + 1
+  cal.precon_tick[2] = !(cal.precon_rate == 0 || cal.precon_tick[1] % cal.precon_rate != 0)
   fe_spaces, assem_space = cal.interpolation_spaces, cal.assembly_space
   phs = map(FEFunction, fe_spaces, pfrees)
   dv = get_fe_basis(assem_space)
@@ -43,9 +58,9 @@ function ChainRulesCore.rrule(cal::ResidualCalculator, pfrees...)
     r̄h = _restrict_cell_wise_residual(r̄, assem_space, trians)
     p̄hs = [DomainContribution() for _ in eachindex(phs)]
     if isa(assem_space, MultiFieldFESpace)
-      _multi_field_cellwise_pullbacks!(p̄hs, r̄h, phs, fe_spaces, phs_to_rh, trians, assem_space)
+      _multi_field_cellwise_pullbacks!(p̄hs, cal, r̄h, phs, phs_to_rh, trians)
     else
-      _single_field_cellwise_pullbacks!(p̄hs, r̄h, phs, phs_to_rh, trians)
+      _single_field_cellwise_pullbacks!(p̄hs, cal, r̄h, phs, phs_to_rh, trians)
     end
     p̄s = [assemble_vector(p̄hs[i], fe_spaces[i]) for i in eachindex(p̄hs)]
     return _calculator_tangent(), p̄s...
@@ -65,23 +80,28 @@ function _restrict_cell_wise_residual(r̄, fe_space, triangulations)
   return r̄h
 end
 
-function _single_field_cellwise_pullbacks!(p̄hs, r̄h, phs, phs_to_rh, trians)
+function _single_field_cellwise_pullbacks!(p̄hs, cal, r̄h, phs, phs_to_rh, trians)
   cal_jac(i) = jacobian(p -> phs_to_rh(phs[1:i-1]..., p, phs[i+1:end]...), phs[i])
   pjacs = [cal_jac(i) for i in eachindex(phs)]
   for i in eachindex(p̄hs), trian in trians
     contri = lazy_map(*, lazy_map(transpose, pjacs[i][trian]), r̄h[trian])
     add_contribution!(p̄hs[i], trian, contri)
   end
+  if cal.precon_tick[2] == 1
+    cal.PA .= assemble_matrix(pjacs[end], cal.interpolation_spaces[end], cal.assembly_space)
+    cal.PA .= inv(cal.PA)
+  end
 end
 
-function _multi_field_cellwise_pullbacks!(p̄hs, r̄h, phs, fe_spaces, phs_to_rh, trians, assem_space)
+function _multi_field_cellwise_pullbacks!(p̄hs, cal, r̄h, phs, phs_to_rh, trians)
   densifier, merger = DensifyInnerMostBlockLevelMap(), VectorBlockMerger()
+  fe_spaces = cal.interpolation_spaces
   for i in eachindex(phs)
     nfields, fieldoffsets = length(fe_spaces[i].spaces), _get_dofs_field_offsets(fe_spaces[i])
     touched = [true for _ in 1:nfields]  # assume ALL touched!
     f(p) = phs_to_rh(phs[1:i-1]..., p, phs[i+1:end]...)
     for trian in trians
-      ∇f = _get_grad_f(f, trian, phs[i], assem_space)
+      ∇f = _get_grad_f(f, trian, phs[i], cal.assembly_space)
       cell_vals = lazy_map(densifier, get_cell_dof_values(phs[i]))
       cell_ids = _compute_cell_ids(phs[i], trian)
       cell_jac = autodiff_array_jacobian(∇f, cell_vals, cell_ids)
@@ -100,13 +120,21 @@ function _multi_field_cellwise_pullbacks!(p̄hs, r̄h, phs, fe_spaces, phs_to_rh
       add_contribution!(p̄hs[i], trian, contri)
     end
   end
+  if cal.precon_tick[2] == 1
+    xjac = jacobian(p -> phs_to_rh(phs[1:end-1]..., p), phs[end])
+    cal.PA .= assemble_matrix(xjac, fe_spaces[end], cal.assembly_space)
+    cal.PA .= inv(cal.PA)
+  end
 end
 
 function _calculator_tangent()
   Tangent{ResidualCalculator}(;
     interpolation_spaces=NoTangent(),
     assembly_space=NoTangent(),
-    residual_form=NoTangent()
+    residual_form=NoTangent(),
+    PA=NoTangent(),
+    precon_rate=NoTangent(),
+    precon_tick=NoTangent()
   )
 end
 
