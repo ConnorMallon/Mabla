@@ -29,7 +29,9 @@ import Optimisers: Restructure
 import ForwardDiff
 import ForwardDiff: JacobianConfig, Chunk
 import SparseArrays: SparseMatrixCSC, sparse, spzeros
-import LinearAlgebra: I
+import BlockArrays: BlockArray, BlockMatrix, PseudoBlockMatrix, PseudoBlockArray
+import BlockArrays: Block, eachblock
+import LinearAlgebra: Diagonal, I, mul!
 
 
 include("FEObservationOperators.jl")

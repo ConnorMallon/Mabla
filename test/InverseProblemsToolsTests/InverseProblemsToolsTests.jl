@@ -14,7 +14,6 @@ const ϵδ = 1e-10
 const ϵ∇ = 1e-5
 model, V0, Ω, dΩ, Γ, dΓ, n_Γ, dv = init_model(3)
 
-
 @testset "it should solve the forward problem" begin
   u(x) = 2x[1] + x[1] * x[2] * x[2]
   f(x) = -Δ(u)(x)
@@ -110,7 +109,7 @@ end
 
   grad_j1_θ = Zygote.gradient(j1, θ0)[1]
   grad_j2_θ = Zygote.gradient(j2, θ0)[1]
-  @test grad_j1_θ == grad_j2_θ
+  @test grad_j1_θ ≈ grad_j2_θ
 
   cdf_grad_j1_θ = cdf_gradient(j1, θ0, 1e-5)
   @test maximum(abs.(grad_j1_θ - cdf_grad_j1_θ)) < ϵ∇

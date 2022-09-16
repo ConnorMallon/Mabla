@@ -1,3 +1,15 @@
+struct ChunkJacobianCache{T}
+  σ_ys::Vector{Array{T}}
+  ∂σ_ys::Vector{Matrix{T}}
+  ∂Ws::Vector{BlockMatrix{T}}
+  ∂y_∂θs::Vector{BlockMatrix{T}}
+  ∂σs::Vector{Function}
+  chunkjac::PseudoBlockMatrix{T}
+  chunksize::Signed
+  chunkrange::UnitRange{Signed}
+end
+
+
 abstract type ParamFuncFEInterpolator end
 
 """
@@ -8,38 +20,43 @@ FE function.
 # Fields
 - interpolation_space: The FE space on which to interpolate the parameterized function.
 - ref_fe_name: Name of the reference finite element.
-- p_to_free_values: Function that computes the free dof values given parameters p.
+- p_x_to_val: The parametrized function is either a Flux Restructure or
+              a Function with the first argument being the parameters and
+              the second argument being the spatial variable.
 - node_coords: Node coordinates of the interpolation space.
 - moments: Moment matrix stored in a sparse matrix (does not apply to Lagrangian elements).
-- jac_cache: Preallocated jacobian matrix.
-- jac_config: Configuration for computing jacobian matrix using ForwardDiff.
+- jac_caches: Preallocated cache for computing jacobian.
 """
 struct SingleFieldParamFuncFEInterpolator{R<:ReferenceFEName,T<:Real} <: ParamFuncFEInterpolator
   interpolation_space::FESpace
   ref_fe_name::ReferenceFEName
-  p_to_values::Function
-  node_coords::Matrix{T}
-  moments::SparseMatrixCSC{T,Int32}
-  jac_cache::Matrix{T}
-  jac_config::JacobianConfig
+  p_x_to_val::Union{Restructure,Function}
+  node_coords::PseudoBlockMatrix{T}
+  moments::PseudoBlockMatrix{T}
+  jac_caches::Vector{ChunkJacobianCache{T}}
 end
 
 function SingleFieldParamFuncFEInterpolator(fe_space::FESpace, ref_fe_name::Lagrangian,
-  p_x_to_values, p0, jac_chunk_size=0)
+  p_x_to_val, p0, chunksize=20)
   R, T = typeof(ref_fe_name), eltype(p0)
-  node_coords, moments = _gather_node_coords(fe_space), spzeros(T, Int32, 0)
-  p_to_values = _get_p_to_values(node_coords, p_x_to_values)
-  jac_cache, jac_config = _jacobian_utils(p_to_values, jac_chunk_size, p0, num_free_dofs(fe_space))
-  SingleFieldParamFuncFEInterpolator{R,T}(fe_space, ref_fe_name, p_to_values, node_coords, moments, jac_cache, jac_config)
+  node_coords = _gather_node_coords(fe_space)
+  moments = PseudoBlockMatrix(spzeros(T, Int32, 0, 0), [0], [0])
+  jac_caches, chunks = _init_jac_caches_and_chunks(node_coords, p_x_to_val, p0, chunksize)
+  nin = size(node_coords, 1)
+  node_coords = PseudoBlockMatrix(node_coords, [nin], chunks)
+  SingleFieldParamFuncFEInterpolator{R,T}(fe_space, ref_fe_name, p_x_to_val, node_coords, moments, jac_caches)
 end
 
 function SingleFieldParamFuncFEInterpolator(fe_space::FESpace, ref_fe_name::Union{RaviartThomas,Nedelec},
-  p_x_to_values, p0, jac_chunk_size=0)
+  p_x_to_val, p0, chunksize=20)
   R, T = typeof(ref_fe_name), eltype(p0)
   node_coords, moments = _gather_quad_node_coords_and_moments(fe_space)
-  p_to_values = _get_p_to_values(node_coords, p_x_to_values)
-  jac_cache, jac_config = _jacobian_utils(p_to_values, jac_chunk_size, p0, length(node_coords))
-  SingleFieldParamFuncFEInterpolator{R,T}(fe_space, ref_fe_name, p_to_values, node_coords, moments, jac_cache, jac_config)
+  jac_caches, chunks = _init_jac_caches_and_chunks(node_coords, p_x_to_val, p0, chunksize)
+  nin, ndof = size(node_coords, 1), size(moments, 1)
+  nout = size(first(jac_caches).σ_ys[end], 1)
+  node_coords = PseudoBlockMatrix(node_coords, [nin], chunks)
+  moments = PseudoBlockMatrix(moments, [ndof], [nout * ck for ck in chunks])
+  SingleFieldParamFuncFEInterpolator{R,T}(fe_space, ref_fe_name, p_x_to_val, node_coords, moments, jac_caches)
 end
 
 
@@ -51,22 +68,31 @@ Interpolate the parametrized function, and return the free DoF values.
 """
 function (interpolator::SingleFieldParamFuncFEInterpolator{R,T1})(p::AbstractVector{T2}) where {
   R<:Lagrangian,T1<:Real,T2<:Real}
-  interpolator.p_to_values(p)
+  if isa(interpolator.p_x_to_val, Restructure)
+    return _chunk_mode_eval_network(interpolator, p)
+  end
+  _full_mode_eval_func(interpolator, p)
 end
 
 function (interpolator::SingleFieldParamFuncFEInterpolator{R,T1})(p::AbstractVector{T2}) where {
   R<:Union{RaviartThomas,Nedelec},T1<:Real,T2<:Real}
-  values = interpolator.p_to_values(p)
-  interpolator.moments * values
+  if isa(interpolator.p_x_to_val, Restructure)
+    y = _chunk_mode_eval_network(interpolator, p)
+    return _chunk_mode_mul_moments(interpolator.moments, y)
+  end
+  interpolator.moments.blocks * _full_mode_eval_func(interpolator, p)
 end
 
 function ChainRulesCore.rrule(interpolator::SingleFieldParamFuncFEInterpolator{R,T1},
   p::AbstractVector{T2}) where {R<:Lagrangian,T1<:Real,T2<:Real}
   free_values = interpolator(p)
-
+  compute_adjoint(J, v̄, vidx, M, chunkidx) = J' * view(v̄, vidx)
   function p_to_free_values_pullback(v̄als)
-    _compute_jacobian!(interpolator, p)
-    p̄ = interpolator.jac_cache' * v̄als
+    if isa(interpolator.p_x_to_val, Restructure)
+      p̄ = _chunk_mode_compute_network_pullback(interpolator, p, v̄als, compute_adjoint)
+    else
+      p̄ = _full_mode_compute_func_pullback(interpolator, p, v̄als)
+    end
     _interpolator_tangent(), p̄
   end
 
@@ -76,10 +102,9 @@ end
 function ChainRulesCore.rrule(interpolator::SingleFieldParamFuncFEInterpolator{R,T1},
   p::AbstractVector{T2}) where {R<:Union{RaviartThomas,Nedelec},T1<:Real,T2<:Real}
   free_values = interpolator(p)
-
+  compute_adjoint(J, v̄, vidx, M, chunkidx) = J' * view(M, Block(chunkidx))' * v̄
   function p_to_free_values_pullback(v̄als)
-    _compute_jacobian!(interpolator, p)
-    p̄ = interpolator.jac_cache' * interpolator.moments' * v̄als
+    p̄ = _chunk_mode_compute_network_pullback(interpolator, p, v̄als, compute_adjoint)
     _interpolator_tangent(), p̄
   end
 
@@ -112,7 +137,7 @@ function MultiFieldParamFuncFEInterpolator(fe_space::MultiFieldFESpace,
   be the same as in the argument `interpolators`!"
   """
 
-  PT, nspaces = eltype(first(interpolators).jac_cache), length(fe_space.spaces)
+  PT, nspaces = eltype(first(interpolators).node_coords), length(fe_space.spaces)
   dofidx_ranges = Vector{UnitRange{Int32}}(undef, nspaces)
   dofs_cache = Vector{Vector{PT}}(undef, nspaces)
   paramidx_ranges = Vector{UnitRange{Int32}}(undef, nspaces)
@@ -125,7 +150,7 @@ function MultiFieldParamFuncFEInterpolator(fe_space::MultiFieldFESpace,
     dofidx += ndof
     dofs_cache[i] = Vector{PT}(undef, ndof)
 
-    nparam = size(interpolators[i].jac_cache, 2)
+    nparam = size(first(interpolators[i].jac_caches).chunkjac, 2)
     paramidx_ranges[i] = Int32(paramidx):Int32(paramidx + nparam - 1)
     paramidx += nparam
     params_cache[i] = Vector{PT}(undef, nparam)
@@ -269,32 +294,192 @@ function _gather_cell_dof_moments_and_nodes(face_moments, face_nodes, ndof)
   dof_moments, dof_nodes
 end
 
-function _get_p_to_values(node_coords, p_x_to_values)
-  p_to_values(p) = begin
-    if isa(p_x_to_values, Restructure)
-      vec(p_x_to_values(p)(node_coords))
-    else
-      x_to_val(x) = p_x_to_values(p, x)
-      vec(map(x_to_val, eachslice(node_coords, dims=2)))
+function _chunk_mode_eval_network(interpolator, p)
+  X = interpolator.node_coords
+  nout = size(first(interpolator.jac_caches).σ_ys[end], 1)
+  y = Matrix{eltype(X)}(undef, nout, size(X, 2))
+  nn = interpolator.p_x_to_val(p)
+  idx = 1
+  for bX in eachblock(X)
+    sz = size(bX, 2)
+    y[:, idx:idx+sz-1] .= nn(bX)
+    idx += sz
+  end
+  vec(y)
+end
+
+function _full_mode_eval_func(interpolator, p)
+  change = first(interpolator.jac_caches).∂σs[1]
+  x_to_val(x) = interpolator.p_x_to_val(p, x)
+  y = change(map(x_to_val, eachslice(interpolator.node_coords.blocks, dims=2)))
+  vec(y)
+end
+
+function _chunk_mode_mul_moments(moments, y)
+  z = zeros(eltype(moments), size(moments, 1))
+  ztmp = similar(z)
+  idx = 1
+  for BM in eachblock(moments)
+    sz = size(BM, 2)
+    mul!(ztmp, BM, view(y, idx:idx+sz-1))
+    z .+= ztmp
+    idx += sz
+  end
+  z
+end
+
+function _init_network_chunk_jacobian(∂σ_y, W, b)
+  bn = isa(b, AbstractArray) ? length(b) : 0
+  wm, wn = size(W)
+  sm, sn = length(∂σ_y), wm * wn + bn
+  nel_per_row = wn + bn ÷ wm
+  row_idx, col_idx = Int32[], Int32[]
+  for i in 1:sm
+    push!(row_idx, Int32.([i for _ in 1:nel_per_row])...)
+    ic_start = (i - 1) % wm + 1
+    push!(col_idx, Int32.([ic_start + (j - 1) * wm for j in 1:nel_per_row])...)
+  end
+  values = ones(eltype(W), sm * nel_per_row)
+  pars = [size(W, 1) for _ in 1:size(∂σ_y, 2)]
+  BlockArray(sparse(row_idx, col_idx, values, sm, sn), pars, [sn])
+end
+
+function _init_jac_caches_and_chunks(X, p_x_to_val, p0, chunksize)
+  nin, npoints = size(X)
+  nchunk, remain = divrem(npoints, chunksize)
+  caches = Vector{ChunkJacobianCache}(undef, 2)
+  chunks = fill(chunksize, nchunk)
+  function init_func(p_x_to_val, p0, nin, chunksize, chunkrange)
+    if isa(p_x_to_val, Restructure)
+      return _init_network_jacobian_cache(p_x_to_val, p0, nin, chunksize, chunkrange)
+    end
+    _init_func_jacobian_cache(p_x_to_val, p0, nin, chunksize, chunkrange)
+  end
+
+  if nchunk != 0
+    caches[1] = init_func(p_x_to_val, p0, nin, chunksize, 1:nchunk)
+  end
+  if remain != 0
+    caches[2] = init_func(p_x_to_val, p0, nin, remain, nchunk+1:nchunk+1)
+    push!(chunks, remain)
+  end
+  [caches[i] for i in eachindex(caches) if isassigned(caches, i)], chunks
+end
+
+function _init_network_jacobian_cache(p_x_to_val, p, nin, chunksize, chunkrange)
+  network = p_x_to_val(p)
+  T, nlayer = eltype(first(network.layers).weight), length(network.layers)
+  nout = size(last(network.layers).weight, 1)
+  σ_ys = Vector{Matrix{T}}(undef, nlayer + 1)
+  σ_ys[1] = Matrix{T}(undef, (nin, chunksize))  # first entry is X
+  ∂σ_ys = Vector{Matrix{T}}(undef, nlayer)
+  ∂Ws = Vector{BlockMatrix{T}}(undef, nlayer)
+  ∂y_∂θs = Vector{BlockMatrix{T}}(undef, nlayer)
+  ∂σs = Vector{Function}(undef, nlayer)
+
+  nparams = Int64[]
+  for i in 1:nlayer
+    W, b, act = network.layers[i].weight, network.layers[i].bias, network.layers[i].σ
+    wm, wn = size(W)
+    σ_ys[i+1] = Matrix{T}(undef, (wm, chunksize))
+    ∂σ_ys[i] = Matrix{T}(undef, (wm, chunksize))
+    if i > 1
+      ∂Ws[i] = BlockArray(Matrix{T}(undef, (nout * chunksize, wn)), fill(nout, chunksize), [wn])
+    end
+    ∂y_∂θs[i] = _init_network_chunk_jacobian(∂σ_ys[i], W, b)
+    ∂σs[i] = x -> ForwardDiff.derivative(act, x)
+    push!(nparams, size(∂y_∂θs[i], 2))
+  end
+  J = Matrix{T}(undef, (chunksize * nout, sum(nparams)))
+  jac = PseudoBlockArray(J, [nout for _ in 1:chunksize], nparams)
+  ChunkJacobianCache{T}(σ_ys, ∂σ_ys, ∂Ws, ∂y_∂θs, ∂σs, jac, chunksize, chunkrange)
+end
+
+function _init_func_jacobian_cache(p_x_to_val, p, nin, chunksize, chunkrange)
+  T = eltype(p)
+  σ_ys = Vector{Matrix{T}}(undef, 2)
+  σ_ys[1] = rand(T, (nin, chunksize))
+  y = p_x_to_val(p, view(σ_ys[1], :, 1))
+  nout = isa(y, Vector) ? length(y) : 1
+  σ_ys[2] = rand(T, (nout, chunksize))
+  J = Matrix{T}(undef, (chunksize * nout, length(p)))
+  jac = PseudoBlockArray(J, [nout for _ in 1:chunksize], [length(p)])
+  ∂σ_ys = Vector{Matrix{T}}(undef, 0)
+  ∂Ws = Vector{BlockMatrix{T}}(undef, 0)
+  ∂y_∂θs = Vector{BlockMatrix{T}}(undef, 0)
+  ∂σs = Vector{Function}(undef, 1)
+  ∂σs[1] = nout == 1 ? adjoint : v -> reduce(hcat, v)
+  ChunkJacobianCache{T}(σ_ys, ∂σ_ys, ∂Ws, ∂y_∂θs, ∂σs, jac, chunksize, chunkrange)
+end
+
+function _chunk_mode_compute_network_pullback(interpolator, p, v̄, compute_adjoint)
+  p̄ = zeros(eltype(p), length(p))
+  idx = 1
+  network = interpolator.p_x_to_val(p)
+  for cache in interpolator.jac_caches
+    nnodes = size(cache.chunkjac, 1)
+    for chunkidx in cache.chunkrange
+      X = view(interpolator.node_coords, Block(chunkidx))
+      jac = _compute_network_chunk_jacobian!(cache, X, network)
+      p̄ .+= compute_adjoint(jac, v̄, idx:idx+nnodes-1, interpolator.moments, chunkidx)
+      idx += nnodes
     end
   end
-  p_to_values
+  p̄
 end
 
-function _jacobian_utils(p_to_val, chunksize, p0, jacrow)
-  if chunksize <= 0 || chunksize > length(p0)
-    jac_config = JacobianConfig(p_to_val, p0)
-  else
-    jac_config = JacobianConfig(p_to_val, p0, Chunk{chunksize}())
+function _full_mode_compute_func_pullback(interpolator, p, v̄)
+  change = first(interpolator.jac_caches).∂σs[1]
+  function p_to_val(p)
+    x_to_val(x) = interpolator.p_x_to_val(p, x)
+    change(map(x_to_val, eachslice(interpolator.node_coords.blocks, dims=2)))
   end
-  jac_cache = Matrix{eltype(p0)}(undef, (jacrow, length(p0)))
-  jac_cache, jac_config
+  jac = ForwardDiff.jacobian(p_to_val, p)
+  if length(interpolator.moments) != 0
+    return jac' * interpolator.moments.blocks' * v̄
+  end
+  jac' * v̄
 end
 
-function _compute_jacobian!(interpolator, p)
-  jac, func = interpolator.jac_cache, interpolator.p_to_values
-  ForwardDiff.jacobian!(jac, func, p, interpolator.jac_config)
-  jac
+function _fill_network_chunk_jacobian!(∂y_∂θ, W, σ_x)
+  wm, wn = size(W)
+  pn = size(σ_x, 2)
+  for i in 1:pn
+    idx = 1
+    for j in 1:wn
+      ∂y_∂θ.blocks[i].nzval[idx:idx+wm-1] .= σ_x[j, i]
+      idx += wm
+    end
+  end
+end
+
+function _compute_network_chunk_jacobian!(cache, X, network)
+  σ_ys, ∂σ_ys, ∂Ws, ∂y_∂θs, ∂σs = cache.σ_ys, cache.∂σ_ys, cache.∂Ws, cache.∂y_∂θs, cache.∂σs
+  σ_ys[1] .= X
+  nlayers, npoints = length(network.layers), cache.chunksize
+  for i in 1:nlayers
+    mul!(σ_ys[i+1], network.layers[i].weight, σ_ys[i])
+    σ_ys[i+1] .+= network.layers[i].bias
+    ∂σ_ys[i] .= ∂σs[i].(σ_ys[i+1])
+    σ_ys[i+1] .= network.layers[i].σ.(σ_ys[i+1])
+  end
+  for ip in 1:npoints
+    view(∂Ws[nlayers], Block(ip)) .= view(∂σ_ys[nlayers], :, ip) .* network.layers[nlayers].weight
+  end
+  _fill_network_chunk_jacobian!(∂y_∂θs[nlayers], network.layers[nlayers].weight, σ_ys[nlayers])
+  mul!(view(cache.chunkjac, :, Block(nlayers)), Diagonal(vec(∂σ_ys[end])), ∂y_∂θs[end])
+
+  for il in nlayers-1:-1:1
+    W = network.layers[il].weight
+    _fill_network_chunk_jacobian!(∂y_∂θs[il], W, σ_ys[il])
+    for ip in 1:npoints
+      view(cache.chunkjac, Block(ip), Block(il)) .= view(∂Ws[il+1], Block(ip)) * ((view(∂σ_ys[il], :, ip) .* view(∂y_∂θs[il], Block(ip))))
+      if il > 1
+        view(∂Ws[il], Block(ip)) .= view(∂Ws[il+1], Block(ip)) * (view(∂σ_ys[il], :, ip) .* W)
+      end
+    end
+  end
+  cache.chunkjac.blocks
 end
 
 function _interpolator_tangent(single=true)
@@ -302,11 +487,10 @@ function _interpolator_tangent(single=true)
     Tangent{SingleFieldParamFuncFEInterpolator}(;
       interpolation_space=NoTangent(),
       ref_fe_name=NoTangent(),
-      p_to_values=NoTangent(),
+      p_x_to_val=NoTangent(),
       node_coords=NoTangent(),
       moments=NoTangent(),
-      jac_cache=NoTangent(),
-      jac_config=NoTangent())
+      jac_caches=NoTangent())
   else
     Tangent{MultiFieldParamFuncFEInterpolator}(;
       interpolation_space=NoTangent(),
