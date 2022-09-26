@@ -23,7 +23,8 @@ function _build_distribution(p::Polytope{D},
   #       is going to use the same distribution generate the point in each
   #       direction
   pmin, pmax = Gridap.ReferenceFEs.get_bounding_box(p)
-  T(pmin[1],pmax[1],args...; kwargs...)
+  # bounding box doesn't work as intended for TRI
+  T(pmin[D],pmax[D],args...; kwargs...) # temporary fix for simplices
 end
 
 
