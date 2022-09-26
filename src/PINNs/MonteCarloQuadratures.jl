@@ -101,8 +101,10 @@ function Gridap.ReferenceFEs.Quadrature(
   This `MonteCarlo` quadrature method is only available for n-cubes and TRI.
   """
   @assert (is_n_cube(p) || p == TRI) msg
-  if (is_n_cube(p) || p == TRI) # is there any equivalent function?
+  if is_n_cube(p)
     _generate_montecarlo_quadrature(T, p, num_points, random_dist)
+  elseif p == TRI # is_simplex(...) to be used in general
+    _generate_montecarlo_quadrature_on_TRI(T, num_points, random_dist)
   else
     @assert false
   end
@@ -132,9 +134,8 @@ end
 # based on https://math.stackexchange.com/questions/18686/uniform-random-point-in-triangle-in-3d
 # this is for triangles only i.e. 2D (can be embedded in a higher dim as well)
 # have to extend for in general simplices of general order
-function _generate_montecarlo_quadrature(
+function _generate_montecarlo_quadrature_on_TRI(
   T::Type{<:AbstractFloat},
-  p::Gridap.ReferenceFEs.TRI, # is_simplex(...) to be used in general
   total_num_points::Integer,
   random_dist)
 
