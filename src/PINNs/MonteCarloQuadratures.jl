@@ -43,7 +43,7 @@ function Gridap.ReferenceFEs.Quadrature(
 
   # need to modify this after sampling for triangles and tetrahedra is done
   msg = """\n
-  `MonteCarlo` quadrature rule only available for n-cubes.
+  This `MonteCarlo` quadrature method is only available for n-cubes.
   """
   @assert is_n_cube(p) msg
   if is_n_cube(p)
@@ -98,10 +98,10 @@ function Gridap.ReferenceFEs.Quadrature(
   random_dist = _build_distribution(p,dist_type,dist_args...; dist_kwargs...)
 
   msg = """\n
-  `MonteCarlo` quadrature rule only available for n-cubes.
+  This `MonteCarlo` quadrature method is only available for n-cubes and TRI.
   """
-  @assert is_n_cube(p) msg
-  if is_n_cube(p)
+  @assert (is_n_cube(p) || p == TRI) msg
+  if (is_n_cube(p) || p == TRI) # is there any equivalent function?
     _generate_montecarlo_quadrature(T, p, num_points, random_dist)
   else
     @assert false
@@ -154,7 +154,7 @@ end
 # general simplex case - uniform distribution of points
 # http://blog.geomblog.org/2005/10/sampling-from-simplex.html
 # https://math.stackexchange.com/questions/502583/uniform-sampling-of-points-on-a-simplex
-# above are for simplices - equilateral kind, which are not our reference polytopes
+# ^ are for simplices - equilateral kind, which are not our reference polytopes
 
 
 # to handle boundary points of segments #
