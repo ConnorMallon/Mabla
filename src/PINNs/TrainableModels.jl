@@ -105,7 +105,7 @@ struct FluxNNField{T,F,NF,P} <: NNField{T}
     # in v, due to some external effects, but having v directly reduces the
     # memory, this can be a view from the global param vector and changes
     # there reflect immediately here and then have to be synced with params
-    # To Think!
+    # To Think! Is θ even required in FluxNNField? 
 
     F = typeof(nn)
     NF = typeof(nnfield)

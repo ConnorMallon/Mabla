@@ -92,7 +92,10 @@ function update_cellfield!(
   uh::Gridap.FESpaces.SingleFieldFEFunction{<:GenericCellNNField},
   θ::AbstractVector)
 
-  uh.free_values .= θ
+  uh.free_values .= θ # double copy of θ once in free values and once in TMCF
+  # in general CellField doesn't have global dof values vector, if same approach
+  # is to be passed on, wecan remove θ from TMCF and have oly freevalues of
+  # FEFunction, to avoid repetition in storage and copying twice 
   update_cellfield!(uh.cell_field,θ)
 end
 

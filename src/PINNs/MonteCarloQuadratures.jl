@@ -157,7 +157,7 @@ end
 # http://blog.geomblog.org/2005/10/sampling-from-simplex.html
 # https://math.stackexchange.com/questions/502583/uniform-sampling-of-points-on-a-simplex
 # ^ are for simplices - equilateral kind, which are not our reference polytopes
-
+# TO DO: Add MonteCarlo quadrature for general reference simplices 
 
 # to handle boundary points of segments #
 
