@@ -25,3 +25,7 @@ Manifest.toml
 
 # IDE settings
 .vscode
+
+# temporary files 
+tmp/
+tmp-results/
