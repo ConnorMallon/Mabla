@@ -67,7 +67,7 @@ function _generate_montecarlo_quadrature(
   cis = CartesianIndices(num_points_x_dir)
   N = prod(num_points_x_dir)
   x = Array{Point{D,T}}(undef, N)
-  w = fill(one(T) / T(N), N)
+  w = Fill(one(T) / T(N), N)
   current_point = Vector{T}(undef, D)
   for (i, ci) in enumerate(cis)
     tci = Tuple(ci)
@@ -121,7 +121,7 @@ function _generate_montecarlo_quadrature(
 
   D = num_cell_dims(p)
   x = Vector{Point{D,T}}(undef, total_num_points)
-  w = fill(one(T) / T(total_num_points), total_num_points)
+  w = Fill(one(T) / T(total_num_points), total_num_points)
 
   for i in 1:total_num_points
     x[i] = convert(Point{D, T}, rand(random_dist, D))
@@ -142,7 +142,7 @@ function _generate_montecarlo_quadrature_on_TRI(
 
   D = 2 # hard coded for a triangle, will remove later
   x = Vector{Point{D,T}}(undef, total_num_points)
-  w = fill(one(T) / T(total_num_points), total_num_points)
+  w = Fill(one(T) / T(2*total_num_points), total_num_points)
 
   for i in 1:total_num_points
     r = rand(random_dist, D)
@@ -157,7 +157,7 @@ end
 # http://blog.geomblog.org/2005/10/sampling-from-simplex.html
 # https://math.stackexchange.com/questions/502583/uniform-sampling-of-points-on-a-simplex
 # ^ are for simplices - equilateral kind, which are not our reference polytopes
-# TO DO: Add MonteCarlo quadrature for general reference simplices 
+# TO DO: Add MonteCarlo quadrature for general reference simplices
 
 # to handle boundary points of segments #
 
