@@ -1,4 +1,4 @@
-module PINNsTests
+module FENNsTests
   @time include("MonteCarloQuadraturesTests.jl")
   # @time include("GridapPINNsTrials.jl")
   # @time include("TrainableModelsTests.jl")

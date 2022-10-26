@@ -1,4 +1,4 @@
 using Mabla
 using Test
 
-@testset "PINNsTests" begin include("PINNsTests/runtests.jl") end
+@testset "FENNsTests" begin include("FENNsTests/runtests.jl") end

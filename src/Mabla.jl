@@ -20,32 +20,32 @@ using StaticArrays
 
 include("InverseProblems/InverseProblems.jl")
 
-# PINNs related
-include("PINNs/MonteCarloQuadratures.jl")
+# FENNs related
+include("FENNs/MonteCarloQuadratures.jl")
 export MonteCarloQuadrature
 export montecarlo
 
-include("PINNs/NNParamMap.jl")
+include("FENNs/NNParamMap.jl")
 export FluxNNParamMap
 
-include("PINNs/ReferenceNNEs.jl")
+include("FENNs/ReferenceNNEs.jl")
 export ReferenceNNE
 export PolynomialFeatures
 export buildFluxNN
 
-include("PINNs/TrainableModels.jl")
+include("FENNs/TrainableModels.jl")
 export FluxModel
 export GradientFluxModel
 export HessianFluxNNField
 
-include("PINNs/NNSpaces.jl")
+include("FENNs/NNSpaces.jl")
 export NNSpace
 export CellWiseNNFunction
 
-include("PINNs/TrainableModelCellFields.jl")
+include("FENNs/TrainableModelCellFields.jl")
 export TrainableModelCellField
 
-include("PINNs/WeakResidualOperators.jl")
+include("FENNs/WeakResidualOperators.jl")
 export WeakResidualOperator
 
 end
