@@ -1,18 +1,45 @@
+# Here we implement the plain vanilla MonteCarlo quadratures #
+
+# TO DO: try other distributions - either self-defined or from Distributions.jl
+# genuinely multi-dimensional distributions usage would be useful as well.
+
+# First goal is to have a consistent usage of Quadrature args and kwargs and
+# dist args and kwargs, propagate the T from Measure and CellQuadrature into
+# Quadrature method ## Done!##
+
+# we can look at MonteCarloQuadratures.jl see check on how a function is used
+# to create a distribution - probably something like piecewise Uniform dist.
 
 struct MonteCarlo <: Gridap.ReferenceFEs.QuadratureName end
-# check subtypes of QuadratureName, our method should be updated there
+
 const montecarlo = MonteCarlo()
 
-function _build_distribution(p::Polytope{D},
-                              ::Type{T}, args...; kwargs...) where {D,T<:Distribution{<:Univariate}}
-   if (D == 0)
+# this might result in an unknown behaviour even for simplices
+# his should be restricted to only n_cubes
+# probably change the Distribution supertype to Multivariate
+function _build_distribution(
+  p::Polytope{D},
+  ::Type{S},
+  args...; kwargs...) where {D,S<:Distribution{<:Univariate}}
+
+  if (D == 0)
     return
-   end
-   T(args...; kwargs...)
+  end
+
+  msg = """\n
+  Providing arbitrary Distribution is available only for n-cubes
+  """
+  @assert is_n_cube(p)
+
+  pmin, pmax = Gridap.ReferenceFEs.get_bounding_box(p)
+  S(pmin[D],pmax[D],args...; kwargs...)
 end
 
-function _build_distribution(p::Polytope{D},
-                              ::Type{T}, args...; kwargs...) where {D,T<: Union{<:Uniform}}
+function _build_distribution(
+  p::Polytope{D},
+  ::Type{S},
+  args...; kwargs...) where {D,S<:Union{<:Uniform}}
+
   if (D == 0)
     return
   end
@@ -24,9 +51,9 @@ function _build_distribution(p::Polytope{D},
   #       direction
   pmin, pmax = Gridap.ReferenceFEs.get_bounding_box(p)
   # bounding box doesn't work as intended for TRI
-  T(pmin[D],pmax[D],args...; kwargs...) # temporary fix for simplices
-end
 
+  S(pmin[D],pmax[D],args...; kwargs...) # temporary fix for simplices
+end
 
 # This method is for specifying number of points direction wise
 # TO-DO: what kind of extra keyword args may we need
@@ -40,9 +67,13 @@ function Gridap.ReferenceFEs.Quadrature(
   T = Float64,
   dist_kwargs...) where {D}
 
+  msg = """\n
+  Currently only direction wise Uniform Distribution is supported!
+  """
+  @assert dist_type == Uniform
+
   random_dist = _build_distribution(p,dist_type,dist_args...; dist_kwargs...)
 
-  # need to modify this after sampling for triangles and tetrahedra is done
   msg = """\n
   This `MonteCarlo` quadrature method is only available for n-cubes.
   """
@@ -156,8 +187,9 @@ end
 # general simplex case - uniform distribution of points
 # http://blog.geomblog.org/2005/10/sampling-from-simplex.html
 # https://math.stackexchange.com/questions/502583/uniform-sampling-of-points-on-a-simplex
-# ^ are for simplices - equilateral kind, which are not our reference polytopes
-# TO DO: Add MonteCarlo quadrature for general reference simplices
+# https://math.stackexchange.com/questions/18686/uniform-random-point-in-triangle-in-3d
+# works for all kind of simplices so we can extend it now
+# TO DO: Add MonteCarlo quadrature for general "reference" simplices
 
 # to handle boundary points of segments #
 
@@ -186,5 +218,6 @@ function _generate_montecarlo_quadrature(
 end
 
 # think about having external library to perform Quadrature
-# especially adaptive quadrature (can start with VEGAS, but VEGAS
+# especially adaptive quadrature (can start with VEGAS, VEGAS+, but VEGAS
 # has refinement which is rigid - octree sort of)
+# VEGAS on simplices? atleast to start with in 2D 
