@@ -1,4 +1,4 @@
-# module WeakResidualOperatorsTests
+module WeakResidualOperatorsTests
 
 using Mabla
 using Gridap
@@ -10,9 +10,8 @@ using FiniteDifferences
 using BenchmarkTools
 using DiffResults
 
-# setting up the DiscreteModel of the domain and the quadratures
-domain = (0,1,0,1)
-partition = (40,40)
+domain = (0.,1.,0.,1.)
+partition = (20,20)
 model = CartesianDiscreteModel(domain,partition)
 
 refnn = f64(Flux.Chain(Flux.Dense(2,3,tanh),Flux.Dense(3,1)))
@@ -59,7 +58,7 @@ r_dg(u,v) = a_dg(u,v) - l(v)
 
 op = WeakResidualOperator(a_dg,N,V)
 θ = rand(num_free_dofs(N))
-op(θ)
+
 function j(θ)
   r = op(θ)
   r ⋅ r
@@ -73,7 +72,7 @@ end
 # Checking the correctness of ∂j_∂θ
 
 # @btime ForwardDiff.gradient(j,θ) # direct is too slow for 40x40
-@btime ReverseDiff.gradient(j,θ)
+# @btime ReverseDiff.gradient(j,θ)
 # @btime grad(central_fdm(5,1),j,θ)[1] # very long for lengths over 100
 
 # fastest ForwardDiff with DiffResults and Chunk
@@ -101,4 +100,5 @@ norm(∇j - DiffResults.gradient(grad_result))
 # norm(∇j_forwarddiff - ∇j_finitediff)
 norm(∇j_forwarddiff - ∇j_reversediff)
 norm(DiffResults.gradient(grad_result) - ∇j_reversediff)
-# end
+
+end
