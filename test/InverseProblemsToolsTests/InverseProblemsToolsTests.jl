@@ -96,6 +96,28 @@ end
 
   ∂J_∂p_diri_cdf = cdf_gradient(p -> J(p⃗_visc, p⃗_neum, p⃗_force, p, u⃗_free), p⃗_diri)
   @test maximum(abs.(∂J_∂p_diri_auto - ∂J_∂p_diri_cdf)) < ϵ∇
+
+  K0 = TestFESpace(model, ReferenceFE(lagrangian, Float64, 1), dirichlet_tags=["dirichlet_points", "dirichlet_surfaces"])
+  Kg = TrialFESpace(x -> 1.0, K0)
+  A = assemble_matrix((u, v) -> ∫(∇(u) ⋅ ∇(v))dΩ, Kg, K0)
+  IA = inv(Matrix(A))
+  inversor = ImplicitInversor(A)
+
+  function j1(x)
+    y = IA * x
+    y ⋅ y
+  end
+
+  function j2(x)
+    y = inversor(x)
+    y ⋅ y
+  end
+
+  x₀ = rand(num_free_dofs(K0))
+  (z1, (∂j1_∂x,)) = Zygote.withgradient(j1, x₀)
+  (z2, (∂j2_∂x,)) = Zygote.withgradient(j2, x₀)
+  @test abs(z1 - z2) < ϵδ
+  @test maximum(abs, ∂j1_∂x - ∂j2_∂x) < ϵδ
 end
 
 @testset "it should be able to take gradient wrt neural network parameters" begin

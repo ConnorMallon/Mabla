@@ -2,9 +2,10 @@ module InverseProblemsTools
 
 import Gridap
 import Gridap: FEFunction, FESpace, TrialFESpace, VectorValue, MultiFieldFESpace
-import Gridap: assemble_vector, assemble_matrix, lazy_map, ⋅
+import Gridap: assemble_vector, assemble_matrix, lazy_map, ⋅, solve!
 import Gridap: num_free_dofs, num_dirichlet_dofs, num_cells, jacobian, get_array
 import Gridap: get_cell_dof_ids, get_cell_dof_values, get_triangulation
+import Gridap.Algebra: SymbolicSetup, NumericalSetup, numerical_setup, symbolic_setup, LUSolver
 import Gridap.FESpaces: _compute_cell_ids, _cell_vals, scatter_free_and_dirichlet_values
 import Gridap.FESpaces: DirichletFESpace, ConstraintStyle, zero_dirichlet_values
 import Gridap.FESpaces: get_free_dof_values, get_dirichlet_dof_values
@@ -31,7 +32,7 @@ import ForwardDiff: JacobianConfig, Chunk
 import SparseArrays: SparseMatrixCSC, sparse, spzeros
 import BlockArrays: BlockArray, BlockMatrix, PseudoBlockMatrix, PseudoBlockArray
 import BlockArrays: Block, eachblock
-import LinearAlgebra: Diagonal, I, mul!
+import LinearAlgebra: Diagonal, I, mul!, isposdef
 
 
 include("FEObservationOperators.jl")
@@ -45,5 +46,7 @@ export MultiFieldParamFuncFEInterpolator
 include("ResidualCalculators.jl")
 export ResidualCalculator
 
+include("ImplicitInversors.jl")
+export ImplicitInversor
 
 end  # module
