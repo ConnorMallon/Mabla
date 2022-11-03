@@ -6,6 +6,7 @@ import Flux: Chain, Dense, f64
 import Optimisers: destructure
 import ForwardDiff
 import FillArrays: Fill
+import Random
 
 include("helpers.jl")
 
@@ -96,9 +97,13 @@ end
 
   ∂J_∂p_diri_cdf = cdf_gradient(p -> J(p⃗_visc, p⃗_neum, p⃗_force, p, u⃗_free), p⃗_diri)
   @test maximum(abs.(∂J_∂p_diri_auto - ∂J_∂p_diri_cdf)) < ϵ∇
+end
 
+@testset "ImplicitInversor should work as expected" begin
   K0 = TestFESpace(model, ReferenceFE(lagrangian, Float64, 1), dirichlet_tags=["dirichlet_points", "dirichlet_surfaces"])
   Kg = TrialFESpace(x -> 1.0, K0)
+
+  ## sparse positive definite matrix
   A = assemble_matrix((u, v) -> ∫(∇(u) ⋅ ∇(v))dΩ, Kg, K0)
   IA = inv(Matrix(A))
   inversor = ImplicitInversor(A)
@@ -118,6 +123,27 @@ end
   (z2, (∂j2_∂x,)) = Zygote.withgradient(j2, x₀)
   @test abs(z1 - z2) < ϵδ
   @test maximum(abs, ∂j1_∂x - ∂j2_∂x) < ϵδ
+
+  ## randomly generated dense matrix
+  Random.seed!(1)
+  B = rand(size(A)...)
+  IB = inv(B)
+  inversor = ImplicitInversor(B)
+
+  function j3(x)
+    y = IB * x
+    y ⋅ y
+  end
+
+  function j4(x)
+    y = inversor(x)
+    y ⋅ y
+  end
+
+  (z3, (∂j3_∂x,)) = Zygote.withgradient(j3, x₀)
+  (z4, (∂j4_∂x,)) = Zygote.withgradient(j4, x₀)
+  @test abs(z3 - z4) < ϵδ
+  @test maximum(abs, ∂j3_∂x - ∂j4_∂x) < ϵδ
 end
 
 @testset "it should be able to take gradient wrt neural network parameters" begin
