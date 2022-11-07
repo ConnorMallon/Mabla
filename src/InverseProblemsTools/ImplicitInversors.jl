@@ -2,7 +2,7 @@
 An operator that computes inv(A)*x efficiently by implicitly inverting A.
 
 # Fields
-- A: the positive definite matrix to be inverted.
+- A: the nonsingular matrix to be inverted.
 - numsetup: numerical setup for matrix A.
 - transposed_numsetup: numerical setup for matrix transpose(A).
 - y: preallocated vector to store the result of inv(A)*x
