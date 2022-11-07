@@ -20,7 +20,10 @@ end
 function ImplicitInversor(A, solver=LUSolver())
   numsetup = numerical_setup(symbolic_setup(solver, A), A)
   AT = _transpose(A)
-  transposed_numsetup = numerical_setup(symbolic_setup(solver, AT), AT)
+  transposed_numsetup = numsetup
+  if A !== AT
+    transposed_numsetup = numerical_setup(symbolic_setup(solver, AT), AT)
+  end
   n, T = size(A, 1), eltype(A)
   y, x̄ = Vector{T}(undef, n), Vector{T}(undef, n)
   ImplicitInversor{T}(A, numsetup, transposed_numsetup, y, x̄)
