@@ -23,6 +23,9 @@ function ImplicitInversor(A::AbstractMatrix, solver=LUSolver())
     AT=A'
     transposed_numsetup = numerical_setup(symbolic_setup(solver, AT), AT)
   end
+  n, T = size(A, 1), eltype(A)
+  y, x̄ = Vector{T}(undef, n), Vector{T}(undef, n)
+  ImplicitInversor(numsetup, transposed_numsetup, y, x̄)
 end
 
 function ImplicitInversor(A::AbstractSparseMatrix, solver=LUSolver())
@@ -38,18 +41,9 @@ function ImplicitInversor(A::AbstractSparseMatrix, solver=LUSolver())
     end
     transposed_numsetup = numerical_setup(symbolic_setup(solver, AT), AT)
   end
-end
-
-function ImplicitInversor(numsetup, transposed_numsetup)
-  numsetup = numerical_setup(symbolic_setup(solver, A), A)
-  AT = _transpose(A)
-  transposed_numsetup = numsetup
-  if A !== AT
-    transposed_numsetup = numerical_setup(symbolic_setup(solver, AT), AT)
-  end
   n, T = size(A, 1), eltype(A)
   y, x̄ = Vector{T}(undef, n), Vector{T}(undef, n)
-  ImplicitInversor{T}(A, numsetup, transposed_numsetup, y, x̄)
+  ImplicitInversor(numsetup, transposed_numsetup, y, x̄)
 end
 
 function (iinv::ImplicitInversor{VectorType})(x::VectorType) where VectorType
@@ -61,7 +55,7 @@ function ChainRulesCore.rrule(iinv::ImplicitInversor{VectorType}, x::VectorType)
   y = iinv(x)
   function x_to_y_pullback(ȳ)
     solve!(iinv.x̄, iinv.transposed_numsetup, ȳ)
-    t = Tangent{ImplicitInversor}(; A=NoTangent(), numsetup=NoTangent(),
+    t = Tangent{ImplicitInversor}(; numsetup=NoTangent(),
                                     y=NoTangent(), x̄=NoTangent(),
                                     transposed_numsetup=NoTangent())
     t, iinv.x̄
