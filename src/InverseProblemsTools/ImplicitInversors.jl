@@ -17,7 +17,7 @@ end
 
 function ImplicitInversor(A::AbstractMatrix, solver=LUSolver())
   numsetup = numerical_setup(symbolic_setup(solver, A), A)
-  if is_symmetric(A)
+  if issymmetric(A)
     transposed_numsetup=numsetup
   else
     AT=A'
@@ -27,7 +27,7 @@ end
 
 function ImplicitInversor(A::AbstractSparseMatrix, solver=LUSolver())
   numsetup = numerical_setup(symbolic_setup(solver, A), A)
-  if is_symmetric(A)
+  if issymmetric(A)
     transposed_numsetup=numsetup
   else
     if isa(A, SparseMatrixCSC)
