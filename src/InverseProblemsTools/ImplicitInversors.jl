@@ -1,60 +1,65 @@
 """
-An operator that computes inv(A)*x efficiently by implicitly inverting A.
+An operator that given b, returns x such that Ax=b, with A a non-singular matrix
 
 # Fields
-- A: the nonsingular matrix to be inverted.
-- numsetup: numerical setup for matrix A.
-- transposed_numsetup: numerical setup for matrix transpose(A).
-- y: preallocated vector to store the result of inv(A)*x
+- numsetup: numerical setup for Ax=b solver
+- transposed_numsetup: numerical setup for transpose(A)x=b solver
+- y: preallocated vector to store the result of Ax=b
 - x̄: preallocated vector to store the gradient ∂/∂x
 """
 
-struct ImplicitInversor{T<:Real}
-  A::AbstractMatrix{T}
-  numsetup::NumericalSetup
-  transposed_numsetup::NumericalSetup
-  y::Vector{T}
-  x̄::Vector{T}
+struct ImplicitInversor{VectorType}
+  numsetup            :: NumericalSetup
+  transposed_numsetup :: NumericalSetup
+  y                   :: VectorType
+  x̄                   :: VectorType
 end
 
-function ImplicitInversor(A, solver=LUSolver())
+function ImplicitInversor(A::AbstractMatrix, solver=LUSolver())
   numsetup = numerical_setup(symbolic_setup(solver, A), A)
-  AT = _transpose(A)
-  transposed_numsetup = numsetup
-  if A !== AT
+  if issymmetric(A)
+    transposed_numsetup=numsetup
+  else
+    AT=A'
     transposed_numsetup = numerical_setup(symbolic_setup(solver, AT), AT)
   end
   n, T = size(A, 1), eltype(A)
   y, x̄ = Vector{T}(undef, n), Vector{T}(undef, n)
-  ImplicitInversor{T}(A, numsetup, transposed_numsetup, y, x̄)
+  ImplicitInversor(numsetup, transposed_numsetup, y, x̄)
 end
 
-function (iinv::ImplicitInversor)(x)
+function ImplicitInversor(A::AbstractSparseMatrix, solver=LUSolver())
+  numsetup = numerical_setup(symbolic_setup(solver, A), A)
+  if issymmetric(A)
+    transposed_numsetup=numsetup
+  else
+    if isa(A, SparseMatrixCSC)
+      Is, Js, _ = findnz(A)
+      AT=sparse(Js, Is, A.nzval)
+    else
+      AT=A'
+    end
+    transposed_numsetup = numerical_setup(symbolic_setup(solver, AT), AT)
+  end
+  n, T = size(A, 1), eltype(A)
+  y, x̄ = Vector{T}(undef, n), Vector{T}(undef, n)
+  ImplicitInversor(numsetup, transposed_numsetup, y, x̄)
+end
+
+function (iinv::ImplicitInversor{VectorType})(x::VectorType) where VectorType
   solve!(iinv.y, iinv.numsetup, x)
   iinv.y
 end
 
-function ChainRulesCore.rrule(iinv::ImplicitInversor, x)
+function ChainRulesCore.rrule(iinv::ImplicitInversor{VectorType}, x::VectorType) where VectorType
   y = iinv(x)
-
   function x_to_y_pullback(ȳ)
     solve!(iinv.x̄, iinv.transposed_numsetup, ȳ)
-    t = Tangent{ImplicitInversor}(; A=NoTangent(), numsetup=NoTangent(),
+    t = Tangent{ImplicitInversor}(; numsetup=NoTangent(),
                                     y=NoTangent(), x̄=NoTangent(),
                                     transposed_numsetup=NoTangent())
     t, iinv.x̄
   end
 
   y, x_to_y_pullback
-end
-
-function _transpose(A)
-  if issymmetric(A)
-    return A
-  end
-  if isa(A, SparseMatrixCSC)
-    Is, Js, _ = findnz(A)
-    return sparse(Js, Is, A.nzval)
-  end
-  return A'
 end

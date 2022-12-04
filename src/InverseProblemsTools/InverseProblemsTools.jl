@@ -29,7 +29,7 @@ import FillArrays: Fill
 import Optimisers: Restructure
 import ForwardDiff
 import ForwardDiff: JacobianConfig, Chunk
-import SparseArrays: SparseMatrixCSC, sparse, spzeros, findnz
+import SparseArrays: AbstractSparseMatrix, SparseMatrixCSC, sparse, spzeros, findnz
 import BlockArrays: BlockArray, BlockMatrix, PseudoBlockMatrix, PseudoBlockArray
 import BlockArrays: Block, eachblock
 import LinearAlgebra: Diagonal, I, mul!, issymmetric
