@@ -11,11 +11,23 @@ Store ingredients for computing PDE residual vector.
 - residual_form: A callable object (e.g., a Function) corresponding to the residual form.
   The signature of residual_form is assumed to be residual_form(phs,vh), where phs is a
   tuple of FE functions, and vh is a FE test basis.
+- jacobian_forms: An array of callable objects (e.g. Functions) of length(phs) objects, 
+  that holds the jacobian forms corresponding to the derivatives of residual_form w.r.t. to 
+  each of the functions in phs. The signature of jacobian_forms[i] is assumed to be (phs,dphs[i],vh), 
+  where dphs[i] is the basis of the trial FE space where phs[i] belongs.
 """
-struct ResidualCalculator{A<:FESpace,B<:Tuple{Vararg{FESpace}},C}
+struct ResidualCalculator{A<:FESpace,B<:Tuple{Vararg{FESpace}},C,D<:AbstractArray}
   assembly_space::A
   interpolation_spaces::B
   residual_form::C
+  jacobian_forms::D
+end
+
+function ResidualCalculator(assembly_space::FESpace, 
+                            interpolation_spaces::Tuple{Vararg{FESpace}}, 
+                            residual_form)
+  jacobian_forms = [(phs,dui,dv)->jacobian(phsi->residual_form((phs[1:i-1]...,phsi,phs[i+1:end]...),dv),phs[i]) for i=1:length(interpolation_spaces)]
+  ResidualCalculator(assembly_space,interpolation_spaces,residual_form,jacobian_forms)
 end
 
 """
@@ -45,7 +57,7 @@ function ChainRulesCore.rrule(cal::ResidualCalculator, pfrees...)
     if isa(assem_space, MultiFieldFESpace)
       _multi_field_cellwise_pullbacks!(p̄hs, cal, r̄h, phs, phs_to_rh, trians)
     else
-      _single_field_cellwise_pullbacks!(p̄hs, cal, r̄h, phs, phs_to_rh, trians)
+      _single_field_cellwise_pullbacks!(p̄hs, cal, r̄h, phs, phs_to_rh)
     end
     p̄s = [assemble_vector(p̄hs[i], fe_spaces[i]) for i in eachindex(p̄hs)]
     return _calculator_tangent(), p̄s...
@@ -65,16 +77,17 @@ function _restrict_cell_wise_residual(r̄, fe_space, triangulations)
   return r̄h
 end
 
-function _single_field_cellwise_pullbacks!(p̄hs, cal, r̄h, phs, phs_to_rh, trians)
-  cal_jac(i) = jacobian(p -> phs_to_rh(phs[1:i-1]..., p, phs[i+1:end]...), phs[i])
+function _single_field_cellwise_pullbacks!(p̄hs, cal, r̄h, phs, phs_to_rh)
+  cal_jac(i) = cal.jacobian_forms[i](phs,get_trial_fe_basis(cal.interpolation_spaces[i]),get_fe_basis(cal.assembly_space))
   pjacs = [cal_jac(i) for i in eachindex(phs)]
-  for i in eachindex(p̄hs), trian in trians
+  for i in eachindex(p̄hs), trian in get_domains(pjacs[i])
     contri = lazy_map(*, lazy_map(transpose, pjacs[i][trian]), r̄h[trian])
     add_contribution!(p̄hs[i], trian, contri)
   end
 end
 
 function _multi_field_cellwise_pullbacks!(p̄hs, cal, r̄h, phs, phs_to_rh, trians)
+  # TO-DO: This function should leverage cal.jacobian_forms and it does not at present
   densifier, merger = DensifyInnerMostBlockLevelMap(), VectorBlockMerger()
   fe_spaces = cal.interpolation_spaces
   for i in eachindex(phs)

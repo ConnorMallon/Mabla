@@ -99,6 +99,33 @@ end
   @test maximum(abs.(∂J_∂p_diri_auto - ∂J_∂p_diri_cdf)) < ϵ∇
 end
 
+@testset "ResidualCalculator should work with manually provided Jacobians" begin
+   u(x) = 2x[1] + x[1] * x[2] * x[2]
+   f(x) = -Δ(u)(x)
+   g(x) = ∇(u)(x)
+   a(u, v) = ∫(∇(v) ⋅ ∇(u))dΩ
+   l(v) = ∫(f * v)dΩ + ∫((n_Γ ⋅ g) * v)dΓ
+   Ug = TrialFESpace(V0, u)
+   uh = solve(AffineFEOperator(a, l, Ug, V0))
+   res_form(u,dv)=a(u...,dv)-l(dv)
+   jac_form(u,du,dv)=a(du,dv)
+   residual_cal_auto_jac = ResidualCalculator(V0, (Ug,), res_form)
+   residual_cal_man_jac  = ResidualCalculator(V0, (Ug,), res_form, [jac_form])
+   udofs=rand(num_free_dofs(Ug))
+   function f_man(u)
+      r=residual_cal_man_jac(u)
+      r ⋅ r 
+   end 
+   gman=Zygote.gradient(f_man,udofs)
+   
+   function f_auto(u)
+      r=residual_cal_auto_jac(u)
+      r ⋅ r 
+   end 
+   gauto=Zygote.gradient(f_auto,udofs)
+   @test norm(gman[1]-gauto[1]) < ϵδ
+end 
+
 @testset "ImplicitInversor should work as expected" begin
   K0 = TestFESpace(model, ReferenceFE(lagrangian, Float64, 1), dirichlet_tags=["dirichlet_points", "dirichlet_surfaces"])
   Kg = TrialFESpace(x -> 1.0, K0)
