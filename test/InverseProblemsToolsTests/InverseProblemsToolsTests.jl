@@ -97,6 +97,9 @@ end
 
   ∂J_∂p_diri_cdf = cdf_gradient(p -> J(p⃗_visc, p⃗_neum, p⃗_force, p, u⃗_free), p⃗_diri)
   @test maximum(abs.(∂J_∂p_diri_auto - ∂J_∂p_diri_cdf)) < ϵ∇
+
+  df = get_trial_fe_basis(Ph)
+  assemble_matrix(l(γh, df, dv), Ph, V0) ≈ assemble_matrix(Gridap.jacobian(f -> l(γh, f, dv), fh), Ph, V0)
 end
 
 @testset "ResidualCalculator should work with manually provided Jacobians" begin
@@ -114,17 +117,17 @@ end
    udofs=rand(num_free_dofs(Ug))
    function f_man(u)
       r=residual_cal_man_jac(u)
-      r ⋅ r 
-   end 
+      r ⋅ r
+   end
    gman=Zygote.gradient(f_man,udofs)
-   
+
    function f_auto(u)
       r=residual_cal_auto_jac(u)
-      r ⋅ r 
-   end 
+      r ⋅ r
+   end
    gauto=Zygote.gradient(f_auto,udofs)
    @test norm(gman[1]-gauto[1]) < ϵδ
-end 
+end
 
 @testset "AffineResidualCalculator should work" begin
   u(x) = 2x[1] + x[1] * x[2] * x[2]
@@ -142,19 +145,19 @@ end
   udofs=rand(num_free_dofs(Ug))
   function f_affine(u)
      r=affine_residual_cal(u)
-     r ⋅ r 
-  end 
+     r ⋅ r
+  end
   gaffine=Zygote.gradient(f_affine,udofs)
   function f_affine_opt(u)
     r=affine_residual_cal_opt(u)
-    r ⋅ r 
-  end 
+    r ⋅ r
+  end
   gaffine_opt=Zygote.gradient(f_affine_opt,udofs)
 
   function f_nonlinear(u)
      r=nonlinear_residual_cal(u)
-     r ⋅ r 
-  end 
+     r ⋅ r
+  end
   gauto=Zygote.gradient(f_nonlinear,udofs)
   @test norm(gaffine[1]-gauto[1]) < ϵδ
   @test norm(gaffine_opt[1]-gauto[1]) < ϵδ
