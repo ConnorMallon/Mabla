@@ -11,12 +11,12 @@ Store ingredients for computing PDE residual vector.
 - residual_form: A callable object (e.g., a Function) corresponding to the residual form.
   The signature of residual_form is assumed to be residual_form(phs,vh), where phs is a
   tuple of FE functions, and vh is a FE test basis.
-- jacobian_forms: An array of callable objects (e.g. Functions) of length(phs) objects, 
+- jacobian_forms: A tuple of callable objects (e.g. Functions) of length(phs) objects, 
   that holds the jacobian forms corresponding to the derivatives of residual_form w.r.t. to 
   each of the functions in phs. The signature of jacobian_forms[i] is assumed to be (phs,dphs[i],vh), 
   where dphs[i] is the basis of the trial FE space where phs[i] belongs.
 """
-struct ResidualCalculator{A<:FESpace,B<:Tuple{Vararg{FESpace}},C,D<:AbstractArray}
+struct ResidualCalculator{A<:FESpace,B<:Tuple{Vararg{FESpace}},C,D<:Tuple}
   assembly_space::A
   interpolation_spaces::B
   residual_form::C
@@ -26,7 +26,8 @@ end
 function ResidualCalculator(assembly_space::FESpace, 
                             interpolation_spaces::Tuple{Vararg{FESpace}}, 
                             residual_form)
-  jacobian_forms = [(phs,dui,dv)->jacobian(phsi->residual_form((phs[1:i-1]...,phsi,phs[i+1:end]...),dv),phs[i]) for i=1:length(interpolation_spaces)]
+  jacobian_forms = Tuple([(phs,dui,dv)->jacobian(phsi->residual_form((phs[1:i-1]...,phsi,phs[i+1:end]...),dv),phs[i]) 
+                         for i=1:length(interpolation_spaces)])
   ResidualCalculator(assembly_space,interpolation_spaces,residual_form,jacobian_forms)
 end
 

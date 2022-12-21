@@ -110,7 +110,7 @@ end
    res_form(u,dv)=a(u...,dv)-l(dv)
    jac_form(u,du,dv)=a(du,dv)
    residual_cal_auto_jac = ResidualCalculator(V0, (Ug,), res_form)
-   residual_cal_man_jac  = ResidualCalculator(V0, (Ug,), res_form, [jac_form])
+   residual_cal_man_jac  = ResidualCalculator(V0, (Ug,), res_form, (jac_form,))
    udofs=rand(num_free_dofs(Ug))
    function f_man(u)
       r=residual_cal_man_jac(u)
