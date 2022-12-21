@@ -126,6 +126,40 @@ end
    @test norm(gman[1]-gauto[1]) < ϵδ
 end 
 
+@testset "AffineResidualCalculator should work" begin
+  u(x) = 2x[1] + x[1] * x[2] * x[2]
+  f(x) = -Δ(u)(x)
+  g(x) = ∇(u)(x)
+  a(u, v) = ∫(∇(v) ⋅ ∇(u))dΩ
+  l(v) = ∫(f * v)dΩ + ∫((n_Γ ⋅ g) * v)dΓ
+  Ug = TrialFESpace(V0, u)
+  uh = solve(AffineFEOperator(a, l, Ug, V0))
+  res_form(u,dv)=a(u...,dv)-l(dv)
+  jac_form(u,du,dv)=a(du,dv)
+  nonlinear_residual_cal = ResidualCalculator(V0, (Ug,), res_form)
+  affine_residual_cal    = AffineResidualCalculator(V0, (Ug,), res_form, (jac_form,))
+  affine_residual_cal_opt = AffineResidualCalculator(V0, (Ug,), res_form, (jac_form,); collect_jacobians=true)
+  udofs=rand(num_free_dofs(Ug))
+  function f_affine(u)
+     r=affine_residual_cal(u)
+     r ⋅ r 
+  end 
+  gaffine=Zygote.gradient(f_affine,udofs)
+  function f_affine_opt(u)
+    r=affine_residual_cal_opt(u)
+    r ⋅ r 
+  end 
+  gaffine_opt=Zygote.gradient(f_affine_opt,udofs)
+
+  function f_nonlinear(u)
+     r=nonlinear_residual_cal(u)
+     r ⋅ r 
+  end 
+  gauto=Zygote.gradient(f_nonlinear,udofs)
+  @test norm(gaffine[1]-gauto[1]) < ϵδ
+  @test norm(gaffine_opt[1]-gauto[1]) < ϵδ
+end
+
 @testset "ImplicitInversor should work as expected" begin
   K0 = TestFESpace(model, ReferenceFE(lagrangian, Float64, 1), dirichlet_tags=["dirichlet_points", "dirichlet_surfaces"])
   Kg = TrialFESpace(x -> 1.0, K0)

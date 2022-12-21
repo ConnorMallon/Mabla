@@ -45,6 +45,7 @@ export MultiFieldParamFuncFEInterpolator
 
 include("ResidualCalculators.jl")
 export ResidualCalculator
+export AffineResidualCalculator
 
 include("ImplicitInversors.jl")
 export ImplicitInversor
