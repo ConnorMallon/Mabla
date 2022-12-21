@@ -99,7 +99,7 @@ end
   @test maximum(abs.(∂J_∂p_diri_auto - ∂J_∂p_diri_cdf)) < ϵ∇
 
   df = get_trial_fe_basis(Ph)
-  assemble_matrix(l(γh, df, dv), Ph, V0) ≈ assemble_matrix(Gridap.jacobian(f -> l(γh, f, dv), fh), Ph, V0)
+  @test assemble_matrix(l(γh, df, dv), Ph, V0) ≈ assemble_matrix(Gridap.jacobian(f -> l(γh, f, dv), fh), Ph, V0)
 end
 
 @testset "ResidualCalculator should work with manually provided Jacobians" begin
