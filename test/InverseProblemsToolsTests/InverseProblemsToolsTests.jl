@@ -100,7 +100,7 @@ end
 
   lf(f, v) = ∫(f * v)dΩ
   df = get_trial_fe_basis(Ph)
-  @test assemble_matrix(lf(df, dv), Ph, V0) ≈ assemble_matrix(Gridap.jacobian(f -> l(f, dv), fh), Ph, V0)
+  @test assemble_matrix(lf(df, dv), Ph, V0) ≈ assemble_matrix(Gridap.jacobian(f -> lf(f, dv), fh), Ph, V0)
 end
 
 @testset "ResidualCalculator should work with manually provided Jacobians" begin
