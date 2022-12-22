@@ -97,6 +97,71 @@ end
 
   ∂J_∂p_diri_cdf = cdf_gradient(p -> J(p⃗_visc, p⃗_neum, p⃗_force, p, u⃗_free), p⃗_diri)
   @test maximum(abs.(∂J_∂p_diri_auto - ∂J_∂p_diri_cdf)) < ϵ∇
+
+  lf(f, v) = ∫(f * v)dΩ
+  df = get_trial_fe_basis(Ph)
+  @test assemble_matrix(lf(df, dv), Ph, V0) ≈ assemble_matrix(Gridap.jacobian(f -> lf(f, dv), fh), Ph, V0)
+end
+
+@testset "ResidualCalculator should work with manually provided Jacobians" begin
+   u(x) = 2x[1] + x[1] * x[2] * x[2]
+   f(x) = -Δ(u)(x)
+   g(x) = ∇(u)(x)
+   a(u, v) = ∫(∇(v) ⋅ ∇(u))dΩ
+   l(v) = ∫(f * v)dΩ + ∫((n_Γ ⋅ g) * v)dΓ
+   Ug = TrialFESpace(V0, u)
+   uh = solve(AffineFEOperator(a, l, Ug, V0))
+   res_form(u,dv)=a(u...,dv)-l(dv)
+   jac_form(u,du,dv)=a(du,dv)
+   residual_cal_auto_jac = ResidualCalculator(V0, (Ug,), res_form)
+   residual_cal_man_jac  = ResidualCalculator(V0, (Ug,), res_form, (jac_form,))
+   udofs=rand(num_free_dofs(Ug))
+   function f_man(u)
+      r=residual_cal_man_jac(u)
+      r ⋅ r
+   end
+   gman=Zygote.gradient(f_man,udofs)
+
+   function f_auto(u)
+      r=residual_cal_auto_jac(u)
+      r ⋅ r
+   end
+   gauto=Zygote.gradient(f_auto,udofs)
+   @test norm(gman[1]-gauto[1]) < ϵδ
+end
+
+@testset "AffineResidualCalculator should work" begin
+  u(x) = 2x[1] + x[1] * x[2] * x[2]
+  f(x) = -Δ(u)(x)
+  g(x) = ∇(u)(x)
+  a(u, v) = ∫(∇(v) ⋅ ∇(u))dΩ
+  l(v) = ∫(f * v)dΩ + ∫((n_Γ ⋅ g) * v)dΓ
+  Ug = TrialFESpace(V0, u)
+  uh = solve(AffineFEOperator(a, l, Ug, V0))
+  res_form(u,dv)=a(u...,dv)-l(dv)
+  jac_form(u,du,dv)=a(du,dv)
+  nonlinear_residual_cal = ResidualCalculator(V0, (Ug,), res_form)
+  affine_residual_cal    = AffineResidualCalculator(V0, (Ug,), res_form, (jac_form,))
+  affine_residual_cal_opt = AffineResidualCalculator(V0, (Ug,), res_form, (jac_form,); collect_jacobians=true)
+  udofs=rand(num_free_dofs(Ug))
+  function f_affine(u)
+     r=affine_residual_cal(u)
+     r ⋅ r
+  end
+  gaffine=Zygote.gradient(f_affine,udofs)
+  function f_affine_opt(u)
+    r=affine_residual_cal_opt(u)
+    r ⋅ r
+  end
+  gaffine_opt=Zygote.gradient(f_affine_opt,udofs)
+
+  function f_nonlinear(u)
+     r=nonlinear_residual_cal(u)
+     r ⋅ r
+  end
+  gauto=Zygote.gradient(f_nonlinear,udofs)
+  @test norm(gaffine[1]-gauto[1]) < ϵδ
+  @test norm(gaffine_opt[1]-gauto[1]) < ϵδ
 end
 
 @testset "ImplicitInversor should work as expected" begin

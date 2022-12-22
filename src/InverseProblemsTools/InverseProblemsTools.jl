@@ -9,7 +9,7 @@ import Gridap.Algebra: SymbolicSetup, NumericalSetup, numerical_setup, symbolic_
 import Gridap.FESpaces: _compute_cell_ids, _cell_vals, scatter_free_and_dirichlet_values
 import Gridap.FESpaces: DirichletFESpace, ConstraintStyle, zero_dirichlet_values
 import Gridap.FESpaces: get_free_dof_values, get_dirichlet_dof_values
-import Gridap.FESpaces: get_fe_space, get_fe_basis, get_fe_dof_basis, get_vector_type
+import Gridap.FESpaces: get_fe_space, get_fe_basis, get_trial_fe_basis, get_fe_dof_basis, get_vector_type
 import Gridap.Arrays: return_cache, array_cache, getindex!, evaluate, evaluate!
 import Gridap.Arrays: autodiff_array_jacobian, CachedArray
 import Gridap.CellData: get_contribution, add_contribution!, _point_to_cell!
@@ -45,6 +45,7 @@ export MultiFieldParamFuncFEInterpolator
 
 include("ResidualCalculators.jl")
 export ResidualCalculator
+export AffineResidualCalculator
 
 include("ImplicitInversors.jl")
 export ImplicitInversor
