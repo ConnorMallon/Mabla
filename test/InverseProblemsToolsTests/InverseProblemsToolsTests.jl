@@ -98,8 +98,9 @@ end
   ∂J_∂p_diri_cdf = cdf_gradient(p -> J(p⃗_visc, p⃗_neum, p⃗_force, p, u⃗_free), p⃗_diri)
   @test maximum(abs.(∂J_∂p_diri_auto - ∂J_∂p_diri_cdf)) < ϵ∇
 
+  lf(f, v) = ∫(f * v)dΩ
   df = get_trial_fe_basis(Ph)
-  @test assemble_matrix(l(γh, df, dv), Ph, V0) ≈ assemble_matrix(Gridap.jacobian(f -> l(γh, f, dv), fh), Ph, V0)
+  @test assemble_matrix(lf(df, dv), Ph, V0) ≈ assemble_matrix(Gridap.jacobian(f -> l(f, dv), fh), Ph, V0)
 end
 
 @testset "ResidualCalculator should work with manually provided Jacobians" begin
