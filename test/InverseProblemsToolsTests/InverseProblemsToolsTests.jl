@@ -140,9 +140,10 @@ end
   uh = solve(AffineFEOperator(a, l, Ug, V0))
   res_form(u,dv)=a(u...,dv)-l(dv)
   jac_form(u,du,dv)=a(du,dv)
-  nonlinear_residual_cal = ResidualCalculator(V0, (Ug,), res_form)
-  affine_residual_cal    = AffineResidualCalculator(V0, (Ug,), res_form, (jac_form,))
-  affine_residual_cal_opt = AffineResidualCalculator(V0, (Ug,), res_form, (jac_form,); collect_jacobians=true)
+  nonlinear_residual_cal      = ResidualCalculator(V0, (Ug,), res_form)
+  affine_residual_cal         = AffineResidualCalculator(V0, (Ug,), res_form, (jac_form,))
+  affine_residual_cal_opt     = AffineResidualCalculator(V0, (Ug,), res_form, (jac_form,); collect_jacobians=true)
+  fwd_affine_residual_cal_opt = ForwardAffineResidualCalculator(V0, Ug, a, l; collect_jacobians=true)
   udofs=rand(num_free_dofs(Ug))
   function f_affine(u)
      r=affine_residual_cal(u)
@@ -155,6 +156,13 @@ end
   end
   gaffine_opt=Zygote.gradient(f_affine_opt,udofs)
 
+  function f_fwd_affine_opt(u)
+    r=fwd_affine_residual_cal_opt(u)
+    r ⋅ r
+  end
+  g_fwd_affine_opt=Zygote.gradient(f_fwd_affine_opt,udofs)
+
+
   function f_nonlinear(u)
      r=nonlinear_residual_cal(u)
      r ⋅ r
@@ -162,6 +170,7 @@ end
   gauto=Zygote.gradient(f_nonlinear,udofs)
   @test norm(gaffine[1]-gauto[1]) < ϵδ
   @test norm(gaffine_opt[1]-gauto[1]) < ϵδ
+  @test norm(g_fwd_affine_opt[1]-gauto[1]) < ϵδ
 end
 
 @testset "ImplicitInversor should work as expected" begin

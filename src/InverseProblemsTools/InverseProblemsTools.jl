@@ -6,6 +6,7 @@ import Gridap: assemble_vector, assemble_matrix, lazy_map, ⋅, solve!
 import Gridap: num_free_dofs, num_dirichlet_dofs, num_cells, jacobian, get_array
 import Gridap: get_cell_dof_ids, get_cell_dof_values, get_triangulation
 import Gridap.Algebra: SymbolicSetup, NumericalSetup, numerical_setup, symbolic_setup, LUSolver
+import Gridap.FESpaces: SparseMatrixAssembler, assemble_matrix_and_vector, collect_cell_matrix_and_vector
 import Gridap.FESpaces: _compute_cell_ids, _cell_vals, scatter_free_and_dirichlet_values
 import Gridap.FESpaces: DirichletFESpace, ConstraintStyle, zero_dirichlet_values
 import Gridap.FESpaces: get_free_dof_values, get_dirichlet_dof_values
@@ -46,6 +47,7 @@ export MultiFieldParamFuncFEInterpolator
 include("ResidualCalculators.jl")
 export ResidualCalculator
 export AffineResidualCalculator
+export ForwardAffineResidualCalculator
 
 include("ImplicitInversors.jl")
 export ImplicitInversor
