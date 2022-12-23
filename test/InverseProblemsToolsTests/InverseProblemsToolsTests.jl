@@ -143,7 +143,7 @@ end
   nonlinear_residual_cal      = ResidualCalculator(V0, (Ug,), res_form)
   affine_residual_cal         = AffineResidualCalculator(V0, (Ug,), res_form, (jac_form,))
   affine_residual_cal_opt     = AffineResidualCalculator(V0, (Ug,), res_form, (jac_form,); collect_jacobians=true)
-  fwd_affine_residual_cal_opt = ForwardAffineResidualCalculator(V0, Ug, a, l; collect_jacobians=true)
+  fwd_affine_residual_cal_opt = ForwardAffineResidualCalculator(V0, Ug, a, l)
   udofs=rand(num_free_dofs(Ug))
   function f_affine(u)
      r=affine_residual_cal(u)

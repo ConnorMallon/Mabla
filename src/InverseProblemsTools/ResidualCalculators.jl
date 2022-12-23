@@ -103,17 +103,12 @@ end
 function ForwardAffineResidualCalculator(assembly_space::FESpace, 
                                          interpolation_space::FESpace, 
                                          a,
-                                         l;
-                                         collect_jacobians=false)
+                                         l)
 
   residual_form(u,v)=a(u,v)-l(v)
   jacobian_form(u,du,v)=a(u,v)
   dv = get_fe_basis(assembly_space)
   du = get_trial_fe_basis(interpolation_space)
-  jacobian_forms_dcs=[a(du,dv)]
-  if (collect_jacobians)
-    jacobian_forms_dcs = _collect_dcs(jacobian_forms_dcs)
-  end
   ass = SparseMatrixAssembler(interpolation_space,assembly_space)
   data = collect_cell_matrix_and_vector(interpolation_space,
                                         assembly_space,
@@ -128,7 +123,7 @@ function ForwardAffineResidualCalculator(assembly_space::FESpace,
                      (interpolation_space,),
                      residual_form,
                      (jacobian_form,),
-                     (jacobian_forms_dcs,A,b,r,p̄s))
+                     (A,b,r,p̄s))
 end 
 
 function _collect_dcs(dcs::Vector{DomainContribution})
@@ -162,14 +157,14 @@ end
 
 function (cal::ResidualCalculator{ForwardAffineResidualCalculator})(pfrees...)
   @assert length(pfrees)==1
-  (_,A,b,r,_)=cal.cache
+  (A,b,r,_)=cal.cache
   mul!(r,A,first(pfrees))
   r .= r .- b  
 end
 
 function ChainRulesCore.rrule(cal::ResidualCalculator{ForwardAffineResidualCalculator}, pfrees...)
   @assert length(pfrees)==1
-  (_,A,b,r,p̄s)=cal.cache
+  (A,b,r,p̄s)=cal.cache
   mul!(r,A,first(pfrees))
   r .= r .- b
   function pfrees_to_residual_pullback(r̄)
