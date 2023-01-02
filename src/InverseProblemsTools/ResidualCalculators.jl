@@ -1,6 +1,7 @@
 abstract type ResidualCalculatorType end;
-struct AffineResidualCalculator <: ResidualCalculatorType end;
-struct NonlinearResidualCalculator <: ResidualCalculatorType end;   
+struct ForwardAffineResidualCalculator <: ResidualCalculatorType end;
+struct AffineResidualCalculator        <: ResidualCalculatorType end;
+struct NonlinearResidualCalculator     <: ResidualCalculatorType end;   
 
 """
 An operator that given a sequence of arrays of free DoF values, with each array
@@ -97,7 +98,33 @@ function AffineResidualCalculator(assembly_space::FESpace,
                      residual_form,
                      jacobian_forms,
                      jacobian_forms_dcs)
-end            
+end
+
+function ForwardAffineResidualCalculator(assembly_space::FESpace, 
+                                         interpolation_space::FESpace, 
+                                         a,
+                                         l)
+
+  residual_form(u,v)=a(u,v)-l(v)
+  jacobian_form(u,du,v)=a(u,v)
+  dv = get_fe_basis(assembly_space)
+  du = get_trial_fe_basis(interpolation_space)
+  ass = SparseMatrixAssembler(interpolation_space,assembly_space)
+  data = collect_cell_matrix_and_vector(interpolation_space,
+                                        assembly_space,
+                                        a(du,dv),
+                                        l(dv),
+                                        zero(interpolation_space))
+  A,b = assemble_matrix_and_vector(ass,data)
+  r=similar(b)
+  p̄s=similar(b)
+  ResidualCalculator(ForwardAffineResidualCalculator,
+                     assembly_space,
+                     (interpolation_space,),
+                     residual_form,
+                     (jacobian_form,),
+                     (A,b,r,p̄s))
+end 
 
 function _collect_dcs(dcs::Vector{DomainContribution})
   dc_array=DomainContribution[]
@@ -126,6 +153,25 @@ function (cal::ResidualCalculator)(pfrees...)
   phs = map(FEFunction, cal.interpolation_spaces, pfrees)
   rh = cal.residual_form(phs, get_fe_basis(cal.assembly_space))
   assemble_vector(rh, cal.assembly_space)
+end
+
+function (cal::ResidualCalculator{ForwardAffineResidualCalculator})(pfrees...)
+  @assert length(pfrees)==1
+  (A,b,r,_)=cal.cache
+  mul!(r,A,first(pfrees))
+  r .= r .- b  
+end
+
+function ChainRulesCore.rrule(cal::ResidualCalculator{ForwardAffineResidualCalculator}, pfrees...)
+  @assert length(pfrees)==1
+  (A,b,r,p̄s)=cal.cache
+  mul!(r,A,first(pfrees))
+  r .= r .- b
+  function pfrees_to_residual_pullback(r̄)
+    p̄s .= A'*r̄
+    _calculator_tangent(), p̄s
+  end
+  return r, pfrees_to_residual_pullback
 end
 
 function ChainRulesCore.rrule(cal::ResidualCalculator, pfrees...)
