@@ -48,4 +48,10 @@ export TrainableModelCellField
 include("FENNs/WeakResidualOperators.jl")
 export WeakResidualOperator
 
+include("FENNs/MablaTypes.jl")
+
+include("FENNs/LossFunctionals.jl")
+export GenericPINNLoss
+export NNLoss 
+
 end
