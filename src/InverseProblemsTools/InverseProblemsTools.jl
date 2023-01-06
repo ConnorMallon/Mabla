@@ -1,6 +1,7 @@
 module InverseProblemsTools
 
-import Gridap
+import Gridap, ChainRulesCore, Flux, ForwardDiff, Zygote
+
 import Gridap: FEFunction, FESpace, TrialFESpace, VectorValue, MultiFieldFESpace
 import Gridap: assemble_vector, assemble_matrix, lazy_map, ⋅, solve!
 import Gridap: num_free_dofs, num_dirichlet_dofs, num_cells, jacobian, get_array
@@ -24,15 +25,17 @@ import Gridap.MultiField: DensifyInnerMostBlockLevelMap, MultiFieldFEFunction
 import Gridap.MultiField: MultiFieldCellField, ConsecutiveMultiFieldStyle
 import Gridap.MultiField: StridedMultiFieldStyle, MultiFieldStyle
 import Gridap.Helpers: @notimplemented
-import ChainRulesCore
+
 import ChainRulesCore: Tangent, NoTangent
+
 import FillArrays: Fill
+
 import Optimisers: Restructure
-import ForwardDiff
+
 import ForwardDiff: JacobianConfig, Chunk
+
 import SparseArrays: AbstractSparseMatrix, SparseMatrixCSC, sparse, spzeros, findnz
-import BlockArrays: BlockArray, BlockMatrix, PseudoBlockMatrix, PseudoBlockArray
-import BlockArrays: Block, eachblock
+
 import LinearAlgebra: Diagonal, I, mul!, issymmetric
 
 

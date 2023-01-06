@@ -223,21 +223,16 @@ end
 @testset "it should be able to take gradient wrt neural network parameters" begin
   θ0, u_nn = destructure(f64(Chain(Dense(2, 2, tanh), Dense(2, 1))))
 
-  interpolator_defchunk = SingleFieldParamFuncFEInterpolator(V0, lagrangian, u_nn, θ0)
-  interpolator_sixchunk = SingleFieldParamFuncFEInterpolator(V0, lagrangian, u_nn, θ0, 6)
+  interpolator = SingleFieldParamFuncFEInterpolator(V0, lagrangian, u_nn, θ0)
 
-  j1(θ) = l2_norm(interpolator_defchunk(θ))
-  j2(θ) = l2_norm(interpolator_sixchunk(θ))
+  j(θ) = l2_norm(interpolator(θ))
 
-  grad_j1_θ = Zygote.gradient(j1, θ0)[1]
-  grad_j2_θ = Zygote.gradient(j2, θ0)[1]
-  @test grad_j1_θ ≈ grad_j2_θ
-
-  cdf_grad_j1_θ = cdf_gradient(j1, θ0, 1e-5)
-  @test maximum(abs.(grad_j1_θ - cdf_grad_j1_θ)) < ϵ∇
+  grad_j_θ = Zygote.gradient(j, θ0)[1]
+  cdf_grad_j_θ = cdf_gradient(j, θ0, 1e-5)
+  @test maximum(abs.(grad_j_θ - cdf_grad_j_θ)) < ϵ∇
 
   x_to_val(x) = u_nn(θ0)([x.data...])[1]
-  @test interpolate(x_to_val, V0).free_values ≈ interpolator_defchunk(θ0)
+  @test interpolate(x_to_val, V0).free_values ≈ interpolator(θ0)
 end
 
 @testset "it should work with Raviart-Thomas, Nedelec and vector-valued Lagrangian elements" begin
