@@ -1,4 +1,4 @@
-module ManualDFNNDerivatives
+#module ManualDFNNDerivatives
   using Flux
   using Gridap
   using LinearAlgebra
@@ -6,14 +6,31 @@ module ManualDFNNDerivatives
   using ForwardDiff
   using ReverseDiff
   using BenchmarkTools
+  using Mabla
+  using Zygote
 
   # The code in this module is based on the mathematical expressions derived in 
   # https://doi.org/10.1007/s00291-022-00672-1
 
   function build_flux_dfnn(input_size,
+                           output_size, 
+                           num_hidden_layers,
+                           neurons_x_layer::Integer)
+    neurons_x_layers = [neurons_x_layer for i=1:num_hidden_layers]
+    push!(neurons_x_layers,output_size)
+    activation_x_layers=Vector{Function}([tanh_fast for i=1:num_hidden_layers])
+    push!(activation_x_layers,identity)
+    build_flux_dfnn(input_size,
+                    num_hidden_layers,
+                    neurons_x_layers,
+                    activation_x_layers)
+  end
+
+
+  function build_flux_dfnn(input_size,
                           num_hidden_layers,
-                          neurons_x_layer,
-                          activation_x_layer)
+                          neurons_x_layer::Vector,
+                          activation_x_layer::Vector)
     arch=[]
     arch=push!(arch,Dense(input_size,
                           neurons_x_layer[1],
@@ -192,11 +209,7 @@ module ManualDFNNDerivatives
   end
 
   function time_and_test_jacobians(input_size,output_size,num_hidden_layers,neurons_x_layer)
-    neurons_x_layers = [neurons_x_layer for i=1:num_hidden_layers]
-    push!(neurons_x_layers,output_size)
-    activation_x_layers=Vector{Function}([tanh_fast for i=1:num_hidden_layers])
-    push!(activation_x_layers,identity)
-    dfnn=build_flux_dfnn(input_size,num_hidden_layers,neurons_x_layers,activation_x_layers)
+    dfnn=build_flux_dfnn(input_size,output_size,num_hidden_layers,neurons_x_layer)
     
     x=rand(input_size)
     jout,jcache=fast_jacobian(dfnn,x)
@@ -210,9 +223,58 @@ module ManualDFNNDerivatives
     @btime jauto=ReverseDiff.jacobian($dfnn,$x)
     @assert norm(jout-jauto) < 1.0e-12
   end 
+  
   input_size  = 3 # 3D space
   output_size = 3 # tensor-valued field
   num_hidden_layers=100
   neurons_x_layer=20
   time_and_test_jacobians(input_size,output_size,num_hidden_layers,neurons_x_layer);
+
+  input_size  = 3 # 3D space
+  output_size = 1 # scalar-valued field
+  num_hidden_layers=1
+  neurons_x_layer=2
+  dfnn=build_flux_dfnn(input_size,output_size,num_hidden_layers,neurons_x_layer)
+  
+  params=Flux.params(dfnn)
+  θ, _ = Flux.destructure(dfnn) # destructured NN model
+  println(θ)
+  num_collocation_points=1
+  x=rand(input_size)#,num_collocation_points)
+  
+  jout,jcache=fast_jacobian(dfnn,x)
+  function loss_manual_spatial_derivs(θ) 
+    Mabla.θtoParamscopy!(params,θ)
+    jout, _ = fast_jacobian!(jcache,dfnn,x)
+    sum(jout'⋅jout)
+  end 
+
+  function loss_auto_spatial_derivs(θ::Vector{Float64})
+    Mabla.θtoParamscopy!(params,θ) # Update NN params 
+    jauto=ForwardDiff.jacobian(dfnn,x)
+    sum(jauto'⋅jauto)
+  end
+  
+  # Tried to pursue this approach ... but abandoned it 
+  # It is quite dirty ... as it involves the definition of 
+  # another variant of the loss function to work with 
+  # dual numbers
+  # function loss_auto_spatial_derivs(θ::Vector{<:ForwardDiff.Dual})
+  #  Gridap.Helpers.@notimplemented
+  # end
+  
+  # Tried to pursue this approach ... but abandoned it
+  # The same as above but with ForwardDiff. Not the way to go.
+  #function loss_auto_spatial_derivs(θ::ReverseDiff.TrackedArray)
+  #  Gridap.Helpers.@notimplemented
+  #end
+
+  @assert loss_auto_spatial_derivs(θ)        ≈ loss_manual_spatial_derivs(θ)
+  @assert loss_auto_spatial_derivs(θ .+ 0.1) ≈ loss_manual_spatial_derivs(θ .+ 0.1)
+  @assert loss_auto_spatial_derivs(θ .+ 0.2) ≈ loss_manual_spatial_derivs(θ .+ 0.2)
+  @assert loss_auto_spatial_derivs(θ .+ 0.3) ≈ loss_manual_spatial_derivs(θ .+ 0.3)
+
+  Zygote.gradient(loss_auto_spatial_derivs,θ)      # Fails! (mutating arrays!!!)
+  ForwardDiff.gradient(loss_auto_spatial_derivs,θ) # Fails! 
+  ReverseDiff.gradient(loss_auto_spatial_derivs,θ) # Fails! 
 end
