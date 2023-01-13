@@ -29,22 +29,25 @@ end
 
 simple_zy_cache(y::Vector{T}) where T = simple_zy_cache(Zygote.Buffer(y))
 
-s = simple_zy_cache(y)
-
 function (s::simple_zy_cache)(x)
   s.z .= x .* x
   sum(s.z)
 end
 
-x = rand(10)
+s = simple_zy_cache(y)
+
+x = rand(length(y))
 
 grad = gradient(z -> s(z), x) # removes the error :)
 
 grad[1] ≈ 2*x # works!
 
 # so from the above, all our caches would need to be a Zygote.Buffer type
-# unfortunately the Zygote.Buffer is a subtype of Any1 
+# unfortunately the Zygote.Buffer is a subtype of Any!
 
 # Note: Buffer is not an AbstractArray and can't be used for linear algebra
 # operations like matrix multiplication. This prevents it from being captured by
 # pullbacks.
+
+# have to check if we can change the size of Zygote Buffer, if we want to have
+# a cache in Gridap way
