@@ -28,8 +28,6 @@ using Mabla
 
 include("ManualDFNNDerivatives.jl")
 
-using Main.ManualDFNNDerivatives
-
 input_size  = 3 # 3D space
 output_size = 3 # tensor-valued field
 num_hidden_layers = 100
