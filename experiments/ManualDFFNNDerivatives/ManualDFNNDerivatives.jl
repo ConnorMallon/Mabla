@@ -101,7 +101,7 @@
   end
 
   function _fwd_pass!(cache, dfnn, x0::Vector{TX}) where TX
-    T  = Float64
+    T = eltype(dfnn.layers[1].bias)
     @assert T == TX
     cache1,cache2,pointers=cache
     (ws,bs,σs) = pointers
