@@ -1,5 +1,6 @@
 # module ManualDFNNDerivatives
   using Flux
+  using .NNlib
   using Gridap
   using LinearAlgebra
   using Test
@@ -63,7 +64,14 @@
 
   # Required for the application of the forward pass to several inputs at once
   function _allocate_fwd_pass_cache(pointers,dfnn,x0::Matrix)
-      Gridap.Helpers.@notimplemented
+    num_inputs=size(x0,2)
+    T = eltype(dfnn.layers[1].bias)
+    (ws,_,_)=pointers
+    xi = Vector{Matrix{T}}(undef,length(dfnn.layers))
+    for i=1:length(dfnn.layers)
+     xi[i] = Matrix{T}(undef,size(ws[i],1),num_inputs)
+    end
+    xi
   end
 
   function _allocate_fwd_pass_cache(pointers,dfnn,x0::Vector)
@@ -82,7 +90,8 @@
       _fwd_pass!(nothing,dfnn,x0)
   end
 
-  function _fwd_pass!(cache::Nothing, dfnn, x0::Vector{TX}) where TX
+  function _fwd_pass!(cache::Nothing, dfnn, x0::Array{T,N}) where {T,N}
+    @assert N==1 || N==2
     pointers=_allocate_dfnn_pointers(dfnn)
     cache1 = _allocate_fwd_pass_cache(pointers,dfnn,x0)
     cache2 = _allocate_fwd_pass_cache(pointers,dfnn,x0)
@@ -100,7 +109,7 @@
     @. xout2 = activation(xout1)
   end
 
-  function _fwd_pass!(cache, dfnn, x0::Vector{TX}) where TX
+  function _fwd_pass!(cache, dfnn, x0::Array{TX}) where TX
     # T = eltype(dfnn.layers[1].bias)
     # @assert T == TX
     cache1,cache2,pointers=cache
@@ -142,16 +151,34 @@
     adjoints, new_chains
   end
 
-  # Required for the application of the forward pass to several inputs at once
-  function _allocate_bck_pass_cache(pointers,dfnn,x0::Matrix,T=Float64)
-    Gridap.Helpers.@notimplemented
+  # Required for the application of the backward pass to several inputs at once
+  function _allocate_bck_pass_cache(pointers,dfnn,x0::Matrix)
+    T = eltype(dfnn.layers[1].bias)
+    num_inputs=size(x0,2)
+    (ws,_,_) = pointers
+    adjoints   = Vector{Array{T,3}}(undef,length(dfnn.layers))
+    new_chains = Vector{Array{T,3}}(undef,length(dfnn.layers))
+    for i=length(dfnn.layers):-1:1
+      # adjoints[i] stores dxL/dx_{i-1}, with L the number of layers
+      adjoints[i] = Array{T,3}(undef,
+                              size(ws[end],1),
+                              size(ws[i],2),
+                              num_inputs)
+      # new_chain[i] stores dx_{i}/dx_{i-1}
+      new_chains[i] = Array{T,3}(undef,
+                                size(ws[i],1),
+                                size(ws[i],2),
+                                num_inputs)
+    end
+    adjoints, new_chains
   end
 
   function _bck_pass!(fwd_pass_cache, dfnn, x0)
     _bck_pass!(nothing, fwd_pass_cache, dfnn, x0)
   end
 
-  function _bck_pass!(cache::Nothing, fwd_pass_cache, dfnn, x0::Vector)
+  function _bck_pass!(cache::Nothing, fwd_pass_cache, dfnn, x0::Array{T,N}) where {T,N}
+    @assert N==1 || N==2
     _,_,pointers=fwd_pass_cache
     bck_pass_cache=_allocate_bck_pass_cache(pointers,dfnn,x0)
     _bck_pass!(bck_pass_cache,fwd_pass_cache,dfnn,x0)
@@ -169,7 +196,31 @@
      end
   end
 
-  function _bck_pass!(cache, fwd_pass_cache, dfnn, x0::Vector)
+  # Is there a more efficient way of doing this?
+  @inline function _low_level_bcast!(a::Array{T,3},b::Matrix{T},c::Matrix{T}) where {T}
+    n=size(a,2)
+    m=size(a,1)
+    s=size(a,3)
+    for k=1:s
+        for j=1:n
+           @inbounds @simd for i=1:m
+              a[i,j,k] = b[i,k]*c[i,j]
+           end
+        end
+    end
+ end
+
+ function mymul!(a::Matrix{T},b::Matrix{T},c::Matrix{T}) where {T}
+    mul!(a,b,c)
+ end
+
+ # Is this the fastest option to performn this operation?
+ # I dont have much idea. There seems to be one in MKL ...
+ function mymul!(a::Array{T,3},b::Array{T,3},c::Array{T,3}) where {T}
+   NNlib.batched_mul!(a,b,c)
+ end
+
+function _bck_pass!(cache, fwd_pass_cache, dfnn, x0)
     cache1,cache2,pointers=fwd_pass_cache
     (ws,bs,σs) = pointers
     adjoints, new_chains=cache
@@ -188,14 +239,10 @@
       else
         #@. new_chains[i] = cache1[i] * ws[i]
         _low_level_bcast!(new_chains[i],cache1[i],ws[i])
-        mul!(adjoints[i],adjoints[i+1],new_chains[i])
+        mymul!(adjoints[i],adjoints[i+1],new_chains[i])
       end
     end
     first(adjoints), cache
-  end
-
-  function _bck_pass!(cache, fwd_pass_cache, dfnn, x0::Matrix)
-    Gridap.Helpers.@notimplemented
   end
 
   function fast_jacobian(dfnn,x0)
@@ -227,11 +274,30 @@
     @assert norm(jout-jauto) < 1.0e-12
   end
 
-  # input_size  = 3 # 3D space
-  # output_size = 3 # tensor-valued field
-  # num_hidden_layers=100
-  # neurons_x_layer=20
-  # time_and_test_jacobians(input_size,output_size,num_hidden_layers,neurons_x_layer);
+
+  num_inputs  = 4 # 4 quad points
+  input_size  = 3 # 3D space
+  output_size = 3 # tensor-valued field
+  num_hidden_layers=5
+  neurons_x_layer=50
+  dfnn=build_flux_dfnn(input_size,output_size,num_hidden_layers,neurons_x_layer)
+  x0=rand(input_size,num_inputs)
+  output_batch,batch_fwd_pass_cache=_fwd_pass(dfnn,x0)
+  test_selected_input=rand(1:size(x0,2))
+
+  output_selected_input,fwd_pass_cache_selected_input=_fwd_pass(dfnn,x0[:,test_selected_input])
+  tol=1.0e-12
+  @test norm(output_batch[:,test_selected_input]-output_selected_input) < tol
+
+  output_batch,batch_bck_pass_cache=
+      _bck_pass!(batch_fwd_pass_cache, dfnn, x0)
+
+  output_selected_input,bck_pass_cache_selected_input=
+      _bck_pass!(fwd_pass_cache_selected_input, dfnn, x0[:,test_selected_input])
+
+  @test norm(output_selected_input-output_batch[:,:,test_selected_input]) < tol
+
+  time_and_test_jacobians(input_size,output_size,num_hidden_layers,neurons_x_layer);
 
   # input_size  = 3 # 3D space
   # output_size = 1 # scalar-valued field
