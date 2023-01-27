@@ -274,30 +274,31 @@ function _bck_pass!(cache, fwd_pass_cache, dfnn, x0)
     @assert norm(jout-jauto) < 1.0e-12
   end
 
+  function time_and_test_jacobians(input_size,output_size,num_hidden_layers,neurons_x_layer, num_collocation_points)
+    dfnn=build_flux_dfnn(input_size,output_size,num_hidden_layers,neurons_x_layer)
+    x0=rand(input_size,num_collocation_points)
+    output_batch,batch_fwd_pass_cache=_fwd_pass(dfnn,x0)
+    test_selected_input=rand(1:size(x0,2))
 
-  num_inputs  = 4 # 4 quad points
+    output_selected_input,fwd_pass_cache_selected_input=_fwd_pass(dfnn,x0[:,test_selected_input])
+    tol=1.0e-12
+    @test norm(output_batch[:,test_selected_input]-output_selected_input) < tol
+
+    output_batch,batch_bck_pass_cache=
+        _bck_pass!(batch_fwd_pass_cache, dfnn, x0)
+
+    output_selected_input,bck_pass_cache_selected_input=
+        _bck_pass!(fwd_pass_cache_selected_input, dfnn, x0[:,test_selected_input])
+
+    @test norm(output_selected_input-output_batch[:,:,test_selected_input]) < tol
+  end
+
+  num_collocation_points  = 4 # 4 quad points
   input_size  = 3 # 3D space
   output_size = 3 # tensor-valued field
-  num_hidden_layers=5
-  neurons_x_layer=50
-  dfnn=build_flux_dfnn(input_size,output_size,num_hidden_layers,neurons_x_layer)
-  x0=rand(input_size,num_inputs)
-  output_batch,batch_fwd_pass_cache=_fwd_pass(dfnn,x0)
-  test_selected_input=rand(1:size(x0,2))
-
-  output_selected_input,fwd_pass_cache_selected_input=_fwd_pass(dfnn,x0[:,test_selected_input])
-  tol=1.0e-12
-  @test norm(output_batch[:,test_selected_input]-output_selected_input) < tol
-
-  output_batch,batch_bck_pass_cache=
-      _bck_pass!(batch_fwd_pass_cache, dfnn, x0)
-
-  output_selected_input,bck_pass_cache_selected_input=
-      _bck_pass!(fwd_pass_cache_selected_input, dfnn, x0[:,test_selected_input])
-
-  @test norm(output_selected_input-output_batch[:,:,test_selected_input]) < tol
-
-  time_and_test_jacobians(input_size,output_size,num_hidden_layers,neurons_x_layer);
+  num_hidden_layers = 5
+  neurons_x_layer = 50
+  time_and_test_jacobians(input_size,output_size,num_hidden_layers,neurons_x_layer,num_collocation_points)
 
   # input_size  = 3 # 3D space
   # output_size = 1 # scalar-valued field
