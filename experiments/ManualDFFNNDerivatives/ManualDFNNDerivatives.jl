@@ -30,8 +30,8 @@
 
   function build_flux_dfnn(input_size,
                           num_hidden_layers,
-                          neurons_x_layer::Vector,
-                          activation_x_layer::Vector)
+                          neurons_x_layer::AbstractVector,
+                          activation_x_layer::AbstractVector)
     arch=[]
     arch=push!(arch,Dense(input_size,
                           neurons_x_layer[1],
@@ -63,7 +63,7 @@
   end
 
   # Required for the application of the forward pass to several inputs at once
-  function _allocate_fwd_pass_cache(pointers,dfnn,x0::Matrix)
+  function _allocate_fwd_pass_cache(pointers,dfnn,x0::AbstractMatrix)
     num_inputs=size(x0,2)
     T = eltype(dfnn.layers[1].bias)
     (ws,_,_)=pointers
@@ -74,7 +74,7 @@
     xi
   end
 
-  function _allocate_fwd_pass_cache(pointers,dfnn,x0::Vector)
+  function _allocate_fwd_pass_cache(pointers,dfnn,x0::AbstractVector)
     # Optimization (???): Replace array of arrays by Gridap.Arrays.Table
     # Might this help us to increase data locality?
     T = eltype(dfnn.layers[1].bias)
@@ -90,7 +90,7 @@
       _fwd_pass!(nothing,dfnn,x0)
   end
 
-  function _fwd_pass!(cache::Nothing, dfnn, x0::Array{T,N}) where {T,N}
+  function _fwd_pass!(cache::Nothing, dfnn, x0::AbstractArray{T,N}) where {T,N}
     @assert N==1 || N==2
     pointers=_allocate_dfnn_pointers(dfnn)
     cache1 = _allocate_fwd_pass_cache(pointers,dfnn,x0)
@@ -109,7 +109,7 @@
     @. xout2 = activation(xout1)
   end
 
-  function _fwd_pass!(cache, dfnn, x0::Array{TX}) where TX
+  function _fwd_pass!(cache, dfnn, x0::AbstractArray{TX}) where TX
     # T = eltype(dfnn.layers[1].bias)
     # @assert T == TX
     cache1,cache2,pointers=cache
@@ -131,7 +131,7 @@
     last(cache[2]), cache
   end
 
-  function _allocate_bck_pass_cache(pointers,dfnn,x0::Vector)
+  function _allocate_bck_pass_cache(pointers,dfnn,x0::AbstractVector)
     # Optimization (???): Replace array of arrays by Gridap.Arrays.Table
     # Might this help us to increase data locality?
     T = eltype(dfnn.layers[1].bias)
@@ -152,7 +152,7 @@
   end
 
   # Required for the application of the backward pass to several inputs at once
-  function _allocate_bck_pass_cache(pointers,dfnn,x0::Matrix)
+  function _allocate_bck_pass_cache(pointers,dfnn,x0::AbstractMatrix)
     T = eltype(dfnn.layers[1].bias)
     num_inputs=size(x0,2)
     (ws,_,_) = pointers
@@ -177,7 +177,7 @@
     _bck_pass!(nothing, fwd_pass_cache, dfnn, x0)
   end
 
-  function _bck_pass!(cache::Nothing, fwd_pass_cache, dfnn, x0::Array{T,N}) where {T,N}
+  function _bck_pass!(cache::Nothing, fwd_pass_cache, dfnn, x0::AbstractArray{T,N}) where {T,N}
     @assert N==1 || N==2
     _,_,pointers=fwd_pass_cache
     bck_pass_cache=_allocate_bck_pass_cache(pointers,dfnn,x0)
@@ -186,7 +186,7 @@
 
   # From my observations, does not actually represent great improvements versus
   # @. a = b*c
-  @inline function _low_level_bcast!(a::Matrix{T},b::Vector{T},c::Matrix{T}) where {T}
+  @inline function _low_level_bcast!(a::AbstractMatrix{T},b::AbstractVector{T},c::AbstractMatrix{T}) where {T}
      n=size(a,2)
      m=size(a,1)
      for j=1:n
@@ -197,7 +197,7 @@
   end
 
   # Is there a more efficient way of doing this?
-  @inline function _low_level_bcast!(a::Array{T,3},b::Matrix{T},c::Matrix{T}) where {T}
+  @inline function _low_level_bcast!(a::AbstractArray{T,3},b::AbstractMatrix{T},c::AbstractMatrix{T}) where {T}
     n=size(a,2)
     m=size(a,1)
     s=size(a,3)
@@ -210,13 +210,13 @@
     end
  end
 
- function mymul!(a::Matrix{T},b::Matrix{T},c::Matrix{T}) where {T}
+ function mymul!(a::AbstractMatrix{T},b::AbstractMatrix{T},c::AbstractMatrix{T}) where {T}
     mul!(a,b,c)
  end
 
  # Is this the fastest option to performn this operation?
  # I dont have much idea. There seems to be one in MKL ...
- function mymul!(a::Array{T,3},b::Array{T,3},c::Array{T,3}) where {T}
+ function mymul!(a::AbstractArray{T,3},b::AbstractArray{T,3},c::AbstractArray{T,3}) where {T}
    NNlib.batched_mul!(a,b,c)
  end
 
