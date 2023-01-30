@@ -227,11 +227,6 @@ function _bck_pass!(cache, fwd_pass_cache, dfnn, x0)
     for i=length(dfnn.layers):-1:1
       # Concern1: Not sure whether rhs involves memory allocation. I think so. To confirm.
       #           How can we minimize memory consumption here?
-      # Concern2: We are calling ForwardDiff to compute the ordinary derivative of the activation
-      #           function, entry-wise. Is this efficient? Can be done more efficiently?
-      # Comments: I tried to use ForwardDiff.DerivativeConfig and ForwardDiff.derivative! without success. as far as I understood
-      #           these methods require the output to be a vector, even in the degenerated case in which
-      #           the function to be derived actually returns an scalar!
       @. cache1[i] = ForwardDiff.derivative(σs[i],cache1[i])
       if (i==length(dfnn.layers))
         #@. adjoints[i] = cache1[i] * ws[i]
