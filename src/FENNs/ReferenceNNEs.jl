@@ -126,7 +126,7 @@ function buildFluxNN(
   σ_per_layer::AbstractVector{<:Function},
   out_dim::Int,
   ::Type{<:Number},
-  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(σ_per_layer)+1))
+  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(nodes_per_hidden_layer)+1))
 
   throw("Accepting either Float32 or Float64 floating point types only!")
 end
@@ -158,17 +158,24 @@ function buildFluxNN(
   σ_per_layer::AbstractVector{<:Function},
   out_dim::Int,
   ::Type{Float32},
-  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(σ_per_layer)+1))
-
-  Gridap.Helpers.@check length(nodes_per_hidden_layer) == length(σ_per_layer)
-  Gridap.Helpers.@check length(layer_wise_bias) == length(σ_per_layer) + 1
-  in_dim = num_dims(model)
+  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(nodes_per_hidden_layer)+1))
 
   num_hidden_layers = length(nodes_per_hidden_layer)
+
+  if num_hidden_layers == length(σ_per_layer)
+    σ_final = identity
+  else
+    Gridap.Helpers.@check num_hidden_layers == length(σ_per_layer) - 1
+    σ_final = σ_per_layer[end]
+  end
+
+  Gridap.Helpers.@check length(layer_wise_bias) == num_hidden_layers + 1
+  in_dim = num_dims(model)
+
   nn = Flux.Chain()
 
   if num_hidden_layers==0
-    nn = Flux.Chain(nn...,Flux.Dense(in_dim,out_dim,bias=layer_wise_bias[end]))
+    nn = Flux.Chain(nn...,Flux.Dense(in_dim,out_dim,σ_final, bias=layer_wise_bias[end]))
     return nn
   end
 
@@ -178,7 +185,7 @@ function buildFluxNN(
     nn = Flux.Chain(nn...,Flux.Dense(nodes_per_hidden_layer[i],nodes_per_hidden_layer[i+1],σ_per_layer[i+1],bias=layer_wise_bias[i+1]))
   end
 
-  nn = Flux.Chain(nn...,Flux.Dense(nodes_per_hidden_layer[end],out_dim,bias=layer_wise_bias[end])) # identity activation
+  nn = Flux.Chain(nn...,Flux.Dense(nodes_per_hidden_layer[end],out_dim,σ_final, bias=layer_wise_bias[end])) # identity activation
   nn
 end
 
@@ -189,7 +196,7 @@ end
 
 # It is better to take the indices from Gridap too for consistency with
 # projection values of monomials -- TO DO, good to have before enrichment
-# is planned to be done 
+# is planned to be done
 
 """
   n ∈ N: length of array, i.e., x ∈ Rⁿ
@@ -335,17 +342,24 @@ function buildFluxNN(
   σ_per_layer::AbstractVector{<:Function},
   out_dim::Int,
   ::Type{Float32},
-  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(σ_per_layer)+1))
-
-  Gridap.Helpers.@check length(nodes_per_hidden_layer) == length(σ_per_layer)
-  Gridap.Helpers.@check length(layer_wise_bias) == length(σ_per_layer) + 1
-  in_dim = poly_features.l
+  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(nodes_per_hidden_layer)+1))
 
   num_hidden_layers = length(nodes_per_hidden_layer)
+
+  if num_hidden_layers == length(σ_per_layer)
+    σ_final = identity
+  else
+    Gridap.Helpers.@check num_hidden_layers == length(σ_per_layer) - 1
+    σ_final = σ_per_layer[end]
+  end
+
+  Gridap.Helpers.@check length(layer_wise_bias) == num_hidden_layers + 1
+  in_dim = poly_features.l
+
   nn = Flux.Chain(poly_features)
 
   if num_hidden_layers==0
-    nn = Flux.Chain(nn...,Flux.Dense(in_dim,out_dim,bias=layer_wise_bias[end]))
+    nn = Flux.Chain(nn...,Flux.Dense(in_dim,out_dim,σ_final,bias=layer_wise_bias[end]))
     return nn
   end
 
@@ -355,6 +369,6 @@ function buildFluxNN(
     nn = Flux.Chain(nn...,Flux.Dense(nodes_per_hidden_layer[i],nodes_per_hidden_layer[i+1],σ_per_layer[i+1],bias=layer_wise_bias[i]))
   end
 
-  nn = Flux.Chain(nn...,Flux.Dense(nodes_per_hidden_layer[end],out_dim,bias=layer_wise_bias[end])) # identity activation
+  nn = Flux.Chain(nn...,Flux.Dense(nodes_per_hidden_layer[end],out_dim,σ_final, bias=layer_wise_bias[end])) # identity activation
   nn
 end

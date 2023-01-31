@@ -26,7 +26,8 @@ quad_Γ = Quadrature(montecarlo,N_Γ)
 dΩ = Measure(Ω, quad_Ω)
 dΓ = Measure(Γ, quad_Γ)
 
-refnn = f64(Flux.Chain(Flux.Dense(length(partition),3,tanh),Flux.Dense(3,1)))
+refnn = buildFluxNN(model,[3],[tanh],1,Float32) # replicates below 
+# refnn = f64(Flux.Chain(Flux.Dense(length(partition),3,tanh),Flux.Dense(3,1)))
 refnnfunc(x) = sum(refnn(get_array(x)))
 
 nnparammap = FluxNNParamMap(refnn)
