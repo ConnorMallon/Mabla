@@ -142,6 +142,23 @@ function buildFluxNN(
   Flux.f64(buildFluxNN(model,nodes_per_hidden_layer,σ_per_layer,out_dim,Float32,layer_wise_bias))
 end
 
+# no mention of Float type defaults to Float32 
+function buildFluxNN(
+  model::Gridap.Geometry.DiscreteModel,
+  nodes_per_hidden_layer::AbstractVector{Int},
+  σ_per_layer::AbstractVector{<:Function},
+  out_dim::Int,
+  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(nodes_per_hidden_layer)+1))
+
+  buildFluxNN(
+  model,
+  nodes_per_hidden_layer,
+  σ_per_layer,
+  out_dim,
+  Float32,
+  layer_wise_bias)
+end
+
 """
   Builds a Fully connected feed-forward Neural network
   with same activation for whole layer, non-trainable
