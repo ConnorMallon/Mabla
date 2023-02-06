@@ -147,9 +147,6 @@ Gridap.FESpaces.num_dirichlet_dofs(f::SingleFieldPiecewiseNNSpace) = f.ndirichle
 
 Gridap.FESpaces.zero_dirichlet_values(f::SingleFieldPiecewiseNNSpace) = Gridap.Algebra.allocate_vector(f.vector_type,Gridap.FESpaces.num_dirichlet_dofs(f))
 
-# some checks have to done if the input and output dim are same when
-# constructing the refnne
-# can change to implicit args and kwargs if needed
 function NNSpace(model::DiscreteModel,nn_model::NNParamMap;conformity=:L2)
   cell_refnne = ReferenceNNE(model,nn_model)
   SingleFieldPiecewiseNNSpace(model,cell_refnne,conformity=conformity)
@@ -158,28 +155,14 @@ end
 function Gridap.CellData.CellField(V::SingleFieldPiecewiseNNSpace,cell_vals::AbstractVector)
   cell_refnne = V.cell_wise_refnne
   cell_wise_nn = map(evaluate,cell_refnne,cell_vals) # lazy_map would help?
-  cell_field = GenericCellNNField(V,cell_wise_nn,V.trian,V.refnne_domain_style)
+  cell_field = GenericCellNNField(cell_wise_nn,V.trian,V.refnne_domain_style)
   # by default the domain style is ReferenceDomain()
   # but better to take it from the NNParamMap like it is taken from FEBasis
-  # so the cell_wise
   cell_field
 end
-
-# a constructor similar to FEFunction
-# CellWiseNNFunction can be a subtype of FEFunction
-# and can be renamed as SingleFieldCellWiseNNFunction
-function CellWiseNNFunction(fs::SingleFieldPiecewiseNNSpace,θ::AbstractVector{T}) where T
-  diri_values = zeros(T,num_dirichlet_dofs(fs))
-  cell_vals = Gridap.FESpaces.scatter_free_and_dirichlet_values(fs,θ,diri_values)
-  cell_field = CellField(fs,cell_vals)
-  cell_field
-end
-
-# instead of the CellWiseNNFunction we wish to reuse the FEFunction
-# constructor for the SingleFieldFEFunction
 
 # we don't provide the dirichlet input function for the NNSpace as they
-# for now never strongly enforced
+# for now as for now never strongly enforced
 # but as per the type parametrization in the SingleFieldFEFunction struct
 # the the space must be a type of SingleFieldFEFunction
 function Gridap.FESpaces.FEFunction(fs::SingleFieldPiecewiseNNSpace, θ::AbstractVector{T}) where T
@@ -200,7 +183,7 @@ function Gridap.FESpaces.scatter_free_and_dirichlet_values(f::SingleFieldPiecewi
   """
   Gridap.Helpers.@check length(free_values) == f.nfree
   Gridap.Helpers.@check length(dirichlet_values) == f.ndirichlet
-  
+
   cell_dof_ids = get_cell_dof_ids(f)
   lazy_map(Gridap.Arrays.Broadcasting(Gridap.Arrays.PosNegReindex(free_values,dirichlet_values)),cell_dof_ids)
 end

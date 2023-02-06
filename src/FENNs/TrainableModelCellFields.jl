@@ -13,33 +13,20 @@ struct GenericCellNNField{DS,M<:NNField,T} <: CellNNField{DS,M}
   # FluxModels simultaneously, but the only the one corresponding
   # to the current cell temporarily.
 
-  # since we have wrapped the GenericCellNNField inside FEFunction
-  # which also contains the free values, again having θ would be a
-  # redundancy
-
-  θ::AbstractVector{T} # Global vector of Trainable Model Cell Field parameters
-  # cell_dof_values::AbstractVector{Vector{T}}
   cell_field::Vector{M} # cell_wise_nnfields
-  cell_wise_num_params::Vector{Int}
-  nnspace::SingleFieldPiecewiseNNSpace
+  cell_wise_num_params::Vector{Int} # expensive to re-compute
   trian::Triangulation
   domain_style::DS
 
-  function GenericCellNNField(nnspace::SingleFieldPiecewiseNNSpace,
-    cell_wise_nnfields::Vector{<:NNField{T}},
+  function GenericCellNNField(cell_wise_nnfields::Vector{<:NNField{T}},
     trian::Triangulation,
     domain_style::Gridap.CellData.DomainStyle=Gridap.CellData.ReferenceDomain()) where T
 
-    # cell_wise_num_params = collect(lazy_map(num_params,cell_wise_nnfields))
     cell_wise_num_params = map(num_params,cell_wise_nnfields)
-    θ = Vector{T}(undef,sum(cell_wise_num_params))
-    update_global_params!(θ,cell_wise_nnfields,cell_wise_num_params)
     DS = typeof(domain_style)
     M  = eltype(cell_wise_nnfields)
-    new{DS,M,T}(θ,
-                Gridap.Fields.MemoArray(cell_wise_nnfields),
+    new{DS,M,T}(Gridap.Fields.MemoArray(cell_wise_nnfields),
                 cell_wise_num_params,
-                nnspace,
                 trian,
                 domain_style)
   end
@@ -82,7 +69,6 @@ function update_cellfield!(
   trainable_model_cell_field::TrainableModelCellField,
   θ::AbstractVector)
 
-  trainable_model_cell_field.θ .= θ
   _update_cellfield!(trainable_model_cell_field.cell_field,
                      trainable_model_cell_field.θ,
                      trainable_model_cell_field.cell_wise_num_params)
@@ -92,10 +78,7 @@ function update_cellfield!(
   uh::Gridap.FESpaces.SingleFieldFEFunction{<:GenericCellNNField},
   θ::AbstractVector)
 
-  uh.free_values .= θ # double copy of θ once in free values and once in TMCF
-  # in general CellField doesn't have global dof values vector, if same approach
-  # is to be passed on, wecan remove θ from TMCF and have oly freevalues of
-  # FEFunction, to avoid repetition in storage and copying twice 
+  uh.free_values .= θ
   update_cellfield!(uh.cell_field,θ)
 end
 
