@@ -34,7 +34,7 @@ refnnfunc(x) = sum(refnn(get_array(x)))
 cell_refnne = ReferenceNNE(model,nnparammap)
 N = NNSpace(model,cell_refnne)
 
-# for now every cell has same neural network 
+# for now every cell has same neural network
 θ_global = repeat(θ,num_cells(Ω))
 uh = FEFunction(N,θ)
 
@@ -130,3 +130,20 @@ plot(x,errvals,label="pointwise_error", legend=:bottomright)
 plot(1:length(history_loss), history_loss, xscale=:log10, yscale=:log10, minorgrid=true, label=false, xlabel="epochs", ylabel="pinn_loss")
 
 # end
+
+#= comments on stochasticity
+- For now everything that we are doing is deterministic, we do full batch loss
+  and hence the optimization is also deterministic even with ADAM
+- In this setting the main difficulty is in choosing the coefficient for the
+  boundary loss and also the quadrature (for now we can go ahead with large
+  number of MonteCarlo points)
+- parallel (Distributed) cell wise update of NNs, this is somewhat similar
+  to Domain Decomposition PINN approaches as based on the boundary values from
+  the other cells, but it might be unnecessary to reach a optimum based on
+  unoptimum boundary values, and can incur huge computational cost, require
+  overlapping meshes
+- global stochastic re-sampling of the quadrature points, over all the cells
+  once every fixed number of epochs, this is trivial for montecarlo but for
+  gauss-type quadrature need to think if there is family of nodes with similar
+  properties
+=#
