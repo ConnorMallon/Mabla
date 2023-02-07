@@ -21,8 +21,8 @@ struct FluxNNParamMap{T,D,N,P,DS} <: NNParamMap{T}
 
   # nn is the Flux Dense or Fully connected MLP Neural Network
   function FluxNNParamMap(nn::F) where F <: Flux.Chain
-    θ,dsnn = Optimisers.destructure(nn)
-    T = eltype(θ) # origin_ftype
+    θ_init,dsnn = Optimisers.destructure(nn)
+    T = eltype(θ_init) # origin_ftype
 
     if nn.layers[1] isa PolynomialFeatures
       in_dim = nn.layers[1].n
@@ -39,7 +39,7 @@ struct FluxNNParamMap{T,D,N,P,DS} <: NNParamMap{T}
     P = typeof(nfree)
     DS = typeof(domain_style)
 
-    new{T,D,N,P,DS}(dsnn,in_dim,out_dim,nfree,domain_style)
+    θ_init, new{T,D,N,P,DS}(dsnn,in_dim,out_dim,nfree,domain_style)
   end
 end
 
