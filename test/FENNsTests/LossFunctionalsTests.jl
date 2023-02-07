@@ -26,15 +26,16 @@ quad_Γ = Quadrature(montecarlo,N_Γ)
 dΩ = Measure(Ω, quad_Ω)
 dΓ = Measure(Γ, quad_Γ)
 
-refnn = buildFluxNN(model,[3],[tanh],1,Float32) # replicates below 
+refnn = buildFluxNN(model,[3],[tanh],1,Float32) # replicates below
 # refnn = f64(Flux.Chain(Flux.Dense(length(partition),3,tanh),Flux.Dense(3,1)))
 refnnfunc(x) = sum(refnn(get_array(x)))
 
-nnparammap = FluxNNParamMap(refnn)
+θ, nnparammap = FluxNNParamMap(refnn)
 cell_refnne = ReferenceNNE(model,nnparammap)
 N = NNSpace(model,cell_refnne)
 
-θ,_ = Flux.destructure(refnn)
+# for now every cell has same neural network 
+θ_global = repeat(θ,num_cells(Ω))
 uh = FEFunction(N,θ)
 
 u(x) = sin(π*x[1]) + x[1]
