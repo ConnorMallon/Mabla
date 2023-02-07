@@ -147,3 +147,13 @@ plot(1:length(history_loss), history_loss, xscale=:log10, yscale=:log10, minorgr
   gauss-type quadrature need to think if there is family of nodes with similar
   properties
 =#
+
+#= comments regarding optimization
+- from experiments it can be observed that a combination of ADAM and LBFGS
+  is good and a repetition of this combination seems beneficial, need to
+  understand theoretically why!
+- in this regard, choosing the ADAM learning rate doesn't seem trivial after
+  LBFGS, can we we somehow gain information from LBFGS, to properly interface
+  with ADAM finding a stable learning rate to start with? then later we can
+  steps or exponential decay schedule
+=#
