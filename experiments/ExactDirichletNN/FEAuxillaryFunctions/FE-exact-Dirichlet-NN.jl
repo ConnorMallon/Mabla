@@ -1,0 +1,130 @@
+# compare between FE auxillary functions and analytical ones
+# we take a problem with a simple analytical solution and approximate it
+# using P1 FEM, we can also try P2 FEM
+# Using these we construct exactly Dirichlet imposed NN ansatz function
+# and compare between the 3 support functions for the same initial model and
+# quadrature being the same and fixed
+# For this we would need the LinearizedFESpaces to have PINN like approach
+# we can do 1D and 2D tests
+
+using Test
+using Mabla
+using Gridap
+using Gridap.ReferenceFEs
+using Flux
+using DiffResults
+using ReverseDiff
+using Optim
+using Optimisers
+using ParameterSchedulers
+using Plots
+
+domain = (0.,1.)
+partition = (4,)
+model = CartesianDiscreteModel(domain,partition)
+
+Ω = Triangulation(model)
+Γ = BoundaryTriangulation(model)
+
+order = 1
+N = 2*order 
+N_Ω = 30
+N_Γ = 1
+quad_Ω = Quadrature(montecarlo,N_Ω)
+quad_Γ = Quadrature(montecarlo,N_Γ)
+dΩ = Measure(Ω, quad_Ω)
+dΓ = Measure(Γ, quad_Γ)
+
+refnn = buildFluxNN(model,[3],[tanh],1)
+refnnfunc(x) = sum(refnn(get_array(x)))
+
+θ, nnparammap = FluxNNParamMap(refnn)
+cell_refnne = ReferenceNNE(model,nnparammap)
+N = NNSpace(model,cell_refnne)
+
+# for now every cell has same neural network
+θ_global = repeat(θ,num_cells(Ω))
+uh = FEFunction(N,θ_global)
+
+u(x) = sin(π*x[1]) + x[1]
+f(x) = π*π*sin(π*x[1])
+g(x) = x[1]
+
+# Vanilla PINN loss for Poisson problem for Dirichlet boundary conditions
+function loss(uh,dΩ,dΓ,β)
+  res_Ω = f + Δ(uh)
+  res_Γ = uh - g
+  ∫(res_Ω*res_Ω)*dΩ + β*(∫(res_Γ*res_Γ)*dΓ)
+end
+
+pinn_loss = GenericPINNLoss(N,loss)
+@test sum(pinn_loss(uh,dΩ,dΓ,1.0)) == pinn_loss(θ,dΩ,dΓ,1.0) == sum(loss(uh,dΩ,dΓ,1.0))
+
+function optimize!(
+  loss::NNLoss,
+  θ::Vector{T};
+  num_epochs_ADAM = 0,
+  α_start_ADAM = 0.2,
+  max_epochs_LBFGS = 1000) where T
+
+  j(θ) = loss(θ,dΩ,dΓ,200.0)
+
+  opt = ParameterSchedulers.Scheduler(Step(λ = α_start_ADAM, γ = 0.2, step_sizes = [100,150,250,250]), Flux.ADAM())
+
+  grad_result = DiffResults.GradientResult(θ)
+  j_tape = ReverseDiff.GradientTape(j, θ)
+  compiled_j_tape = ReverseDiff.compile(j_tape)
+
+  history_loss = zeros(Float64, num_epochs_ADAM)
+
+  for i in 1:num_epochs_ADAM
+    ReverseDiff.gradient!(grad_result, compiled_j_tape, θ)
+    grad = DiffResults.gradient(grad_result)
+    history_loss[i] = DiffResults.value(grad_result)
+    println("loss at epoch (", i-1, "): ", history_loss[i])
+    Flux.Optimise.update!(opt, θ, grad)
+  end
+
+  if max_epochs_LBFGS == 0
+    push!(history_loss, j(θ))
+    println("loss at epoch (", num_epochs, "): ", history_loss[num_epochs+1])
+    return θ, history_loss
+  end
+
+  # LBFGS iterations
+
+  function g!(G, θ)
+    ReverseDiff.gradient!(grad_result, compiled_j_tape, θ)
+    G .= DiffResults.gradient(grad_result)
+  end
+
+  res = Optim.optimize(j, g!, θ, LBFGS(), Optim.Options(iterations=max_epochs_LBFGS, show_trace=true, store_trace=true))
+
+  θ .= Optim.minimizer(res) # or else final θ is not updated
+
+  history_loss = [history_loss..., [iteration.value for iteration in Optim.trace(res)]...]
+  return res, history_loss
+end
+
+res, history_loss = optimize!(pinn_loss, θ; num_epochs_ADAM=500, α_start_ADAM=0.2, max_epochs_LBFGS=1000)
+
+
+uh = FEFunction(N,θ)
+L2error = sqrt(sum(∫((u - uh)*(u-uh))*dΩ))
+
+# simple plotting for 1D
+u_plot(x) = u(Point(x))
+uh_plot(x) = uh(Point(x))
+err(x) = u_plot(x) - uh_plot(x)
+
+x = domain[1]:0.001:domain[2]
+uvals = u_plot.(x)
+uhvals = uh_plot.(x)
+errvals = err.(x)
+
+plot(x,uvals,label="exact");
+plot!(x,uhvals,label="pinnaprox",legend=:bottomright)
+
+plot(x,errvals,label="pointwise_error", legend=:bottomright)
+
+plot(1:length(history_loss), history_loss, xscale=:log10, yscale=:log10, minorgrid=true, label=false, xlabel="epochs", ylabel="pinn_loss")
