@@ -336,3 +336,21 @@ end
   @test maximum(abs, ∂j_∂kθ_auto - ∂j_∂kθ_manu) < ϵ∇
   @test maximum(abs, ∂j_∂xθ_auto - ∂j_∂xθ_manu) < ϵ∇
 end
+
+@testset "composite interpolator should work as expected" begin
+  θ0, u_nn = destructure(f64(Chain(Dense(2, 4, tanh), Dense(4, 1))))
+
+  interpolator = SingleFieldParamFuncFEInterpolator(V0, lagrangian, u_nn, θ0)
+  Φ(x) = x[1]*(1 - x[1])*x[2]^2
+  cmpi = CompositeParamFuncFEInterpolator(interpolator, Φ)
+  j1(θ) = l2_norm(cmpi(θ))
+
+  v = map(Φ, eachslice(interpolator.node_coords; dims=2))
+  j2(θ) = l2_norm(v .* vec(u_nn(θ)(interpolator.node_coords)))
+
+  l1, ∂j1_∂θ = Zygote.withgradient(j1, θ0)
+  l2 = j2(θ0)
+  ∂j2_∂θ = ForwardDiff.gradient(j2, θ0)
+  @test l1 == l2
+  @test ∂j1_∂θ[1] ≈ ∂j2_∂θ
+end

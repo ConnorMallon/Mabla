@@ -46,6 +46,7 @@ include("ParamFuncFEInterpolators.jl")
 export ParamFuncFEInterpolator
 export SingleFieldParamFuncFEInterpolator
 export MultiFieldParamFuncFEInterpolator
+export CompositeParamFuncFEInterpolator
 
 include("ResidualCalculators.jl")
 export ResidualCalculator

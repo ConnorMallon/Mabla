@@ -172,6 +172,54 @@ function ChainRulesCore.rrule(interpolator::MultiFieldParamFuncFEInterpolator,
 end
 
 
+"""
+Interpolate the composite function (Φ ∘ f) onto a FE space,
+where Φ is a function depends on space only, f is the parameterized function.
+
+# Fields
+- interpolator: A SingleFieldParamFuncFEInterpolator that stores the parameterized function, FE space, etc.
+- Φ: A function only depends on space.
+- DΦ: A diagonal matrix stores the evaluations of Φ at the nodes of FE space.
+- v: A cache vector stores the output.
+- v̄: A cache vector stores the adjoint.
+"""
+struct CompositeParamFuncFEInterpolator{T<:Real} <: ParamFuncFEInterpolator
+  interpolator::SingleFieldParamFuncFEInterpolator
+  Φ::Function
+  DΦ::AbstractMatrix{T}
+  v::AbstractVector{T}
+  v̄::AbstractVector{T}
+end
+
+function CompositeParamFuncFEInterpolator(interpolator::SingleFieldParamFuncFEInterpolator, Φ::Function)
+  T = eltype(interpolator.node_coords)
+  DΦ = Diagonal(map(Φ, eachslice(interpolator.node_coords; dims=2)))
+  v, v̄ = Vector{T}(undef, size(DΦ, 1)), Vector{T}(undef, size(DΦ, 1))
+  CompositeParamFuncFEInterpolator{T}(interpolator, Φ, DΦ, v, v̄)
+end
+
+function (ci::CompositeParamFuncFEInterpolator{T1})(p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
+  mul!(ci.v, ci.DΦ, ci.interpolator(p))
+  ci.v
+end
+
+function ChainRulesCore.rrule(ci::CompositeParamFuncFEInterpolator{T1}, p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
+  iy, back = ChainRulesCore.rrule(ci.interpolator, p)
+  mul!(ci.v, ci.DΦ, iy)
+
+  function p_to_v_pullback(ȳ)
+    mul!(ci.v̄, ci.DΦ, ȳ)
+    ip̄ = back(ci.v̄)[2]
+    tangent = Tangent{CompositeParamFuncFEInterpolator}(;
+      interpolator=NoTangent(),
+      Φ=NoTangent(), DΦ=NoTangent(),
+      v=NoTangent(), v̄=NoTangent())
+    tangent, ip̄
+  end
+
+  ci.v, p_to_v_pullback
+end
+
 function _gather_node_coords(fe_space)
   cell_coords = get_cell_points(get_fe_dof_basis(fe_space)).cell_phys_point
   cell_dof_ids = get_cell_dof_ids(fe_space)
