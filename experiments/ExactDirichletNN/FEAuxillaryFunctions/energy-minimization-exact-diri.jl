@@ -14,6 +14,9 @@ are projecting to.
 
 For testing to be uniform, for given quadrature points and neural network
 to start with we would like to compare between various approaches
+
+We can also test the function approximation case and play around with the
+initialization of the neural network
 =#
 
 using Test
@@ -31,87 +34,106 @@ using ParameterSchedulers
 using Plots
 using DrWatson
 
+function normdiff(x::Vector{T},y::Vector{T}) where T <: AbstractFloat
+  @assert length(x) == length(y)
+  tmp = zero(T)
+  for i in eachindex(x)
+    @inbounds tmp += (x[i] - y[i])^2
+  end
+  sqrt(tmp)
+end
+
 # included L2errCalc and H1errCalc as function arguments
 # ofcourse this is only applicable if we have an exact solution
+# along with energy_fine, which acts as a validation sample
+# port later to the Optimization.jl, if it offers anything more
 function optimize!(
-  j::Function,
+  energy::Function,
   θ::Vector{T};
   num_epochs_ADAM = 0,
   α_start_ADAM = 0.2,
   max_epochs_LBFGS = 1000,
-  jfine::Function
-  L2errCalc,
-  H1errCalc) where T
+  energy_fine::Function,
+  L2error::Function,
+  H1error::Function) where T
 
   opt = ParameterSchedulers.Scheduler(Step(λ = α_start_ADAM, γ = 0.2, step_sizes = [100,150,250,250]), Flux.ADAM())
 
   grad_result = DiffResults.GradientResult(θ)
-  j_tape = ReverseDiff.GradientTape(j, θ)
+  j_tape = ReverseDiff.GradientTape(energy, θ)
   compiled_j_tape = ReverseDiff.compile(j_tape)
 
-  history_loss = zeros(Float64, num_epochs_ADAM)
+  history_energy = zeros(Float64, num_epochs_ADAM)
   history_L2error = zeros(Float64, num_epochs_ADAM)
   history_H1error = zeros(Float64, num_epochs_ADAM)
+  history_energy_fine = zeros(Float64, num_epochs_ADAM)
+
+  θ_prev = deepcopy(θ)
+  ϵ = eltype(θ)(1.0e-6)
 
   # ADAM iterations
 
   for i in 1:num_epochs_ADAM
     ReverseDiff.gradient!(grad_result, compiled_j_tape, θ)
     grad = DiffResults.gradient(grad_result)
-    history_loss[i] = DiffResults.value(grad_result)
-    println("loss at epoch (", i-1, "): ", history_loss[i])
+    history_energy[i] = DiffResults.value(grad_result)
+    history_energy_fine[i] = energy_fine(θ)
+    history_L2error[i] = L2error(θ)
+    history_H1error[i] = H1error(θ)
+    println("loss at epoch (", i-1, "): ", history_energy[i])
+    θ_prev .= θ
     Flux.Optimise.update!(opt, θ, grad)
+    if normdiff(θ,θ_prev) < ϵ
+      if i != num_epochs_ADAM
+          num_epochs_ADAM = i
+          resize!(history_energy,i)
+          resize!(history_L2error,i)
+          resize!(history_H1error,i)
+          resize!(history_energy_fine,i)
+      end
+      println("ADAM stuck, jumping to LBFGS, if scheduled!")
+      break
+    end
   end
 
   if max_epochs_LBFGS == 0
-    push!(history_loss, j(θ))
-    println("loss at epoch (", num_epochs, "): ", history_loss[num_epochs+1])
-    return θ, history_loss
+    push!(history_energy, energy(θ))
+    push!(history_energy_fine, energy_fine(θ))
+    push!(history_L2error, L2error(θ))
+    push!(history_H1error, H1error(θ))
+    println("loss at epoch (", num_epochs_ADAM, "): ", history_energy[num_epochs_ADAM+1])
+    return θ, history_energy
   end
 
-  # LBFGS iterations with L2 and H1 errors
+  # LBFGS iterations with energy, L2 and H1 errors over fine MC
+
+  sizehint!(history_energy_fine, num_epochs_ADAM + max_epochs_LBFGS + 1)
+  sizehint!(history_L2error, num_epochs_ADAM + max_epochs_LBFGS + 1)
+  sizehint!(history_H1error, num_epochs_ADAM + max_epochs_LBFGS + 1)
 
   function g!(G, θ)
-    ReverseDiff.gradient!(grad_result, compiled_j_tape, θ)
-    G .= DiffResults.gradient(grad_result)
+    ReverseDiff.gradient!(G, compiled_j_tape, θ)
+    # G .= DiffResults.gradient(grad_result)
   end
 
-  res = Optim.optimize(j, g!, θ, LBFGS(), Optim.Options(iterations=max_epochs_LBFGS, show_trace=true, store_trace=true))
+  function cb(tr) -> begin
+    push!(xs, tr[end].metadata["x"])
+    false
+  end
+
+  res = Optim.optimize(energy, g!, θ, LBFGS(), Optim.Options(callback = cb,iterations=max_epochs_LBFGS, show_trace=true, store_trace=true, extended_trace=true))
 
   θ .= Optim.minimizer(res) # or else final θ is not updated
 
-  history_loss = [history_loss..., [iteration.value for iteration in Optim.trace(res)]...]
+  history_loss = [history_energy..., [iteration.value for iteration in Optim.trace(res)]...]
   return res, history_loss
 end
 
-# for when an analytical solution is available
-struct SimpleTestFEAssistedNNAnalytical{
-  P<:Function,
-  G<:Function,
-  E<:Function,
-  F<:Function}
-
+# for when an analytical solution is available, based on the domain
+# this should be actually associated with Ω and Γ_D
+struct ExactDiriAnalyticalAuxFuncs{P<:Function,G<:Function}
   ϕ::P # support function
   ḡ::G # lifting of dirichlet data
-  u::E # Exact solution
-  f::F # forcing term of Poisson problem
-end
-
-# we want to include MC quadrature here as we want to have the same set of
-# monte carlo quadrature points for comparison
-function SimpleTestFEAssistedNNAnalytical(
-  ϕ::Function,
-  ḡ::Function,
-  u::Function)
-
-  f(x) = -Δ(u,x,0)
-
-  P = typeof(ϕ)
-  G = typeof(ḡ)
-  E = typeof(u)
-  F = typeof(f)
-
-  SimpleTestFEAssistedNNAnalytical{P,G,E,F}(ϕ,ḡ,u,f)
 end
 
 function QuadratureComplex(
@@ -119,8 +141,10 @@ function QuadratureComplex(
   num_cells_per_axis::Int, # same in all axis, later see effects of skewness
   N_Ω_mc::Int,
   N_Γ_mc::Int,
-  N_Ω_mc_fine::Int,
-  N_Γ_mc_fine::Int;
+  N_Ω_mc_fine::Int, # validation set, a little finer
+  N_Γ_mc_fine::Int,
+  N_Ω_mc_test::Int, # test set, very fine
+  N_Γ_mc_test::Int;
   T = Float32)
 
   partition = ntuple(i->num_cells_per_axis,D)
@@ -140,6 +164,11 @@ function QuadratureComplex(
   dΩ_mc_fine = Measure(Ω, quad_Ω_mc_fine)
   dΓ_mc_fine = Measure(Ω, quad_Γ_mc_fine)
 
+  quad_Ω_mc_test = Quadrature(montecarlo,N_Ω_mc_test,T=T)
+  quad_Γ_mc_test = Quadrature(montecarlo,N_Γ_mc_test,T=T)
+  dΩ_mc_test = Measure(Ω, quad_Ω_mc_test)
+  dΓ_mc_test = Measure(Ω, quad_Γ_mc_test)
+
   M = typeof(model)
   O = typeof(Ω)
   B = typeof(Γ)
@@ -147,9 +176,11 @@ function QuadratureComplex(
   M_Γ = typeof(dΓ_mc)
   MF_Ω = typeof(dΩ_mc_fine)
   MF_Γ = typeof(dΓ_mc_fine)
+  MT_Ω = typeof(dΩ_mc_test)
+  MT_Γ = typeof(dΓ_mc_test)
   N = typeof(n̂)
 
-  SimpleTestFEAssistedNNAnalytical{
+  ExactDiriAuxFuncs{
     T,M,O,B,M_Ω,M_Γ,MF_Ω,MF_Γ,N}(model,Ω,Γ,dΩ_mc,dΓ_mc,dΩ_mc_fine,dΓ_mc_fine,n̂)
 end
 
@@ -184,7 +215,7 @@ end
 # precomputed so that we don't repeat them during the tests
 # nn = buildFluxNN(model,Fill(neurons_per_layer,num_hidden_layers),Fill(tanh,num_hidden_layers),1)
 
-function (t::SimpleTestFEAssistedNNAnalytical{T})(input_nn) where T
+function (t::ExactDiriAuxFuncs{T})(input_nn) where T
   u_exact = t.u # better to write a getter
   f = t.f
 
@@ -196,51 +227,103 @@ function (t::SimpleTestFEAssistedNNAnalytical{T})(input_nn) where T
   ϕ_cf = CellField(t.ϕ,t.Ω,ReferenceDomain())
   ḡ_cf = CellField(t.ḡ,t.Ω,ReferenceDomain())
 
-  a(u,v) = ∫(∇(u)⋅∇(v))*dΩ
-  l(v) = ∫(f*v)*dΩ
-  E(v) = 0.5*a(v,v) - l(v)
-
-  a_mc(u,v) = ∫(∇(u)⋅∇(v))*t.dΩ_mc
-  l_mc(v) = ∫(f*v)*t.dΩ_mc
-  E_mc(v) = 0.5*a_mc(v,v) - l_mc(v)
-
-  a_mc_fine(u,v) = ∫(∇(u)⋅∇(v))*t.dΩ_mc_fine
-  l_mc_fine(v) = ∫(f*v)*t.dΩ_mc_fine
-  E_mc_fine(v) = 0.5*a_mc_fine(v,v) - l_mc_fine(v)
-
-  function energy_loss_exact_diri(θ)
+  function assisted_nn(θ)
     nn = dsnn(θ)
     nnfunc = ScalarValuedNNFunction(nn)
     nncf = CellField(nnfunc,t.Ω,ReferenceDomain())
-    nnansatz = nncf * ϕ_cf + ḡ_cf
-    sum(E_mc(nnansatz))
+    nncf * ϕ_cf + ḡ_cf
   end
 
-  function L2error(uh)
+  a_mc(u,v) = ∫(∇(u)⋅∇(v))*t.dΩ_mc
+  l_mc(v) = ∫(f*v)*t.dΩ_mc
+  E_mc(v) = sum(0.5*a_mc(v,v) - l_mc(v))
+
+  a_mc_fine(u,v) = ∫(∇(u)⋅∇(v))*t.dΩ_mc_fine
+  l_mc_fine(v) = ∫(f*v)*t.dΩ_mc_fine
+  E_mc_fine(v) = sum(0.5*a_mc_fine(v,v) - l_mc_fine(v))
+
+  a_mc_test(u,v) = ∫(∇(u)⋅∇(v))*t.dΩ_mc_test
+  l_mc_test(v) = ∫(f*v)*t.dΩ_mc_test
+  E_mc_test(v) = sum(0.5*a_mc_test(v,v) - l_mc_test(v))
+
+  function energy_exact_diri(θ)
+    nnansatz = assisted_nn(θ)
+    E_mc(nnansatz)
+  end
+
+  function energy_fine_exact_diri(θ)
+    nnansatz = assisted_nn(θ)
+    E_mc_fine(nnansatz)
+  end
+
+  function energy_test_exact_diri(θ)
+    nnansatz = assisted_nn(θ)
+    E_mc_test(nnansatz)
+  end
+
+  function L2error(uh::CellField)
     err = uh - u_exact
     sum(∫(err*err)*t.dΩ_mc_fine)
   end
 
-  function H1error(uh)
+  function L2error(θ::Vector)
+    nnansatz = assisted_nn(θ)
+    L2error(nnansatz)
+  end
+
+  function H1error(uh::CellField)
     err = uh - u_exact
     ∇err = ∇(err)
     sum(∫(err*err + ∇err⋅∇err)*t.dΩ_mc_fine)
   end
 
+  function H1error(θ::Vector)
+    nnansatz = assisted_nn(θ)
+    H1error(nnansatz)
+  end
+
+  function validation_errors(θ)
+    nnansatz = assisted_nn(θ)
+    energy_fine_exact_diri(nnansatz), L2error(nnansatz), H1error(nnansatz)
+  end
+
+  function L2error_test(uh::CellField)
+    err = uh - u_exact
+    sum(∫(err*err)*t.dΩ_mc_test)
+  end
+
+  function L2error_test(θ::Vector)
+    nnansatz = assisted_nn(θ)
+    L2error_test(nnansatz)
+  end
+
+  function H1error_test(uh::CellField)
+    err = uh - u_exact
+    ∇err = ∇(err)
+    sum(∫(err*err + ∇err⋅∇err)*t.dΩ_mc_test)
+  end
+
+  function H1error_test(θ::Vector)
+    nnansatz = assisted_nn(θ)
+    H1error_test(nnansatz)
+  end
+
+  function test_errors(θ)
+    nnansatz = assisted_nn(θ)
+    energy_test_exact_diri(nnansatz), L2error_test(nnansatz), H1error_test(nnansatz)
+  end
+
   ucf = CellField(u_exact,t.Ω,ReferenceDomain())
-  energy_optimal = sum(E_mc_fine(ucf))
+  energy_optimal = E_mc_fine(ucf)
   println("optimal energy value = ", energy_optimal)
 
   println("running exact analytical dirichlet enforcement...")
 
-  res_exact_diri, history_loss_exact_diri = optimize!(energy_loss_exact_diri, θ_exact_diri; num_epochs_ADAM=100, α_start_ADAM=0.2, max_epochs_LBFGS=100)
+  res_exact_diri, history_loss_exact_diri = optimize!(energy_exact_diri, θ_exact_diri; num_epochs_ADAM=100, α_start_ADAM=0.2, max_epochs_LBFGS=100)
 
   # results of assisted exact dirichlet enforcement
-  nn_exact_diri = dsnn(θ_exact_diri)
-  nnfunc_exact_diri(x) = nn_exact_diri(get_array(x))[1]
-  nncf_exact_diri = CellField(nnfunc_exact_diri,t.Ω,ReferenceDomain())
-  uh_exact_diri = ϕ_cf*nncf_exact_diri + ḡ_cf
-  rel_energy_exact_diri = sum(E_mc_fine(uh_exact_diri)) - energy_optimal
+  uh_exact_diri = assisted_nn(θ_exact_diri)
+  rel_energy_exact_diri = E_mc_fine(uh_exact_diri) - energy_optimal
   L2err_exact_diri = L2error(uh_exact_diri)
   H1err_exact_diri = H1error(uh_exact_diri)
   results_exact_diri = ApproximationResults(uh_exact_diri, t.Ω, L2err_exact_diri, H1err_exact_diri, rel_energy_exact_diri, res_exact_diri, history_loss_exact_diri)
@@ -248,7 +331,7 @@ function (t::SimpleTestFEAssistedNNAnalytical{T})(input_nn) where T
   results_exact_diri
 end
 
-function (t::SimpleTestFEAssistedNNAnalytical{T})(input_nn, fe_order::Int) where T
+function (t::ExactDiriAuxFuncs{T})(input_nn, fe_order::Int) where T
   u_exact = t.u # better to write a getter
   f = t.f
 
@@ -261,52 +344,103 @@ function (t::SimpleTestFEAssistedNNAnalytical{T})(input_nn, fe_order::Int) where
   V = TestFESpace(t.model,reffe;conformity=:H1,dirichlet_tags="boundary")
   U = TrialFESpace(V,0.0)
 
-  N = 4*fe_order
-  dΩ = Measure(t.Ω,N,T=T)
-  dΓ = Measure(t.Γ,N,T=T)
-
   ϕ_h = interpolate_everywhere(t.ϕ, U)
   ḡ_h = interpolate_everywhere(t.ḡ, U)
 
-  a(u,v) = ∫(∇(u)⋅∇(v))*dΩ
-  l(v) = ∫(f*v)*dΩ
-  E(v) = 0.5*a(v,v) - l(v)
-
-  a_mc(u,v) = ∫(∇(u)⋅∇(v))*t.dΩ_mc
-  l_mc(v) = ∫(f*v)*t.dΩ_mc
-  E_mc(v) = 0.5*a_mc(v,v) - l_mc(v)
-
-  a_mc_fine(u,v) = ∫(∇(u)⋅∇(v))*t.dΩ_mc_fine
-  l_mc_fine(v) = ∫(f*v)*t.dΩ_mc_fine
-  E_mc_fine(v) = 0.5*a_mc_fine(v,v) - l_mc_fine(v)
-
-  # this can be inside the SimpleTestFEAssistedNNAnalytical constructor
-  ucf = CellField(u_exact,t.Ω,ReferenceDomain())
-  energy_optimal = sum(E_mc_fine(ucf))
-  println("optimal energy value = ", energy_optimal)
-
-  function energy_loss_exact_fe_diri(θ)
+  function assisted_nn(θ)
     nn = dsnn(θ)
     nnfunc = ScalarValuedNNFunction(nn)
     nncf = CellField(nnfunc,t.Ω,ReferenceDomain())
-    nnansatz = nncf * ϕ_h + ḡ_h
-    sum(E_mc(nnansatz))
+    nncf * ϕ_h + ḡ_h
   end
 
-  function L2error(uh)
+  a_mc(u,v) = ∫(∇(u)⋅∇(v))*t.dΩ_mc
+  l_mc(v) = ∫(f*v)*t.dΩ_mc
+  E_mc(v) = sum(0.5*a_mc(v,v) - l_mc(v))
+
+  a_mc_fine(u,v) = ∫(∇(u)⋅∇(v))*t.dΩ_mc_fine
+  l_mc_fine(v) = ∫(f*v)*t.dΩ_mc_fine
+  E_mc_fine(v) = sum(0.5*a_mc_fine(v,v) - l_mc_fine(v))
+
+  a_mc_test(u,v) = ∫(∇(u)⋅∇(v))*t.dΩ_mc_test
+  l_mc_test(v) = ∫(f*v)*t.dΩ_mc_test
+  E_mc_test(v) = sum(0.5*a_mc_test(v,v) - l_mc_test(v))
+
+  # this can be inside the SimpleTestFEAssistedNNAnalytical constructor
+  ucf = CellField(u_exact,t.Ω,ReferenceDomain())
+  energy_optimal = E_mc_fine(ucf)
+  println("optimal energy value = ", energy_optimal)
+
+  function energy_exact_diri(θ)
+    nnansatz = assisted_nn(θ)
+    E_mc(nnansatz)
+  end
+
+  function energy_fine_exact_diri(θ)
+    nnansatz = assisted_nn(θ)
+    E_mc_fine(nnansatz)
+  end
+
+  function energy_test_exact_diri(θ)
+    nnansatz = assisted_nn(θ)
+    E_mc_test(nnansatz)
+  end
+
+  function L2error(uh::CellField)
     err = uh - u_exact
     sum(∫(err*err)*t.dΩ_mc_fine)
   end
 
-  function H1error(uh)
+  function L2error(θ::Vector)
+    nnansatz = assisted_nn(θ)
+    L2error(nnansatz)
+  end
+
+  function H1error(uh::CellField)
     err = uh - u_exact
     ∇err = ∇(err)
     sum(∫(err*err + ∇err⋅∇err)*t.dΩ_mc_fine)
   end
 
+  function H1error(θ::Vector)
+    nnansatz = assisted_nn(θ)
+    H1error(nnansatz)
+  end
+
+  function validation_errors(θ)
+    nnansatz = assisted_nn(θ)
+    energy_fine_exact_diri(nnansatz), L2error(nnansatz), H1error(nnansatz)
+  end
+
+  function L2error_test(uh::CellField)
+    err = uh - u_exact
+    sum(∫(err*err)*t.dΩ_mc_test)
+  end
+
+  function L2error_test(θ::Vector)
+    nnansatz = assisted_nn(θ)
+    L2error_test(nnansatz)
+  end
+
+  function H1error_test(uh::CellField)
+    err = uh - u_exact
+    ∇err = ∇(err)
+    sum(∫(err*err + ∇err⋅∇err)*t.dΩ_mc_test)
+  end
+
+  function H1error_test(θ::Vector)
+    nnansatz = assisted_nn(θ)
+    H1error_test(nnansatz)
+  end
+
+  function test_errors(θ)
+    nnansatz = assisted_nn(θ)
+    energy_test_exact_diri(nnansatz), L2error_test(nnansatz), H1error_test(nnansatz)
+  end
+
   println("running exact FE dirichlet enforcement...")
 
-  res_exact_fe_diri, history_loss_exact_fe_diri = optimize!(energy_loss_exact_fe_diri, θ_exact_fe_diri; num_epochs_ADAM=100, α_start_ADAM=0.2, max_epochs_LBFGS=100)
+  res_exact_fe_diri, history_loss_exact_fe_diri = optimize!(energy_exact_fe_diri, θ_exact_fe_diri; num_epochs_ADAM=100, α_start_ADAM=0.2, max_epochs_LBFGS=100)
 
 
   # results of fe assisted exact dirichlet enforcement
@@ -319,23 +453,8 @@ function (t::SimpleTestFEAssistedNNAnalytical{T})(input_nn, fe_order::Int) where
   H1err_exact_fe_diri = H1error(uh_exact_fe_diri)
   results_exact_fe_diri = ApproximationResults(uh_exact_fe_diri, t.Ω, L2err_exact_fe_diri, H1err_exact_fe_diri, rel_energy_exact_fe_diri, res_exact_fe_diri, history_loss_exact_fe_diri)
 
-  # FE with MonteCarlo quadrature
-  op = AffineFEOperator(a_mc,l_mc,U,V)
-  uh_mc = solve(op)
-  rel_energy_uh_mc = sum(E_mc_fine(uh_mc)) - energy_optimal
-  uh_mc_L2error = L2error(uh_mc)
-  uh_mc_H1error = H1error(uh_mc)
-  results_fe_mc = ApproximationResults(uh_mc, t.Ω, uh_mc_L2error, uh_mc_H1error, rel_energy_uh_mc, nothing, zeros(typeof(uh_mc_L2error),0))
 
-  # with Gauss quadrature
-  op = AffineFEOperator(a,l,U,V)
-  uh = solve(op)
-  rel_energy_uh = sum(E_mc_fine(uh)) - energy_optimal
-  uh_L2error = L2error(uh)
-  uh_H1error = H1error(uh)
-  results_fe = ApproximationResults(uh, t.Ω, uh_L2error, uh_H1error, rel_energy_uh, nothing, zeros(typeof(uh_L2error),0))
-
-  results_exact_fe_diri, results_fe_mc, results_fe
+  results_exact_fe_diri
 end
 
 function DeepRitz(nn,quadrature,opt_scheduler)
