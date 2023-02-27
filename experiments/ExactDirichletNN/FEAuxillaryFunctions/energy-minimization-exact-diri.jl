@@ -31,12 +31,17 @@ using ParameterSchedulers
 using Plots
 using DrWatson
 
+# included L2errCalc and H1errCalc as function arguments
+# ofcourse this is only applicable if we have an exact solution
 function optimize!(
   j::Function,
   θ::Vector{T};
   num_epochs_ADAM = 0,
   α_start_ADAM = 0.2,
-  max_epochs_LBFGS = 1000) where T
+  max_epochs_LBFGS = 1000,
+  jfine::Function
+  L2errCalc,
+  H1errCalc) where T
 
   opt = ParameterSchedulers.Scheduler(Step(λ = α_start_ADAM, γ = 0.2, step_sizes = [100,150,250,250]), Flux.ADAM())
 
@@ -45,6 +50,10 @@ function optimize!(
   compiled_j_tape = ReverseDiff.compile(j_tape)
 
   history_loss = zeros(Float64, num_epochs_ADAM)
+  history_L2error = zeros(Float64, num_epochs_ADAM)
+  history_H1error = zeros(Float64, num_epochs_ADAM)
+
+  # ADAM iterations
 
   for i in 1:num_epochs_ADAM
     ReverseDiff.gradient!(grad_result, compiled_j_tape, θ)
@@ -60,7 +69,7 @@ function optimize!(
     return θ, history_loss
   end
 
-  # LBFGS iterations
+  # LBFGS iterations with L2 and H1 errors
 
   function g!(G, θ)
     ReverseDiff.gradient!(grad_result, compiled_j_tape, θ)
@@ -77,65 +86,49 @@ end
 
 # for when an analytical solution is available
 struct SimpleTestFEAssistedNNAnalytical{
-  T,
-  M,
-  O<:Triangulation,
-  B<:BoundaryTriangulation,
   P<:Function,
   G<:Function,
   E<:Function,
-  F<:Function,
-  M_Ω,
-  M_Γ,
-  MF_Ω,
-  MF_Γ}
+  F<:Function}
 
-  model::M
-  Ω::O
-  Γ::B
   ϕ::P # support function
   ḡ::G # lifting of dirichlet data
   u::E # Exact solution
   f::F # forcing term of Poisson problem
-  dΩ_mc::M_Ω
-  dΓ_mc::M_Γ
-  dΩ_mc_fine::MF_Ω
-  dΓ_mc_fine::MF_Γ
 end
 
 # we want to include MC quadrature here as we want to have the same set of
 # monte carlo quadrature points for comparison
 function SimpleTestFEAssistedNNAnalytical(
-  domain::Tuple,
-  num_cells_per_axis::Int, # same in all axis, later see effects of skewness
   ϕ::Function,
   ḡ::Function,
-  u::Function,
-  total_N_Ω_mc::Int,
-  total_N_Γ_mc::Int,
+  u::Function)
+
+  f(x) = -Δ(u,x,0)
+
+  P = typeof(ϕ)
+  G = typeof(ḡ)
+  E = typeof(u)
+  F = typeof(f)
+
+  SimpleTestFEAssistedNNAnalytical{P,G,E,F}(ϕ,ḡ,u,f)
+end
+
+function QuadratureComplex(
+  domain::Tuple,
+  num_cells_per_axis::Int, # same in all axis, later see effects of skewness
+  N_Ω_mc::Int,
+  N_Γ_mc::Int,
   N_Ω_mc_fine::Int,
   N_Γ_mc_fine::Int;
   T = Float32)
-
-  # we have to maintain the total number of quadrature points same
-  # we assume Cartesian meshes on rectangular domains
-  D = length(domain) ÷ 2
-  total_num_cells = num_cells_per_axis^D
-  num_Γ_partitions = 2*D*num_cells_per_axis^(D-1)
-  N_Ω_mc = total_N_Ω_mc ÷ total_num_cells
-  N_Γ_mc = total_N_Γ_mc ÷ num_Γ_partitions
-
-  println("number of MC points per cell in Ω: ", N_Ω_mc)
-  println("number of MC points per cell in Γ: ", N_Γ_mc)
-
-  f(x) = -Δ(u,x,0)
 
   partition = ntuple(i->num_cells_per_axis,D)
   model = CartesianDiscreteModel(domain,partition)
 
   Ω = Triangulation(model)
   Γ = BoundaryTriangulation(model)
-  # n̂ = get_normal_vector(Γ)
+  n̂ = get_normal_vector(Γ)
 
   quad_Ω_mc = Quadrature(montecarlo,N_Ω_mc,T=T)
   quad_Γ_mc = Quadrature(montecarlo,N_Γ_mc,T=T)
@@ -150,21 +143,17 @@ function SimpleTestFEAssistedNNAnalytical(
   M = typeof(model)
   O = typeof(Ω)
   B = typeof(Γ)
-  P = typeof(ϕ)
-  G = typeof(ḡ)
-  E = typeof(u)
-  F = typeof(f)
   M_Ω = typeof(dΩ_mc)
   M_Γ = typeof(dΓ_mc)
   MF_Ω = typeof(dΩ_mc_fine)
   MF_Γ = typeof(dΓ_mc_fine)
+  N = typeof(n̂)
 
   SimpleTestFEAssistedNNAnalytical{
-    T,M,O,B,P,G,E,F,M_Ω,M_Γ,MF_Ω,MF_Γ}(
-      model,Ω,Γ,ϕ,ḡ,u,f,dΩ_mc,dΓ_mc,dΩ_mc_fine,dΓ_mc_fine)
+    T,M,O,B,M_Ω,M_Γ,MF_Ω,MF_Γ,N}(model,Ω,Γ,dΩ_mc,dΓ_mc,dΩ_mc_fine,dΓ_mc_fine,n̂)
 end
 
-# good to have included the start neural network and end θ
+# good to have the L2 and H1 error history as well
 struct ApproximationResults{
   F<:AbstractFloat, U<:CellField, T<:Triangulation, R}
 
@@ -415,16 +404,7 @@ total_N_Γ_mc = 32*32
 N_Ω_mc_fine = 1000
 N_Γ_mc_fine = 200
 
-assisted_nn = SimpleTestFEAssistedNNAnalytical(domain,
-                                               num_cells_per_axis,
-                                               ϕ_2,
-                                               g,
-                                               u,
-                                               total_N_Ω_mc,
-                                               total_N_Γ_mc,
-                                               N_Ω_mc_fine,
-                                               N_Γ_mc_fine,
-                                               T = Float32)
+assisted_nn
 
 neurons_per_layer = 10
 num_hidden_layers = 2
@@ -434,35 +414,6 @@ results_exact_1 = assisted_nn(nn)
 results_1_order1 = assisted_nn(nn,1)
 results_1_order2 = assisted_nn(nn,2)
 
-# -2.467401217467604 optimal
-# -2.421063 exact
-# -2.401769 order = 1
-# -2.421071 order = 2
-
-# results_exact_1
-# RelEnergyError = 0.04437006178127323
-# L2error = 0.0008806152954856326
-# H1error = 0.08926695768827593
-
-# results_1_order_1
-# RelEnergyError = 0.06719295919593371
-# L2error = 0.0008117063371020501
-# H1error = 0.13589289528047527
-## just FE
-# RelEnergyError = 0.03145152414793184
-# L2error = 5.761179174049499e-5
-# H1error = 0.06366642410117257
-
-# results_1_order_2
-# RelEnergyError = 0.04437164141198968
-# L2error = 0.0008804391945413062
-# H1error = 0.08927387587443178
-## just FE
-# RelEnergyError = 0.0019011447392509595
-# L2error = 4.114138333654771e-5
-# H1error = 0.035314048226503365
-
-
 domain = (0.,1.,0.,1.)
 num_cells_per_axis = 8
 total_N_Ω_mc = 64*64
@@ -470,48 +421,12 @@ total_N_Γ_mc = 32*32
 N_Ω_mc_fine = 1000
 N_Γ_mc_fine = 200
 
-assisted_nn = SimpleTestFEAssistedNNAnalytical(domain,
-                                               num_cells_per_axis,
-                                               ϕ_2,
-                                               g,
-                                               u,
-                                               total_N_Ω_mc,
-                                               total_N_Γ_mc,
-                                               N_Ω_mc_fine,
-                                               N_Γ_mc_fine,
-                                               T = Float32)
+assisted_nn
 
 results_exact_2 = assisted_nn(nn)
 results_2_order1 = assisted_nn(nn,1)
 results_2_order2 = assisted_nn(nn,2)
 
-# -2.4674012174676054 optimal
-# -2.428566 exact
-# -2.395815 order = 1
-# -2.428551 order = 2
-
-# results_exact_2
-# RelEnergyError = 0.04385783889149719
-# L2error = 0.0008597534399854902
-# H1error = 0.0890875770605009
-
-# results_2_order_1
-# RelEnergyError = 0.06761426020298122
-# L2error = 0.0008115987763592946
-# H1error = 0.13503589989534678
-## just FE
-# RelEnergyError = 0.03188432780565087
-# L2error = 5.788509215725107e-5
-# H1error = 0.06280779022681278
-
-# results_2_order_2
-# RelEnergyError = 0.043860808890928915
-# L2error = 0.0008596351743822517
-# H1error = 0.08908847022799435
-## just FE
-# RelEnergyError = 0.04047740016272838
-# L2error = 8.733277927746711e-5
-# H1error = 0.081275671694262
 
 # possible causes higher quadratre requirement due to product
 # higher nn architecture due compensate for ϕ, even the exact case
