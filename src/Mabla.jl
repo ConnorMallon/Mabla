@@ -52,6 +52,15 @@ include("FENNs/MablaTypes.jl")
 
 include("FENNs/LossFunctionals.jl")
 export GenericPINNLoss
-export NNLoss 
+export NNLoss
+
+include("FENNs/TestingTools.jl")
+export normdiff
+export AnalyticalExactDiriAuxFuncs
+export ScalarValuedNNFunction
+export ComputationalDomain
+export QuadratureComplex
+export ApproximationResults
+export LossComplex
 
 end
