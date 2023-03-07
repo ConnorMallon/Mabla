@@ -34,14 +34,6 @@ using ParameterSchedulers
 using Plots
 using DrWatson
 
-function normdiff(x::Vector{T},y::Vector{T}) where T <: AbstractFloat
-  @assert length(x) == length(y)
-  tmp = zero(T)
-  for i in eachindex(x)
-    @inbounds tmp += (x[i] - y[i])^2
-  end
-  sqrt(tmp)
-end
 
 function optimize!(
   energy::Function, # energy loss
@@ -116,6 +108,7 @@ function optimize!(
     # G .= DiffResults.gradient(grad_result)
   end
 
+  # callback function to get various errors in real-time
   function cb(tr)
     θ_epoch = tr[end].metadata["x"]
     energy_validation, L2err, H1err = validation_errors(θ_epoch)
@@ -135,25 +128,15 @@ function optimize!(
   return history_loss, history_energy_validation, history_L2error, history_H1error
 end
 
-struct AnalyticalExactDiriAuxFuncs{P<:Function,G<:Function}
-  ϕ::P # support function
-  ḡ::G # lifting of dirichlet data
-end
-
-# we want a function in return and not an object
-function ScalarValuedNNFunction(nn)
-  nnfunc(x) = nn(get_array(x))[1]
-  nnfunc
-end
-
 struct DirichletAssistedNN{
   D<:Optimisers.Restructure,
   P<:CellField,
   G<:CellField}
 
   dsnn::D
-  ϕ_cf::P # these can be even _h, chose a CellField for generality
-  ḡ_cf::G
+  ϕ::P # these can be even _h, chose a CellField for generality
+  ḡ::G
+  Ω::Gridap.BodyFittedTriangulation
 end
 # the to-be constructor should be based on our Exact imposition strategy
 
@@ -162,109 +145,36 @@ end
 function DirichletAssistedNN(
   dsnn::Optimisers.Restructure,
   Φ::AnalyticalExactDiriAuxFuncs,
-  Ω::Triangulation,
-  p::Int)
+  domain::ComputationalDomain,
+  num_fe_cells_per_axis::Int,
+  Φ_approx_fe_order::Int)
 
-  if p == Inf
+  model_Φ = domain(num_fe_cells_per_axis)
+  Ω = Triangulation(model_Φ)
+  if Φ_approx_fe_order == -1
     ϕ_cf = CellField(Φ.ϕ,Ω)
     ḡ_cf = CellField(Φ.ḡ,Ω)
-    return new(dsnn,ϕ_cf,ḡ_cf)
+    return DirichletAssistedNN(dsnn,ϕ_cf,ḡ_cf,Ω)
   else
-    reffe = ReferenceFE(lagrangian,Float64,p)
-    V = TestFESpace(Ω.model,reffe;conformity=:H1,dirichlet_tags="boundary")
+    reffe = ReferenceFE(lagrangian,Float64,Φ_approx_fe_order)
+    V = TestFESpace(model_Φ,reffe;conformity=:H1,dirichlet_tags="boundary")
     U = TrialFESpace(V,0.0)
     # better to use just interpolate as Ω might not be conformal with the
     # original boundary of the domain being considered
     ϕ_h = interpolate_everywhere(Φ.ϕ, U)
     ḡ_h = interpolate_everywhere(Φ.ḡ, U)
-    return DirichletAssistedNN(dsnn,ϕ_h,ḡ_h)
+    return DirichletAssistedNN(dsnn,ϕ_h,ḡ_h,Ω)
   end
 end
 
 function (ednn::DirichletAssistedNN)(θ)
   nn = ednn.dsnn(θ)
   nnfunc = ScalarValuedNNFunction(nn)
-  nncf = CellField(nnfunc,ednn.Ω)
-  nncf * ednn.ϕ_cf + ednn.ḡ_cf
-end
-
-struct QuadratureComplex{T,O,B,M_Ω,M_Γ,MF_Ω,MF_Γ,MT_Ω,MT_Γ,N}
-  Ω::O
-  Γ::B
-  dΩ_mc::M_Ω
-  dΓ_mc::M_Γ
-  dΩ_mc_fine::MF_Ω
-  dΓ_mc_fine::MF_Γ
-  dΩ_mc_test::MT_Ω
-  dΓ_mc_test::MT_Γ
-  n̂::N
-end
-
-function QuadratureComplex(
-  Ω::Triangulation,
-  Γ::BoundaryTriangulation,
-  n̂::CellField,
-  N_Ω_mc::Int,
-  N_Γ_mc::Int,
-  N_Ω_mc_fine::Int, # validation set, a little finer
-  N_Γ_mc_fine::Int,
-  N_Ω_mc_test::Int, # test set, very fine, used at the end
-  N_Γ_mc_test::Int;
-  T = Float32)
-
-  quad_Ω_mc = Quadrature(montecarlo,N_Ω_mc,T=T)
-  quad_Γ_mc = Quadrature(montecarlo,N_Γ_mc,T=T)
-  dΩ_mc = Measure(Ω, quad_Ω_mc)
-  dΓ_mc = Measure(Γ, quad_Γ_mc)
-
-  quad_Ω_mc_fine = Quadrature(montecarlo,N_Ω_mc_fine,T=T)
-  quad_Γ_mc_fine = Quadrature(montecarlo,N_Γ_mc_fine,T=T)
-  dΩ_mc_fine = Measure(Ω, quad_Ω_mc_fine)
-  dΓ_mc_fine = Measure(Ω, quad_Γ_mc_fine)
-
-  quad_Ω_mc_test = Quadrature(montecarlo,N_Ω_mc_test,T=T)
-  quad_Γ_mc_test = Quadrature(montecarlo,N_Γ_mc_test,T=T)
-  dΩ_mc_test = Measure(Ω, quad_Ω_mc_test)
-  dΓ_mc_test = Measure(Ω, quad_Γ_mc_test)
-
-  O = typeof(Ω)
-  B = typeof(Γ)
-  M_Ω = typeof(dΩ_mc)
-  M_Γ = typeof(dΓ_mc)
-  MF_Ω = typeof(dΩ_mc_fine)
-  MF_Γ = typeof(dΓ_mc_fine)
-  MT_Ω = typeof(dΩ_mc_test)
-  MT_Γ = typeof(dΓ_mc_test)
-  N = typeof(n̂)
-
-  QuadratureComplex{
-    T,O,B,M_Ω,M_Γ,MF_Ω,MF_Γ,MT_Ω,MT_Γ,N}(
-      Ω,Γ,dΩ_mc,dΓ_mc,dΩ_mc_fine,dΓ_mc_fine,dΩ_mc_test,dΓ_mc_test,n̂)
-end
-
-struct ApproximationResults{
-  F<:AbstractFloat, U<:CellField, T<:Triangulation}
-
-  uh::U
-  Ω::T
-  θ_init::Vector{F}
-  θ::Vector{F}
-  energy_optimal::Float64
-  history_energy::Vector{Float64}
-  history_energy_validation::Vector{Float64}
-  history_L2error::Vector{Float64}
-  history_H1error::Vector{Float64}
-end
-
-# for the loss complex we have to divide it into 3 generic parts
-# train loss, validation loss, auxillary errors like L2 or H1
-# and then test error, auxillary errors come under test but we are
-# going to include them into validation case
-# all these are functions of flattened parameter vector, θ
-struct LossComplex{L<:Function,V<:Function,T<:Function}
-  loss::L
-  validation_loss::V
-  test_loss::T
+  # nncf = CellField(nnfunc,ednn.Ω)
+  # nncf * ednn.ϕ_cf + ednn.ḡ_cf
+  assisted_nn(x) = nnfunc(x) * ednn.ϕ(x) + ednn.ḡ(x)
+  assisted_nn_cf = CellField(assisted_nn,ednn.Ω)
+  assisted_nn_cf
 end
 
 function LossComplexManufacturedSolEnergyMin(
@@ -272,7 +182,7 @@ function LossComplexManufacturedSolEnergyMin(
   u_exact::Function,
   quad::QuadratureComplex)
 
-  f(x) = -∇(u_exact,x,0)
+  f(x) = -Δ(u_exact,x,0)
   a(u,v,dΩ) = ∫(∇(u)⋅∇(v))*dΩ
   l(v,dΩ) = ∫(f*v)*dΩ
   E(v,dΩ) = sum(0.5*a(v,v,dΩ) - l(v,dΩ))
@@ -355,18 +265,32 @@ function LossComplexManufacturedSolEnergyMin(
   energy_optimal, LossComplex(energy_exact_diri,validation_losses,test_losses)
 end
 
+
+# what are aspects we want modify to test and what do we want to keep fixed
+# domain is fixed
+# quad is fixed
+# input_nn to test for various initilizations and architectures
+# fe_order to change and see the effects
+# various Φ support functions
+# various exact solutions
+
+# struct ExactDiriNNTest
+# end
+
 function ExactDiriNNTest(
   input_nn::Flux.Chain,
-  diriauxfuncs::AnalyticalExactDiriAuxFuncs,
+  Φ::AnalyticalExactDiriAuxFuncs,
   u_exact::Function,
   quad::QuadratureComplex,
+  domain::ComputationalDomain,
+  num_fe_cells_per_axis::Int,
   fe_order::Int)
 
   θ,dsnn = Flux.destructure(input_nn)
   θ_init = deepcopy(θ)
   θ_exact_diri = deepcopy(θ)
 
-  ednn = DirichletAssistedNN(dsnn,diriauxfuncs,Ω,fe_order)
+  ednn = DirichletAssistedNN(dsnn,Φ,domain,num_fe_cells_per_axis,fe_order)
   energy_optimal, losscomplex = LossComplexManufacturedSolEnergyMin(ednn,u_exact,quad)
 
   history_energy, history_L2error, history_H1error, history_energy_validation = optimize!(losscomplex.loss, losscomplex.validation_loss,θ_exact_diri; num_epochs_ADAM=200, α_start_ADAM=0.2, max_epochs_LBFGS=1500)
@@ -374,7 +298,7 @@ function ExactDiriNNTest(
   uh = ednn(θ_exact_diri)
 
 
-  approx_result = ApproximationResults(uh,
+  approx_results = ApproximationResults(uh,
                                        quad.Ω,
                                        θ_init,
                                        θ_exact_diri,
@@ -384,26 +308,8 @@ function ExactDiriNNTest(
                                        history_L2error,
                                        history_H1error)
 
-  approx_result
+  approx_results
 end
-
-struct ComputationalDomain{D}
-  domain::NTuple
-  function ComputationalDomain(domain::NTuple{L,T}) where {L,T<:Real}
-    @assert iseven(L)
-    new{L÷2}(domain)
-  end
-end
-
-function (gendomain::ComputationalDomain{D})(num_cells_per_axis::Int) where D
-  partition = ntuple(i->num_cells_per_axis,D)
-  model = CartesianDiscreteModel(gendomain.domain,partition)
-  Ω = Triangulation(model)
-  Γ = BoundaryTriangulation(model)
-  n̂ = get_normal_vector(Γ)
-  model,Ω, Γ, n̂
-end
-
 
 # for rectangular domain distance function is like a pyramid
 # but it doesn't have to be a distance function to support the neural network
@@ -418,31 +324,28 @@ end
 # let's start with 1D
 
 domain = ComputationalDomain((0,1))
-num_cells_per_axis = 4
+quad_cells_per_axis = 1
 
-model, Ω, Γ, n̂ = domain(num_cells_per_axis)
+model_quad = domain(quad_cells_per_axis)
+Ω_quad = Triangulation(model_quad)
+Γ_quad = BoundaryTriangulation(model_quad)
+n̂_quad = get_normal_vector(Γ_quad)
 
-n_cells = num_cells(model)
+# now the quadrature is on the full domain cell and the Dirichlet
+# assited neural network is evaluated as a function this is expensive
+# but being done to perform fair comparisons
 
-# we can have a dictionary of mapping between num_cells_per_axis and
-# and the number of montecarlo points, user provided, of course changes
-# for each dimension, assuming equipartitions
-
-# what if we pass the Dirichlet enforced NN as a function rather than
-# so we have same quadrature for all the cases
-num_cells_to_num_mc_points = Dict{Int,NTuple{6,Int}}(
-  2 => (75,2,100,2,200,2),
-  4 => (50,2,75,2,150,2),
-
-)
-
-ϕ_1(x) = x[1]*(1-x[1])
-ϕ_2(x) = sin(π*x[1])
+# ϕ_1(x) = x[1]*(1-x[1])
+ϕ(x) = sin(π*x[1])
 u(x) = sin(2*π*x[1])
 g(x) = 0.0
 
-neurons_per_layer = 10
+neurons_per_layer = 5
 num_hidden_layers = 2
-nn = buildFluxNN(model,Fill(neurons_per_layer,num_hidden_layers),Fill(tanh,num_hidden_layers),1)
+nn = buildFluxNN(model_quad,Fill(neurons_per_layer,num_hidden_layers),Fill(tanh,num_hidden_layers),1)
+θ,dsnn = Optimisers.destructure(nn)
 
-quad = QuadratureComplex(Ω,Γ,n̂,N_Ω_mc,N_Γ_mc,N_Ω_mc_fine,N_Γ_mc_fine,N_Ω_mc_test,N_Γ_mc_test)
+num_fe_cells_per_axis = 2
+quad = QuadratureComplex(Ω_quad,Γ_quad,n̂_quad,100,2,200,2,500,2,T=Float64)
+Φ = AnalyticalExactDiriAuxFuncs(ϕ,g)
+approx_results = ExactDiriNNTest(nn,Φ,u,quad,domain,num_fe_cells_per_axis,-1)
