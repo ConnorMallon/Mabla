@@ -60,7 +60,8 @@ export AnalyticalExactDiriAuxFuncs
 export ScalarValuedNNFunction
 export ComputationalDomain
 export QuadratureComplex
-export ApproximationResults
+export EnergyApproxResultsDiriEnforced
+export ApproximationResultsWithBCsLosses
 export LossComplex
 
 end

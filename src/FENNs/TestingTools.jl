@@ -1,3 +1,5 @@
+using Gridap.ReferenceFEs
+
 function normdiff(x::Vector{T},y::Vector{T}) where T <: AbstractFloat
   @assert length(x) == length(y)
   tmp = zero(T)
@@ -86,7 +88,7 @@ function QuadratureComplex(
       Ω,Γ,dΩ_mc,dΓ_mc,dΩ_mc_fine,dΓ_mc_fine,dΩ_mc_test,dΓ_mc_test,n̂)
 end
 
-struct EnergyApproximationResultsWOBCsLosses{
+struct EnergyApproxResultsDiriEnforced{
   F<:AbstractFloat, U<:CellField, T<:Triangulation}
 
   uh::U
@@ -95,13 +97,20 @@ struct EnergyApproximationResultsWOBCsLosses{
   θ::Vector{F}
   loss_optimal::Float64
   history_loss::Vector{Float64}
+  history_g_norm::Vector{Float64}
   history_loss_validation::Vector{Float64}
   history_L2error::Vector{Float64}
   history_H1error::Vector{Float64}
+  final_loss_test::Float64
+  final_L2err_test::Float64
+  final_H1err_test::Float64
+  history_ADAM_epochs::Vector{NTuple{2,Int}}
+  history_LBFGS_epochs::Vector{NTuple{2,Int}}
+  total_num_epochs::Int
 end
 
 # this is when exact boundary imposition is not considered
-struct ApproximationResultsWithBCsLosses{
+struct ApproxResultsWithBCsLosses{
   F<:AbstractFloat, U<:CellField, T<:Triangulation}
 
   uh::U
@@ -127,6 +136,6 @@ end
 # all these are functions of flattened parameter vector, θ
 struct LossComplex{L<:Function,V<:Function,T<:Function}
   loss::L
-  validation_loss::V
-  test_loss::T
+  validation_losses::V
+  test_losses::T
 end
