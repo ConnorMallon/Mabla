@@ -12,9 +12,6 @@ We can check how things change based on refinement of the grid
 and the neural network depth and width, and the order FE which we
 are projecting to.
 
-For testing to be uniform, for given quadrature points and neural network
-to start with we would like to compare between various approaches
-
 We can also test the function approximation case and play around with the
 initialization of the neural network
 =#
@@ -115,31 +112,10 @@ function optimize!(
 
   # LBFGS iterations with energy, L2 and H1 errors over fine MC
 
-  # have to check if we can use DiffResults to use the value
-  # https://julianlsolvers.github.io/Optim.jl/stable/#user/tipsandtricks/
-  # we can consider having fg! and using Optim.only_fg!(fg!)
   function g!(G, θ)
     ReverseDiff.gradient!(G, compiled_j_tape, θ)
-    # G .= DiffResults.gradient(grad_result)
   end
 
-  # somehow this doesn't produce the same result as the above!
-  # function fg!(F, G, θ)
-  #   if G === nothing && F !== nothing
-  #     F = loss(θ)
-  #   elseif G !== nothing
-  #     ReverseDiff.gradient!(grad_result, compiled_j_tape, θ)
-  #     G .= DiffResults.gradient(grad_result)
-  #     if F !== nothing
-  #       F = DiffResults.value(grad_result)
-  #     end
-  #   end
-  # end
-
-  # callback function to get various errors in real-time
-  # if this is expensive we can do it for every 5-10 epochs
-  # there is no option for now in Optim so we have to do it
-  # ourselves inside the callback function!
   function cb(tr)
     t = tr[end]
     θ_epoch = t.metadata["x"]
@@ -151,8 +127,6 @@ function optimize!(
     false # for now we don't stop the optimization process based onto
     # the validation errors
   end
-
-  # res = Optim.optimize(Optim.only_fg!(fg!), θ, LBFGS(), Optim.Options(callback = cb,iterations = max_epochs_LBFGS, show_trace=false, store_trace=true, extended_trace=true))
 
   res = Optim.optimize(loss, g!, θ, LBFGS(), Optim.Options(callback = cb,iterations = max_epochs_LBFGS, show_trace=false, store_trace=true, extended_trace=true))
 
@@ -182,10 +156,7 @@ struct DirichletAssistedNN{
   ḡ::G
   Ω::T
 end
-# the to-be constructor should be based on our Exact imposition strategy
 
-# this function is an artifact combining usage of analytical auxillary
-# functions and their nodal projection onto requested FESpace
 function DirichletAssistedNN(
   dsnn::Optimisers.Restructure,
   Φ::AnalyticalExactDiriAuxFuncs,
@@ -400,18 +371,6 @@ function LossComplexManufacturedSolEnergyMin(
   energy_optimal, LossComplex(energy_exact_diri,validation_losses,test_losses)
 end
 
-
-# what are aspects we want modify to test and what do we want to keep fixed
-# domain is fixed
-# quad is constructed for various refinements of interest
-# input_nn to test for various initilizations and architectures
-# fe_order to change and see the effects
-# various Φ support functions
-# various exact solutions
-
-# struct ExactDiriNNTest
-# end
-
 function ExactDiriNNEnergyTest(
   input_nn::Flux.Chain,
   Φ::AnalyticalExactDiriAuxFuncs,
@@ -514,10 +473,6 @@ model = domain(num_cells_per_axis)
 Γ = BoundaryTriangulation(model)
 n̂ = get_normal_vector(Γ)
 
-# now the quadrature is on the full domain cell and the Dirichlet
-# assited neural network is evaluated as a function this is expensive
-# but being done to perform fair comparisons
-
 # ϕ_1(x) = x[1]*(1-x[1])
 # ϕ(x) = sin(π*x[1])
 # u(x) = sin(2*π*x[1])
@@ -538,4 +493,3 @@ _,dsnn = Optimisers.destructure(nn)
 quad = QuadratureComplex(Ω,Γ,n̂,300,2,400,2,1000,2,T=Float32)
 Φ = AnalyticalExactDiriAuxFuncs(ϕ,g)
 @time approx_results = ExactDiriNNFunctionApproxTest(nn,Φ,u,quad,-1)
-
