@@ -34,6 +34,7 @@ using ParameterSchedulers
 using Plots
 using DrWatson
 using LinearAlgebra
+using UnicodePlots
 
 function optimize!(
   loss::Function, # energy loss
@@ -122,6 +123,19 @@ function optimize!(
     # G .= DiffResults.gradient(grad_result)
   end
 
+  # somehow this doesn't produce the same result as the above!
+  # function fg!(F, G, θ)
+  #   if G === nothing && F !== nothing
+  #     F = loss(θ)
+  #   elseif G !== nothing
+  #     ReverseDiff.gradient!(grad_result, compiled_j_tape, θ)
+  #     G .= DiffResults.gradient(grad_result)
+  #     if F !== nothing
+  #       F = DiffResults.value(grad_result)
+  #     end
+  #   end
+  # end
+
   # callback function to get various errors in real-time
   # if this is expensive we can do it for every 5-10 epochs
   # there is no option for now in Optim so we have to do it
@@ -137,6 +151,8 @@ function optimize!(
     false # for now we don't stop the optimization process based onto
     # the validation errors
   end
+
+  # res = Optim.optimize(Optim.only_fg!(fg!), θ, LBFGS(), Optim.Options(callback = cb,iterations = max_epochs_LBFGS, show_trace=false, store_trace=true, extended_trace=true))
 
   res = Optim.optimize(loss, g!, θ, LBFGS(), Optim.Options(callback = cb,iterations = max_epochs_LBFGS, show_trace=false, store_trace=true, extended_trace=true))
 
@@ -517,8 +533,9 @@ g(x) = 0.5 - x[1]
 neurons_per_layer = 3
 num_hidden_layers = 1
 nn = buildFluxNN(model,Fill(neurons_per_layer,num_hidden_layers),Fill(tanh,num_hidden_layers),1)
-θ,dsnn = Optimisers.destructure(nn)
+_,dsnn = Optimisers.destructure(nn)
 
 quad = QuadratureComplex(Ω,Γ,n̂,300,2,400,2,1000,2,T=Float32)
 Φ = AnalyticalExactDiriAuxFuncs(ϕ,g)
 @time approx_results = ExactDiriNNFunctionApproxTest(nn,Φ,u,quad,-1)
+
