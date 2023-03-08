@@ -63,5 +63,7 @@ export QuadratureComplex
 export EnergyApproxResultsDiriEnforced
 export ApproximationResultsWithBCsLosses
 export LossComplex
+export ExactDiriNNFunctionApproxTest
+export ExactDiriNNEnergyTest
 
 end

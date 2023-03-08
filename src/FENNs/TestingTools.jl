@@ -311,7 +311,7 @@ function LossComplexFunctionApprox(
   u_exact::Function,
   quad::QuadratureComplex)
 
-  function L2loss(uh::CellField)
+  function L2loss(uh::Gridap.CellData.CellField)
     err = uh - u_exact
     sum(∫(err*err)*quad.dΩ_mc)
   end
@@ -321,7 +321,7 @@ function LossComplexFunctionApprox(
     L2loss(nnansatz)
   end
 
-  function L2loss_validation(uh::CellField)
+  function L2loss_validation(uh::Gridap.CellData.CellField)
     err = uh - u_exact
     sum(∫(err*err)*quad.dΩ_mc_fine)
   end
@@ -331,7 +331,7 @@ function LossComplexFunctionApprox(
     L2loss_validation(nnansatz)
   end
 
-  function L2error(uh::CellField)
+  function L2error(uh::Gridap.CellData.CellField)
     err = uh - u_exact
     sum(∫(err*err)*quad.dΩ_mc_fine)
   end
@@ -341,7 +341,7 @@ function LossComplexFunctionApprox(
     L2error(nnansatz)
   end
 
-  function H1error(uh::CellField)
+  function H1error(uh::Gridap.CellData.CellField)
     err = uh - u_exact
     ∇err = ∇(err)
     sum(∫(err*err + ∇err⋅∇err)*quad.dΩ_mc_fine)
@@ -357,7 +357,7 @@ function LossComplexFunctionApprox(
     L2loss_validation(nnansatz), L2error(nnansatz), H1error(nnansatz)
   end
 
-  function L2loss_test(uh::CellField)
+  function L2loss_test(uh::Gridap.CellData.CellField)
     err = uh - u_exact
     sum(∫(err*err)*quad.dΩ_mc_test)
   end
@@ -367,7 +367,7 @@ function LossComplexFunctionApprox(
     L2loss_test(nnansatz)
   end
 
-  function L2error_test(uh::CellField)
+  function L2error_test(uh::Gridap.CellData.CellField)
     err = uh - u_exact
     sum(∫(err*err)*quad.dΩ_mc_test)
   end
@@ -377,7 +377,7 @@ function LossComplexFunctionApprox(
     L2error_test(nnansatz)
   end
 
-  function H1error_test(uh::CellField)
+  function H1error_test(uh::Gridap.CellData.CellField)
     err = uh - u_exact
     ∇err = ∇(err)
     sum(∫(err*err + ∇err⋅∇err)*quad.dΩ_mc_test)
@@ -433,7 +433,7 @@ function LossComplexManufacturedSolEnergyMin(
     E_mc_test(nnansatz)
   end
 
-  function L2error(uh::CellField)
+  function L2error(uh::Gridap.CellData.CellField)
     err = uh - u_exact
     sum(∫(err*err)*quad.dΩ_mc_fine)
   end
@@ -443,7 +443,7 @@ function LossComplexManufacturedSolEnergyMin(
     L2error(nnansatz)
   end
 
-  function H1error(uh::CellField)
+  function H1error(uh::Gridap.CellData.CellField)
     err = uh - u_exact
     ∇err = ∇(err)
     sum(∫(err*err + ∇err⋅∇err)*quad.dΩ_mc_fine)
@@ -459,7 +459,7 @@ function LossComplexManufacturedSolEnergyMin(
     E_mc_fine(nnansatz), L2error(nnansatz), H1error(nnansatz)
   end
 
-  function L2error_test(uh::CellField)
+  function L2error_test(uh::Gridap.CellData.CellField)
     err = uh - u_exact
     sum(∫(err*err)*quad.dΩ_mc_test)
   end
@@ -469,7 +469,7 @@ function LossComplexManufacturedSolEnergyMin(
     L2error_test(nnansatz)
   end
 
-  function H1error_test(uh::CellField)
+  function H1error_test(uh::Gridap.CellData.CellField)
     err = uh - u_exact
     ∇err = ∇(err)
     sum(∫(err*err + ∇err⋅∇err)*quad.dΩ_mc_test)
