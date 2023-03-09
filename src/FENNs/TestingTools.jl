@@ -306,7 +306,7 @@ function (ednn::DirichletAssistedNN)(θ)
 end
 
 # this is the place where ModelingToolkit.jl can be useful
-function LossComplexFunctionApprox(
+function LossComplexExactDiriFunctionApprox(
   ednn::DirichletAssistedNN,
   u_exact::Function,
   quad::QuadratureComplex)
@@ -541,7 +541,7 @@ function ExactDiriNNFunctionApproxTest(
   θ_exact_diri = deepcopy(θ)
 
   ednn = DirichletAssistedNN(dsnn,Φ,quad,fe_order)
-  exact_value, losscomplex = LossComplexFunctionApprox(ednn,u_exact,quad)
+  exact_value, losscomplex = LossComplexExactDiriFunctionApprox(ednn,u_exact,quad)
 
   history_loss, history_g_norm, history_loss_validation, history_L2error, history_H1error, history_ADAM_epochs, history_LBFGS_epochs, total_num_epochs = optimize!(losscomplex.loss, losscomplex.validation_losses,θ_exact_diri; num_epochs_ADAM=50, α_start_ADAM=0.1, max_epochs_LBFGS=1500)
 
@@ -569,3 +569,14 @@ function ExactDiriNNFunctionApproxTest(
 
   return approx_results
 end
+
+### Deep Ritz and Deep Nitsche Loss complexes and drivers ###
+# β has to be an input to the LossComplex constructors
+# we have to use dsnn as a constructor of the neural network
+# which like above returns an NN CellField
+# ApproxResultsWithBCsLosses needs to be updated, with inclusion of β
+# a strategy would be modify β based on the status the validation loss
+# may be something like if it keeps increasing for more than 10 iterations
+# then increase β
+# In case of LBFGS we will have to restart the optimization process
+# would be good have a strategy to to initialize ADAM from LBFGS
