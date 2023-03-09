@@ -41,7 +41,7 @@ using LinearAlgebra
 using UnicodePlots
 
 domain = ComputationalDomain((0,1))
-num_cells_per_axis = 2
+num_cells_per_axis = 4
 
 model = domain(num_cells_per_axis)
 Ω = Triangulation(model)
@@ -60,13 +60,13 @@ g(x) = 0.0
 # g(x) = 0.5 - x[1]
 # g(x) = 0.0
 
-neurons_per_layer = 3
+neurons_per_layer = 5
 num_hidden_layers = 1
 nn = buildFluxNN(model,Fill(neurons_per_layer,num_hidden_layers),Fill(tanh,num_hidden_layers),1)
 _,dsnn = Optimisers.destructure(nn)
 
-quad = QuadratureComplex(Ω,Γ,n̂,300,2,400,2,1000,2,T=Float32)
+quad = QuadratureComplex(Ω,Γ,n̂,200,2,300,2,7000,2,T=Float32)
 Φ = AnalyticalExactDiriAuxFuncs(ϕ,g)
 @time approx_results = ExactDiriNNFunctionApproxTest(nn,Φ,u,quad,-1)
 
-@time approx_results = ExactDiriNNEnergyTest(nn,Φ,u,quad,-1)
+@time approx_results_fe = ExactDiriNNEnergyTest(nn,Φ,u,quad,3)
