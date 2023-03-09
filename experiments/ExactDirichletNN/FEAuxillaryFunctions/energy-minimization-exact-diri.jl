@@ -41,7 +41,7 @@ using LinearAlgebra
 using UnicodePlots
 
 domain = ComputationalDomain((0,1))
-num_cells_per_axis = 4
+num_cells_per_axis = 1
 
 model = domain(num_cells_per_axis)
 Ω = Triangulation(model)
@@ -49,9 +49,14 @@ model = domain(num_cells_per_axis)
 n̂ = get_normal_vector(Γ)
 
 # ϕ_1(x) = x[1]*(1-x[1])
-ϕ(x) = sin(π*x[1])
-u(x) = x[1]*(1-x[1])
+# ϕ(x) = sin(π*x[1])
+# u(x) = x[1]*(1-x[1])
+# g(x) = 0.0
+
+ϕ(x) = 1.0
+u(x) = sin(x[1])
 g(x) = 0.0
+
 
 # ϕ(x) = x[1]*(1-x[1])/sqrt(x[1]^2 + (1-x[1])^2)
 # ϕ(x) = 1.0
@@ -60,13 +65,13 @@ g(x) = 0.0
 # g(x) = 0.5 - x[1]
 # g(x) = 0.0
 
-neurons_per_layer = 5
-num_hidden_layers = 1
+neurons_per_layer = 3
+num_hidden_layers = 2
 nn = buildFluxNN(model,Fill(neurons_per_layer,num_hidden_layers),Fill(tanh,num_hidden_layers),1)
 _,dsnn = Optimisers.destructure(nn)
 
-quad = QuadratureComplex(Ω,Γ,n̂,200,2,300,2,7000,2,T=Float32)
+quad = QuadratureComplex(Ω,Γ,n̂,100,2,300,2,500,2,T=Float32)
 Φ = AnalyticalExactDiriAuxFuncs(ϕ,g)
-@time approx_results = ExactDiriNNFunctionApproxTest(nn,Φ,u,quad,-1)
+@time approx_results = ExactDiriNNFunctionApproxTest(nn,Φ,u,quad,-1, max_iters_ADAM=50)
 
 @time approx_results_fe = ExactDiriNNEnergyTest(nn,Φ,u,quad,3)

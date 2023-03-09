@@ -154,9 +154,9 @@ function optimize!(
   loss::Function, # energy loss
   validation_errors::Function,
   θ::Vector{T};
-  num_epochs_ADAM = 0,
-  α_start_ADAM = 0.2,
-  max_epochs_LBFGS = 1000) where T
+  max_epochs_ADAM = 0,
+  α_start_ADAM = 0.1,
+  max_epochs_LBFGS = 2000) where T
 
   # this can be input as well for the generality
   opt = ParameterSchedulers.Scheduler(Step(λ = α_start_ADAM, γ = 0.2, step_sizes = [50,50,100,100,200,500,1000]), Flux.ADAM())
@@ -165,11 +165,11 @@ function optimize!(
   j_tape = ReverseDiff.GradientTape(loss, θ)
   compiled_j_tape = ReverseDiff.compile(j_tape)
 
-  history_loss = zeros(Float64, num_epochs_ADAM)
-  history_g_norm = zeros(Float64, num_epochs_ADAM)
-  history_loss_validation = zeros(Float64, num_epochs_ADAM)
-  history_L2error = zeros(Float64, num_epochs_ADAM)
-  history_H1error = zeros(Float64, num_epochs_ADAM)
+  history_loss = zeros(Float64, max_epochs_ADAM)
+  history_g_norm = zeros(Float64, max_epochs_ADAM)
+  history_loss_validation = zeros(Float64, max_epochs_ADAM)
+  history_L2error = zeros(Float64, max_epochs_ADAM)
+  history_H1error = zeros(Float64, max_epochs_ADAM)
   history_ADAM_epochs = Vector{NTuple{2,Int}}()
   history_LBFGS_epochs = Vector{NTuple{2,Int}}()
 
@@ -177,11 +177,11 @@ function optimize!(
   ϵ = eltype(θ)(1.0e-6)
 
   # ADAM iterations
-  if num_epochs_ADAM != 0
+  if max_epochs_ADAM != 0
     println("starting ADAM iterations...")
   end
 
-  for i in 1:num_epochs_ADAM
+  for i in 1:max_epochs_ADAM
     ReverseDiff.gradient!(grad_result, compiled_j_tape, θ)
     grad = DiffResults.gradient(grad_result)
     history_loss[i] = DiffResults.value(grad_result)
@@ -194,8 +194,8 @@ function optimize!(
     θ_prev .= θ
     Flux.Optimise.update!(opt, θ, grad)
     if normdiff(θ,θ_prev) < ϵ
-      if i != num_epochs_ADAM
-          num_epochs_ADAM = i
+      if i != max_epochs_ADAM
+          max_epochs_ADAM = i
           resize!(history_loss,i)
           resize!(history_g_norm,i)
           resize!(history_loss_validation,i)
@@ -207,11 +207,11 @@ function optimize!(
     end
   end
 
-  push!(history_ADAM_epochs, (1,num_epochs_ADAM))
+  push!(history_ADAM_epochs, (1,max_epochs_ADAM))
 
-  sizehint!(history_loss_validation, num_epochs_ADAM + max_epochs_LBFGS + 1)
-  sizehint!(history_L2error, num_epochs_ADAM + max_epochs_LBFGS + 1)
-  sizehint!(history_H1error, num_epochs_ADAM + max_epochs_LBFGS + 1)
+  sizehint!(history_loss_validation, max_epochs_ADAM + max_epochs_LBFGS + 1)
+  sizehint!(history_L2error, max_epochs_ADAM + max_epochs_LBFGS + 1)
+  sizehint!(history_H1error, max_epochs_ADAM + max_epochs_LBFGS + 1)
 
   if max_epochs_LBFGS == 0
     ReverseDiff.gradient!(grad_result, compiled_j_tape, θ)
@@ -221,7 +221,7 @@ function optimize!(
     push!(history_loss_validation, energy_validation)
     push!(history_L2error, L2err)
     push!(history_H1error, H1err)
-    println("loss and g_norm at ADAM epoch (", num_epochs_ADAM, "): ", history_loss[num_epochs_ADAM+1], ", ", history_g_norm[num_epochs_ADAM+1])
+    println("loss and g_norm at ADAM epoch (", max_epochs_ADAM, "): ", history_loss[max_epochs_ADAM+1], ", ", history_g_norm[max_epochs_ADAM+1])
     return θ, history_loss
   end
 
@@ -255,9 +255,9 @@ function optimize!(
 
   history_g_norm = Float64[history_g_norm..., [iteration.g_norm for iteration in tr]...]
 
-  push!(history_LBFGS_epochs, (num_epochs_ADAM + 1, num_epochs_ADAM + length(tr)-1))
+  push!(history_LBFGS_epochs, (max_epochs_ADAM + 1, max_epochs_ADAM + length(tr)-1))
 
-  total_num_epochs = num_epochs_ADAM + length(tr) - 1
+  total_num_epochs = max_epochs_ADAM + length(tr) - 1
 
   return history_loss, history_g_norm, history_loss_validation, history_L2error, history_H1error, history_ADAM_epochs, history_LBFGS_epochs, total_num_epochs
 end
@@ -493,7 +493,10 @@ function ExactDiriNNEnergyTest(
   Φ::AnalyticalExactDiriAuxFuncs,
   u_exact::Function,
   quad::QuadratureComplex,
-  fe_order::Int)
+  fe_order::Int;
+  max_iters_ADAM=0,
+  α_start_ADAM=0.1,
+  max_iters_LBFGS=2000)
 
   θ,dsnn = Flux.destructure(input_nn)
   θ_init = deepcopy(θ)
@@ -502,7 +505,7 @@ function ExactDiriNNEnergyTest(
   ednn = DirichletAssistedNN(dsnn,Φ,quad,fe_order)
   energy_optimal, losscomplex = LossComplexManufacturedSolEnergyMin(ednn,u_exact,quad)
 
-  history_loss, history_g_norm, history_loss_validation, history_L2error, history_H1error, history_ADAM_epochs, history_LBFGS_epochs, total_num_epochs = optimize!(losscomplex.loss, losscomplex.validation_losses,θ_exact_diri; num_epochs_ADAM=300, α_start_ADAM=0.1, max_epochs_LBFGS=1500)
+  history_loss, history_g_norm, history_loss_validation, history_L2error, history_H1error, history_ADAM_epochs, history_LBFGS_epochs, total_num_epochs = optimize!(losscomplex.loss, losscomplex.validation_losses,θ_exact_diri; max_epochs_ADAM=max_iters_ADAM, α_start_ADAM=α_start_ADAM, max_epochs_LBFGS=max_iters_LBFGS)
 
   uh = ednn(θ_exact_diri)
 
@@ -534,7 +537,10 @@ function ExactDiriNNFunctionApproxTest(
   Φ::AnalyticalExactDiriAuxFuncs,
   u_exact::Function,
   quad::QuadratureComplex,
-  fe_order::Int)
+  fe_order::Int;
+  max_iters_ADAM=0,
+  α_start_ADAM=0.1,
+  max_iters_LBFGS=2000)
 
   θ,dsnn = Flux.destructure(input_nn)
   θ_init = deepcopy(θ)
@@ -543,7 +549,7 @@ function ExactDiriNNFunctionApproxTest(
   ednn = DirichletAssistedNN(dsnn,Φ,quad,fe_order)
   exact_value, losscomplex = LossComplexExactDiriFunctionApprox(ednn,u_exact,quad)
 
-  history_loss, history_g_norm, history_loss_validation, history_L2error, history_H1error, history_ADAM_epochs, history_LBFGS_epochs, total_num_epochs = optimize!(losscomplex.loss, losscomplex.validation_losses,θ_exact_diri; num_epochs_ADAM=50, α_start_ADAM=0.1, max_epochs_LBFGS=1500)
+  history_loss, history_g_norm, history_loss_validation, history_L2error, history_H1error, history_ADAM_epochs, history_LBFGS_epochs, total_num_epochs = optimize!(losscomplex.loss, losscomplex.validation_losses,θ_exact_diri; max_epochs_ADAM=max_iters_ADAM, α_start_ADAM=α_start_ADAM, max_epochs_LBFGS=max_iters_LBFGS)
 
   uh = ednn(θ_exact_diri)
 
