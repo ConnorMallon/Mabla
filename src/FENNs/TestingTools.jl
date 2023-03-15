@@ -488,6 +488,98 @@ function LossComplexManufacturedSolEnergyMin(
   energy_optimal, LossComplex(energy_exact_diri,validation_losses,test_losses)
 end
 
+function LossComplexDeepRitz(
+  dsnn::Optimisers.Restructure,
+  β::AbstractFloat, # Dirichlet Penalization parameter
+  p::AbstractFloat, # Dirichlet loss L^p norm
+  u_exact::Function,
+  quad::QuadratureComplex{T}) where T
+
+  β = T(β)
+
+  f(x) = -Δ(u_exact,x,0)
+  a(u,v,dΩ) = ∫(∇(u)⋅∇(v))*dΩ
+  l(v,dΩ) = ∫(f*v)*dΩ
+  E(v,dΩ,dΓ) = sum(0.5*a(v,v,dΩ) - l(v,dΩ)) + β*∫((u-u_exact)^p)*dΓ
+
+  E_mc(v) = E(v, quad.dΩ_mc, quad.dΓ_mc)
+  E_mc_fine(v) = E(v, quad.dΩ_mc_fine, quad.dΓ_mc_fine)
+  E_mc_test(v) = E(v, quad.dΩ_mc_test, quad.dΓ_mc_fine)
+
+  ucf = CellField(u_exact,quad.Ω)
+  energy_optimal = E_mc_test(ucf)
+  println("optimal energy value = ", energy_optimal)
+
+  function energy_exact_diri(θ)
+    nnansatz = dsnn(θ)
+    E_mc(nnansatz)
+  end
+
+  function energy_fine_exact_diri(θ)
+    nnansatz = dsnn(θ)
+    E_mc_fine(nnansatz)
+  end
+
+  function energy_test_exact_diri(θ)
+    nnansatz = dsnn(θ)
+    E_mc_test(nnansatz)
+  end
+
+  function L2error(uh::Gridap.CellData.CellField)
+    err = uh - u_exact
+    sum(∫(err*err)*quad.dΩ_mc_fine)
+  end
+
+  function L2error(θ::Vector)
+    nnansatz = dsnn(θ)
+    L2error(nnansatz)
+  end
+
+  function H1error(uh::Gridap.CellData.CellField)
+    err = uh - u_exact
+    ∇err = ∇(err)
+    sum(∫(err*err + ∇err⋅∇err)*quad.dΩ_mc_fine)
+  end
+
+  function H1error(θ::Vector)
+    nnansatz = dsnn(θ)
+    H1error(nnansatz)
+  end
+
+  function validation_losses(θ::Vector)
+    nnansatz = dsnn(θ)
+    E_mc_fine(nnansatz), L2error(nnansatz), H1error(nnansatz)
+  end
+
+  function L2error_test(uh::Gridap.CellData.CellField)
+    err = uh - u_exact
+    sum(∫(err*err)*quad.dΩ_mc_test)
+  end
+
+  function L2error_test(θ::Vector)
+    nnansatz = dsnn(θ)
+    L2error_test(nnansatz)
+  end
+
+  function H1error_test(uh::Gridap.CellData.CellField)
+    err = uh - u_exact
+    ∇err = ∇(err)
+    sum(∫(err*err + ∇err⋅∇err)*quad.dΩ_mc_test)
+  end
+
+  function H1error_test(θ::Vector)
+    nnansatz = dsnn(θ)
+    H1error_test(nnansatz)
+  end
+
+  function test_losses(θ)
+    nnansatz = dsnn(θ)
+    E_mc_test(nnansatz), L2error_test(nnansatz), H1error_test(nnansatz)
+  end
+
+  energy_optimal, LossComplex(energy_exact_diri,validation_losses,test_losses)
+end
+
 function ExactDiriNNEnergyTest(
   input_nn::Flux.Chain,
   Φ::AnalyticalExactDiriAuxFuncs,

@@ -41,7 +41,7 @@ using LinearAlgebra
 using UnicodePlots
 
 domain = ComputationalDomain((0,1))
-num_cells_per_axis = 1
+num_cells_per_axis = 10
 
 model = domain(num_cells_per_axis)
 Ω = Triangulation(model)
@@ -53,10 +53,9 @@ n̂ = get_normal_vector(Γ)
 # u(x) = x[1]*(1-x[1])
 # g(x) = 0.0
 
-ϕ(x) = 1.0
-u(x) = sin(x[1])
-g(x) = 0.0
-
+# ϕ(x) = 1.0
+# u(x) = sin(x[1])
+# g(x) = 0.0
 
 # ϕ(x) = x[1]*(1-x[1])/sqrt(x[1]^2 + (1-x[1])^2)
 # ϕ(x) = 1.0
@@ -65,13 +64,46 @@ g(x) = 0.0
 # g(x) = 0.5 - x[1]
 # g(x) = 0.0
 
-neurons_per_layer = 3
-num_hidden_layers = 2
+# 1D testing
+u(x) = x[1]*(1-x[1])
+ϕ(x) = sin(π*x[1])
+g(x) = 0.0
+
+neurons_per_layer = 5
+num_hidden_layers = 1
 nn = buildFluxNN(model,Fill(neurons_per_layer,num_hidden_layers),Fill(tanh,num_hidden_layers),1)
 _,dsnn = Optimisers.destructure(nn)
 
-quad = QuadratureComplex(Ω,Γ,n̂,100,2,300,2,500,2,T=Float32)
+quad = QuadratureComplex(Ω,Γ,n̂,100,2,150,2,500,2,T=Float32)
 Φ = AnalyticalExactDiriAuxFuncs(ϕ,g)
-@time approx_results = ExactDiriNNFunctionApproxTest(nn,Φ,u,quad,-1, max_iters_ADAM=50)
+# @time approx_results = ExactDiriNNFunctionApproxTest(nn,Φ,u,quad,-1, max_iters_ADAM=50)
 
-@time approx_results_fe = ExactDiriNNEnergyTest(nn,Φ,u,quad,3)
+@time approx_results = ExactDiriNNEnergyTest(nn,Φ,u,quad,-1)
+@time approx_results_fe_1 = ExactDiriNNEnergyTest(nn,Φ,u,quad,1)
+@time approx_results_fe_2 = ExactDiriNNEnergyTest(nn,Φ,u,quad,2)
+@time approx_results_fe_3 = ExactDiriNNEnergyTest(nn,Φ,u,quad,3)
+
+using LaTeXStrings
+
+pythonplot()
+
+# plot settings
+plot_font = "Computer Modern"
+default(
+  fontfamily=plot_font,
+  tickfontsize=10,
+  legendfontsize=12,
+  linewidth=1,
+  framestyle=:box,
+  label=nothing,
+  grid=true,
+  legend=:topright # to put the legend outside the plot
+)
+
+plot(1:length(approx_results.history_L2error), approx_results.history_L2error, yaxis=:log, label=L"\texttt{exact-phi}", xlabel=L"\texttt{epochs}", ylabel=L"\texttt{L2error}")
+
+plot!(1:length(approx_results_fe_1.history_L2error), approx_results_fe_1.history_L2error, yaxis=:log, label=L"\texttt{exact-phi-proj-FE-1}")
+
+plot!(1:length(approx_results_fe_2.history_L2error), approx_results_fe_2.history_L2error, yaxis=:log, label=L"\texttt{exact-phi-proj-FE-2}")
+
+plot!(1:length(approx_results_fe_3.history_L2error), approx_results_fe_3.history_L2error, yaxis=:log, label=L"\texttt{exact-phi-proj-FE-3}")
