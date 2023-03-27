@@ -105,29 +105,38 @@ end
 
 @testset "ResidualCalculator should work with manually provided Jacobians" begin
    u(x) = 2x[1] + x[1] * x[2] * x[2]
-   f(x) = -Δ(u)(x)
+   f(x) = -x[1] + x[2]
    g(x) = ∇(u)(x)
-   a(u, v) = ∫(∇(v) ⋅ ∇(u))dΩ
+   a(k, u, v) = ∫(∇(v) ⋅ (k * ∇(u)))dΩ
    l(v) = ∫(f * v)dΩ + ∫((n_Γ ⋅ g) * v)dΓ
    Ug = TrialFESpace(V0, u)
-   uh = solve(AffineFEOperator(a, l, Ug, V0))
-   res_form(u,dv)=a(u...,dv)-l(dv)
-   jac_form(u,du,dv)=a(du,dv)
-   residual_cal_auto_jac = ResidualCalculator(V0, (Ug,), res_form)
-   residual_cal_man_jac  = ResidualCalculator(V0, (Ug,), res_form, (jac_form,))
-   udofs=rand(num_free_dofs(Ug))
-   function f_man(u)
-      r=residual_cal_man_jac(u)
-      r ⋅ r
-   end
-   gman=Zygote.gradient(f_man,udofs)
+   res_form(ps, dv) = a(ps..., dv) - l(dv)
+   Kh = TestFESpace(model, ReferenceFE(lagrangian, Float64, 1))
+   kjac(ps, dk, dv) = a(dk, ps[2], dv)
+   ujac(ps, du, dv) = a(ps[1], du, dv)
+   k_idx, u_idx = 1:num_free_dofs(Kh), num_free_dofs(Kh)+1:num_free_dofs(Kh)+num_free_dofs(Ug)
+   res_cal_manu = ResidualCalculator(V0, (Kh, Ug), res_form, (kjac, ujac))
+   res_cal_auto = ResidualCalculator(V0, (Kh, Ug), res_form)
 
-   function f_auto(u)
-      r=residual_cal_auto_jac(u)
-      r ⋅ r
+   function loss_manu(θ)
+    θk, θu = θ[k_idx], θ[u_idx]
+    r = res_cal_manu(θk, θu)
+    r ⋅ r
    end
-   gauto=Zygote.gradient(f_auto,udofs)
-   @test norm(gman[1]-gauto[1]) < ϵδ
+
+   function loss_auto(θ)
+    θk, θu = θ[k_idx], θ[u_idx]
+    r = res_cal_auto(θk, θu)
+    r ⋅ r
+   end
+
+   θ0 = rand(num_free_dofs(Kh)+num_free_dofs(Ug))
+   gmanu = Zygote.gradient(loss_manu, θ0)[1]
+   gauto = Zygote.gradient(loss_auto, θ0)[1]
+   gcdf = cdf_gradient(loss_auto, θ0)
+
+   @test maximum(abs, gauto - gcdf)  < ϵ∇
+   @test maximum(abs, gmanu - gauto) < ϵδ
 end
 
 @testset "AffineResidualCalculator should work" begin
