@@ -84,15 +84,13 @@ quad = QuadratureComplex(Ω,Γ,n̂,100,2,150,2,500,2,T=Float32)
 @time approx_results_fe_3 = ExactDiriNNEnergyTest(nn,Φ,u,quad,3)
 
 using LaTeXStrings
-
-pythonplot()
-
+gr()
 # plot settings
 plot_font = "Computer Modern"
 default(
   fontfamily=plot_font,
   tickfontsize=10,
-  legendfontsize=12,
+  legendfontsize=10,
   linewidth=1,
   framestyle=:box,
   label=nothing,
@@ -100,10 +98,13 @@ default(
   legend=:topright # to put the legend outside the plot
 )
 
-plot(1:length(approx_results.history_L2error), approx_results.history_L2error, yaxis=:log, label=L"\texttt{exact-phi}", xlabel=L"\texttt{epochs}", ylabel=L"\texttt{L2error}")
+fig = plot(xlabel="epochs", ylabel=L"$L^2$ error");
+plot!(fig, 1:length(approx_results.history_L2error), approx_results.history_L2error, yaxis=:log, label="exact-phi");
 
-plot!(1:length(approx_results_fe_1.history_L2error), approx_results_fe_1.history_L2error, yaxis=:log, label=L"\texttt{exact-phi-proj-FE-1}")
+plot!(fig, 1:length(approx_results_fe_1.history_L2error), approx_results_fe_1.history_L2error, yaxis=:log, label="exact-phi-proj-FE-1");
 
-plot!(1:length(approx_results_fe_2.history_L2error), approx_results_fe_2.history_L2error, yaxis=:log, label=L"\texttt{exact-phi-proj-FE-2}")
+plot!(fig, 1:length(approx_results_fe_2.history_L2error), approx_results_fe_2.history_L2error, yaxis=:log, label="exact-phi-proj-FE-2");
 
-plot!(1:length(approx_results_fe_3.history_L2error), approx_results_fe_3.history_L2error, yaxis=:log, label=L"\texttt{exact-phi-proj-FE-3}")
+plot!(fig, 1:length(approx_results_fe_3.history_L2error), approx_results_fe_3.history_L2error, yaxis=:log, label="exact-phi-proj-FE-3")
+
+Plots.savefig(fig, "./exact-diri-test.pdf")
