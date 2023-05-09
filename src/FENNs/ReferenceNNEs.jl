@@ -1,3 +1,5 @@
+using Gridap.CellData
+
 # we dont use the ReferenceFE because we don't readily have basis of dual
 # we just have the neural network constructor
 abstract type ReferenceNNE{D} <: GridapType end
@@ -116,7 +118,9 @@ end
 
 get_fp_type(ref::GenericRefNNE{T}) where T = T
 
-isReferenceDomain(ds::Gridap.CellData.DomainStyle) = (ds == Gridap.CellData.ReferenceDomain())
+function isReferenceDomain(ds::D) where D <: Gridap.CellData.DomainStyle
+  (D == Gridap.CellData.ReferenceDomain)
+end
 
 # wrappers for construction reference NN for constructing reference elements
 
