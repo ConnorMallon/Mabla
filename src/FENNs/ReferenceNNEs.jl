@@ -121,7 +121,7 @@ isReferenceDomain(ds::Gridap.CellData.DomainStyle) = (ds == Gridap.CellData.Refe
 # wrappers for construction reference NN for constructing reference elements
 
 function buildFluxNN(
-  model::Gridap.Geometry.DiscreteModel,
+  in_dim::Int,
   nodes_per_hidden_layer::AbstractVector{Int},
   σ_per_layer::AbstractVector{<:Function},
   out_dim::Int,
@@ -132,7 +132,7 @@ function buildFluxNN(
 end
 
 function buildFluxNN(
-  model::Gridap.Geometry.DiscreteModel,
+  in_dim::Int,
   nodes_per_hidden_layer::AbstractVector{Int},
   σ_per_layer::AbstractVector{<:Function},
   out_dim::Int,
@@ -142,16 +142,16 @@ function buildFluxNN(
   Flux.f64(buildFluxNN(model,nodes_per_hidden_layer,σ_per_layer,out_dim,Float32,layer_wise_bias))
 end
 
-# no mention of Float type defaults to Float32 
+# no mention of Float type defaults to Float32
 function buildFluxNN(
-  model::Gridap.Geometry.DiscreteModel,
+  in_dim::Int,
   nodes_per_hidden_layer::AbstractVector{Int},
   σ_per_layer::AbstractVector{<:Function},
   out_dim::Int,
   layer_wise_bias::AbstractVector{Bool} = Fill(true,length(nodes_per_hidden_layer)+1))
 
   buildFluxNN(
-  model,
+  in_dim,
   nodes_per_hidden_layer,
   σ_per_layer,
   out_dim,
@@ -170,7 +170,7 @@ end
   We use model to extract the input_dim for the NN
 """
 function buildFluxNN(
-  model::Gridap.Geometry.DiscreteModel,
+  in_dim::Int,
   nodes_per_hidden_layer::AbstractVector{Int},
   σ_per_layer::AbstractVector{<:Function},
   out_dim::Int,
@@ -187,7 +187,6 @@ function buildFluxNN(
   end
 
   Gridap.Helpers.@check length(layer_wise_bias) == num_hidden_layers + 1
-  in_dim = num_dims(model)
 
   nn = Flux.Chain()
 
