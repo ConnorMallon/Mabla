@@ -94,7 +94,18 @@ function mfe2(x::Vector)
   sum(v)
 end
 
+function mwe(x::Vector)
+  y = x.^2
+  collection = Dict(:a => x, :b => y)
+  s = zero(eltype(x))
+  for k in keys(collection)
+    s += sum(collection[k])
+  end
+  s
+end
+
 # Base.size(v::Union{Base.KeySet,Base.ValueIterator}) = (length(v.dict),)
 
-Zygote.gradient(mfe1,x)
-Zygote.gradient(mfe2,x)
+# Zygote.gradient(mfe1,x)
+# Zygote.gradient(mfe2,x)
+# Zygote.gradient(mwe,x)
