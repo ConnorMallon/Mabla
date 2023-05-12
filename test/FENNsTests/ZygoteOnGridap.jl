@@ -118,12 +118,13 @@ function mwe2(x::Vector)
 end
 
 # this works :) somehow - don't know why [serendepity]
+# probably this is natural to how sum works and transfering type info 
 function mwe3(x::Vector)
   y = x.^2
   collection = Dict(:a => x, :b => y)
   s = zero(first(values(collection))[1])
   for k in keys(collection)
-    s += sum(collection[k])
+    @inbounds s += sum(collection[k])
   end
   s
 end
