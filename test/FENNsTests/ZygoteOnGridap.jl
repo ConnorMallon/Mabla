@@ -104,6 +104,19 @@ function mwe(x::Vector)
   s
 end
 
+# doesn't work, results in same errors as the above
+function mwe2(x::Vector)
+  y = x.^2
+  collection = Dict(:a => x, :b => y)
+  svec = map(t -> zero(eltype(t)), values(collection))
+  count = 0
+  for k in keys(collection)
+    count += 1
+    svec[count] = sum(collection[k])
+  end
+  sum(svec)
+end
+
 # Base.size(v::Union{Base.KeySet,Base.ValueIterator}) = (length(v.dict),)
 
 # Zygote.gradient(mfe1,x)
