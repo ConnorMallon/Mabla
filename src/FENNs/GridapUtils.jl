@@ -112,4 +112,17 @@ function QuadratureComplex(
     Ω, Γ, dΩ_mc, dΓ_mc, dΩ_mc_fine, dΓ_mc_fine, dΩ_mc_test, dΓ_mc_test, n̂)
 end
 
-end # module 
+# On the Gridap side for the spatial derivatives, we need to provide option
+# for the choice of differentiation mechanism for the spatial derivatives
+# For example, we would like to use Finite Differences to make the AD wrt
+# parameters pass through faster, but we have to remember that there is a
+# discretization error and even consistency error for non-smooth cases
+# currently ForwardDiff.jl is being used without chunk - better to have an
+# option for the chunk size [for now the chunk size can be made to be the
+# dim of ambient space.
+# other option is use to the TaylorDiff which is efficient for higher-order
+# derivatives - but probably it not ready yet
+# we have to check if using finite differences can help for Zygote to be
+# used through Gridap
+
+end # module
