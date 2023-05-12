@@ -27,6 +27,12 @@ function test_loss(θ)
   sum(dc)
 end
 
+function test_complex_loss(θ)
+  uh = FEFunction(U,θ)
+  dc = ∫(∇(uh)⋅∇(uh))*dΩ
+  sum(dc)
+end
+
 function just_func_eval(θ)
   # normal function eval cannot ADed as there is search involved
   uh = FEFunction(U,θ)
@@ -43,6 +49,7 @@ test_loss(zeros(n))
 θ = rand(n)
 
 grad = Zygote.gradient(test_loss,θ) # doesn't work, have to debug!
+grad = Zygote.gradient(test_complex_loss, θ)
 
 # reproducing the above error with a minimum failing example :)
 # MFE of size(Base.ValueIterator)
@@ -71,3 +78,23 @@ end
 x = rand(3)
 grad = Zygote.gradient(possible_workaround, x)
 # even this requires an adjoint
+
+
+# MFE to report
+function mfe1(x::Vector)
+  y = x.^2
+  collection = Dict(:a => x, :b => y)
+  sum(map(sum,values(collection)))
+end
+
+function mfe2(x::Vector)
+  y = x.^2
+  collection = Dict(:a => x, :b => y)
+  v = vcat(values(collection)...)
+  sum(v)
+end
+
+# Base.size(v::Union{Base.KeySet,Base.ValueIterator}) = (length(v.dict),)
+
+Zygote.gradient(mfe1,x)
+Zygote.gradient(mfe2,x)
