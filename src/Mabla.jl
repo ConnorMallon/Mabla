@@ -54,16 +54,4 @@ include("FENNs/LossFunctionals.jl")
 export GenericPINNLoss
 export NNLoss
 
-include("FENNs/TestingTools.jl")
-export normdiff
-export AnalyticalExactDiriAuxFuncs
-export ScalarValuedNNFunction
-export ComputationalDomain
-export QuadratureComplex
-export EnergyApproxResultsDiriEnforced
-export ApproximationResultsWithBCsLosses
-export LossComplex
-export ExactDiriNNFunctionApproxTest
-export ExactDiriNNEnergyTest
-
 end
