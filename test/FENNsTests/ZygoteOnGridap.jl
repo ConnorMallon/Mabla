@@ -118,7 +118,7 @@ function mwe2(x::Vector)
 end
 
 # this works :) somehow - don't know why [serendepity]
-# probably this is natural to how sum works and transfering type info 
+# probably this is natural to how sum works and transfering type info
 function mwe3(x::Vector)
   y = x.^2
   collection = Dict(:a => x, :b => y)
@@ -155,3 +155,39 @@ end
 # Zygote.gradient(mfe1,x)
 # Zygote.gradient(mfe2,x)
 # Zygote.gradient(mwe,x)
+
+
+grad = Zygote.gradient(test_loss,θ)
+grad = Zygote.gradient(test_complex_loss, θ)
+
+# this is after updating the sum(::DomainContribution) function
+#= seems hopeless, this is due to IdDict :| it has ccall inside
+
+ERROR: Can't differentiate foreigncall expression $(Expr(:foreigncall, :(:jl_eqtable_nextind), UInt64, svec(Any, UInt64), 0, :(:ccall), %2, %5, %4)).
+You might want to check the Zygote limitations documentation.
+https://fluxml.ai/Zygote.jl/latest/limitations
+=#
+
+# https://github.com/JuliaLang/julia/blob/master/base/iddict.jl
+# https://github.com/FluxML/Flux.jl/issues/1338
+# https://github.com/JuliaLang/julia/blob/master/base/iddict.jl#L143
+# DomainContribution use IdDict, due to usage in LazyArray I think
+# is to implement optimizations
+
+
+
+# the above issue persists even when sum(::DomainContribution) is updated
+# but it resolves the issues with Base.ValueIterator
+# https://github.com/FluxML/Zygote.jl/issues/1421
+
+# Base.sum(a::DomainContribution) = sum(map(sum,values(a.dict)))
+
+# function Base.sum(a::DomainContribution)
+#   s = zero(first(values(a.dict))[1])
+#   for k in keys(a.dict)
+#     s += sum(a.dict[k])
+#   end
+#   s
+# end
+
+# construct an MFE and submit an issue
