@@ -239,3 +239,21 @@ Stacktrace:
     @ Zygote ~/.julia/packages/Zygote/SuKWp/src/compiler/interface.jl:97
  [14] top-level scope
 =#
+
+#= checking if ReverseDiff works
+julia> @time ReverseDiff.gradient(mwe3,x)
+  0.000028 seconds (33 allocations: 1.875 KiB)
+3-element Vector{Float64}:
+ 2.6657369919674734
+ 2.1900078564563064
+ 2.4805413255539666
+
+julia> @time ReverseDiff.gradient(mfe_IdDict,x)
+  0.000023 seconds (31 allocations: 1.703 KiB)
+3-element Vector{Float64}:
+ 2.6657369919674734
+ 2.1900078564563064
+ 2.4805413255539666
+
+IdDict is indeed faster along with slightly fewer allocations
+=#
