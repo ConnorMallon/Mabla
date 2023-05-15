@@ -256,4 +256,12 @@ julia> @time ReverseDiff.gradient(mfe_IdDict,x)
  2.4805413255539666
 
 IdDict is indeed faster along with slightly fewer allocations
+
+function mfe_IdDict2(x::AbstractArray)
+  y = x.^2
+  collection = IdDict(:a => x, :b => y)
+  sum(map(sum,values(collection)))
+end
+
+has faster and lowering allocating ReverseDiff gradient than mfe_IdDict
 =#
