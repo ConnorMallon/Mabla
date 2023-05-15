@@ -191,3 +191,51 @@ https://fluxml.ai/Zygote.jl/latest/limitations
 # end
 
 # construct an MFE and submit an issue
+
+# MFEs with IdDict, as Gridap uses IdDict in DomainContribution()
+
+function mfe_IdDict(x::Vector)
+  y = x.^2
+  collection = IdDict(:a => x, :b => y)
+  s = zero(first(values(collection))[1])
+  for k in keys(collection)
+    @inbounds s += sum(collection[k])
+  end
+  s
+end
+
+#=
+julia> Zygote.gradient(mfe_IdDict,x)
+ERROR: Can't differentiate foreigncall expression $(Expr(:foreigncall, :(:jl_eqtable_nextind), UInt64, svec(Any, UInt64), 0, :(:ccall), %2, %5, %4)).
+You might want to check the Zygote limitations documentation.
+https://fluxml.ai/Zygote.jl/latest/limitations
+
+Stacktrace:
+  [1] error(s::String)
+    @ Base ./error.jl:35
+  [2] Pullback
+    @ ./iddict.jl:143 [inlined]
+  [3] (::Zygote.Pullback{Tuple{typeof(Base._oidd_nextind), Vector{Any}, Int64}, Tuple{Zygote.Pullback{Tuple{typeof(Base.cconvert), Type{UInt64}, Int64}, Tuple{Zygote.ZBack{Zygote.var"#convert_pullback#325"}}}, Zygote.Pullback{Tuple{typeof(reinterpret), Type{Int64}, UInt64}, Tuple{Zygote.Pullback{Tuple{Core.IntrinsicFunction, Type{Int64}, UInt64}, Tuple{Core.IntrinsicFunction}}}}, Zygote.Pullback{Tuple{typeof(Base.unsafe_convert), Type{UInt64}, UInt64}, Tuple{}}}})(Δ::Nothing)
+    @ Zygote ~/.julia/packages/Zygote/SuKWp/src/compiler/interface2.jl:0
+  [4] Pullback
+    @ ./iddict.jl:146 [inlined]
+  [5] (::Zygote.Pullback{Tuple{typeof(iterate), IdDict{Symbol, Vector{Float64}}, Int64}, Any})(Δ::Nothing)
+    @ Zygote ~/.julia/packages/Zygote/SuKWp/src/compiler/interface2.jl:0
+  [6] #287
+    @ ~/.julia/packages/Zygote/SuKWp/src/lib/lib.jl:206 [inlined]
+  [7] (::Zygote.var"#2139#back#289"{Zygote.var"#287#288"{Tuple{Tuple{Nothing}, Tuple{Nothing}}, Zygote.Pullback{Tuple{typeof(iterate), IdDict{Symbol, Vector{Float64}}, Int64}, Any}}})(Δ::Nothing)
+    @ Zygote ~/.julia/packages/ZygoteRules/OgCVT/src/adjoint.jl:71
+  [8] Pullback
+    @ ./abstractdict.jl:64 [inlined]
+  [9] (::Zygote.Pullback{Tuple{typeof(iterate), Base.KeySet{Symbol, IdDict{Symbol, Vector{Float64}}}, Int64}, Any})(Δ::Nothing)
+    @ Zygote ~/.julia/packages/Zygote/SuKWp/src/compiler/interface2.jl:0
+ [10] Pullback
+    @ ./REPL[6]:7 [inlined]
+ [11] (::Zygote.Pullback{Tuple{typeof(mfe_IdDict), Vector{Float64}}, Any})(Δ::Float64)
+    @ Zygote ~/.julia/packages/Zygote/SuKWp/src/compiler/interface2.jl:0
+ [12] (::Zygote.var"#75#76"{Zygote.Pullback{Tuple{typeof(mfe_IdDict), Vector{Float64}}, Any}})(Δ::Float64)
+    @ Zygote ~/.julia/packages/Zygote/SuKWp/src/compiler/interface.jl:45
+ [13] gradient(f::Function, args::Vector{Float64})
+    @ Zygote ~/.julia/packages/Zygote/SuKWp/src/compiler/interface.jl:97
+ [14] top-level scope
+=#
