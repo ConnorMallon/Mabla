@@ -21,17 +21,31 @@ using StaticArrays
 include("InverseProblems/InverseProblems.jl")
 
 # FENNs related
+
+# it seems like we need to follow a hierarchy of which is exported first
+# or else write all the exports and imports on the top and include files down
+include("FENNs/MablaTypes.jl")
+export MablaType
+
 include("FENNs/MonteCarloQuadratures.jl")
 export MonteCarloQuadrature
 export montecarlo
 
+include("FENNs/FluxNNUtils.jl")
+export PolynomialFeatures
+export buildFFNN
+export FluxFFNN
+
 include("FENNs/NNParamMap.jl")
+export NNParamMap
 export FluxNNParamMap
+
+include("FENNs/GlobalNNSpaces.jl")
+export GenericGlobalRefNN
+export SingleFieldGlobalNNSpace
 
 include("FENNs/ReferenceNNEs.jl")
 export ReferenceNNE
-export PolynomialFeatures
-export buildFluxNN
 
 include("FENNs/TrainableModels.jl")
 export FluxModel
@@ -47,8 +61,6 @@ export TrainableModelCellField
 
 include("FENNs/WeakResidualOperators.jl")
 export WeakResidualOperator
-
-include("FENNs/MablaTypes.jl")
 
 include("FENNs/LossFunctionals.jl")
 export GenericPINNLoss

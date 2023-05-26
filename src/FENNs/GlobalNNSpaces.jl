@@ -1,73 +1,115 @@
-# some of the functionalities can be pushed to Mabla.jl
-
-module MablaUtils
-
-import Mabla
-using Flux
-using Optimisers
-
-abstract type FluxJLNN <: MablaType end
-
-"""
-A fully connected feed forward NN constructed using Flux.jl
-"""
-struct FluxJLMLP <: FluxJLNN end
-
-const FluxMLP = FluxJLMLP() # singleton pattern instance
+import Base: getproperty
+import Gridap.CellData: CellField
 
 abstract type GlobalNNSpace <: Mabla.MablaType end
 
-struct SingleFieldGlobalNNSpace <: GlobalNNSpace
-  dsnn::Optimisers.Restructure
-  Ω::Gridap.Triangulation
+abstract type ReferenceNN{D} <: Mabla.MablaType end
+
+"""
+  This is to package the NNParamMap and the domain_style, as having a domain
+  style for the SingleFieldGlobalNNSpace probably doesn't make sense, although
+  at present, we naturally associate it to the PhysicalDomain()
+
+  Reference doesn't have to do anything with reference element.
+"""
+struct GenericGlobalRefNN{NPM,T,V,D} <: ReferenceNN{D}
+  nn_model::NPM
+  domain_style::Gridap.CellData.DomainStyle
+
+  function GenericGlobalRefNN(
+    nn_model::NNParamMap{T,V},
+    ds::Gridap.CellData.DomainStyle = Gridap.CellData.PhysicalDomain()
+    ) where {T,V}
+
+    NPM = typeof(nn_model)
+    D = nn_model.in_dim
+    new{NPM,T,V,D}(nn_model, ds)
+  end
 end
 
-function SingleFieldGlobalNNSpace(nn::Flux.Chain, Ω::Triangulation)
-  _,dsnn = Optimisers.destructure(nn)
-  SingleFieldGlobalNNSpace(dsnn,Ω)
+function GenericGlobalRefNN(
+  nn::F,
+  ds::Gridap.CellData.DomainStyle = Gridap.CellData.PhysicalDomain()
+  ) where F <: Flux.Chain
+
+  nn_model = NNParamMap(nn)
+  GenericGlobalRefNN(nn_model,ds)
 end
 
-function ReferenceNN(
-  model::Gridap.Geometry.DiscreteModel,
-  ::FluxJLMLP,
-  nodes_per_hidden_layer::AbstractVector{Int},
-  σ_per_layer::AbstractVector{<:Function},
-  out_dim::Int,
-  T::Type{<:AbstractFloat},
-  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(σ_per_layer)+1))
+function GenericGlobalRefNN(
+  nnbasispair::NNModelParamsPair,
+  ds::Gridap.CellData.DomainStyle = Gridap.CellData.PhysicalDomain())
 
-  in_dim = num_dims(model)
-  buildFluxNN(in_dim,nodes_per_hidden_layer,σ_per_layer,out_dim,T,layer_wise_bias)
+  nn_model = NNParamMap(nnbasispair)
+  GenericGlobalRefNN(nn_model,ds)
 end
 
-# From my meeting with Alberto, I has realised that I have missed the key
-# one of the strengths of Gridap.jl which is usage of cache in evaluation
-# of multiple points. For NN case we have already had it before in the
-# NNField constructs, so even for global NN we have to leverage that.
+function Base.getproperty(nn::GenericGlobalRefNN, sym::Symbol)
+  if sym == :ndofs
+    return nn.nn_model.nfree
+  else
+    getfield(nn,sym)
+  end
+end
+
+struct SingleFieldGlobalNNSpace{NPM,V} <: GlobalNNSpace
+  vector_type::Type{V}
+  globalrefnn::GenericGlobalRefNN{NPM}
+  trian::Gridap.Triangulation
+  conf::Gridap.ReferenceFEs.Conformity
+  ndofs::Integer
+  dirichlet_cells::AbstractArray
+  cell_is_dirichlet::AbstractArray
+
+  function SingleFieldGlobalNNSpace(
+    refnn::GenericGlobalRefNN{NPM,T,V,D},
+    trian::Triangulation) where {NPM,T,V,D}
+
+    Gridap.Helpers.@check num_dims(trian) == D
+    conf = Gridap.ReferenceFEs.H1Conformity()
+    diri_cells = Int32[]
+    cell_is_diri = Fill(false,num_cells(trian))
+    ndofs = refnn.ndofs
+    new{NPM,V}(V,refnn,trian,conf,ndofs,diri_cells,cell_is_diri)
+  end
+end
+
+function SingleFieldGlobalNNSpace(
+  nnbasispair::NNModelParamsPair,
+  trian::Triangulation,
+  ds::Gridap.CellData.DomainStyle = Gridap.CellData.PhysicalDomain())
+
+  refnn = GenericGlobalRefNN(nnbasispair,ds)
+  SingleFieldGlobalNNSpace(refnn,trian)
+end
+
+function SingleFieldGlobalNNSpace(
+  nn::F,
+  trian::Triangulation,
+  ds::Gridap.CellData.DomainStyle = Gridap.CellData.PhysicalDomain()
+  ) where F <: Flux.Chain
+
+  refnn = GenericGlobalRefNN(nn,ds)
+  SingleFieldGlobalNNSpace(refnn,trian)
+end
+# we can probably have an NNSpace constructor with a GlobalNNTrial or equiv
+# where we can choose beween cellwise and global case, but this is just a
+# convenience constructor, can be done later.
+
+# this possibly requires a check if θ is an abstract array container of type V
+# but not the floating point type used - so that AD can propagate through
 function Gridap.CellData.CellField(𝓝::SingleFieldGlobalNNSpace, θ::Vector)
-  nn = 𝓝.dsnn(θ)
-  nnfunc(x) = nn(point(x))[1] # doesn't support cache
-  cf = CellField(nnfunc,Ω)
+  nnfield = 𝓝.globalrefnn.nn_model(θ)
+  s = size(get_cell_map(𝓝.trian))
+  cell_field = Fill(nnfield,s)
+  Gridap.CellData.GenericCellField(cell_field,𝓝.trian,𝓝.globalrefnn.domain_style)
+end
+
+function (𝓝::SingleFieldGlobalNNSpace)(θ::Vector)
+  cf = CellField(𝓝, θ)
   cf
 end
 
-abstract type GenericLoss <: Mabla.MablaType end
-
-# probably this has to generalized to the weak residual case
-struct SingleFieldGenericLoss{
-  F<:Function,
-  S<:Union{Gridap.FESpaces.SingleFieldFESpace, SingleFieldGlobalNNSpace}
-  } <: GenericLoss
-
-  loss::F
-  𝓝::S
+function Gridap.FESpaces.num_free_dofs(𝓝::SingleFieldGlobalNNSpace)
+  𝓝.ndofs
 end
-
-(l::SingleFieldGenericLoss)(uh::CellField) = l.loss(uh)
-
-function (l::SingleFieldGenericLoss)(θ::Vector)
-  uh = Gridap.CellData.CellField(l.𝓝,θ)
-  l.loss(uh)
-end
-
-end # module

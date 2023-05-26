@@ -45,8 +45,10 @@
 # for code reuse purposes NNSpace has been removed and
 # SingleFieldPiecewiseNNSpace is now a subtype of SingleFieldFESpace
 
+import Gridap.FESpaces
+
 function Gridap.FESpaces._get_vector_type(vector_type,cell_refnne::AbstractArray{<:ReferenceNNE})
-  if vector_type == nothing
+  if vector_type === nothing
     T = get_fp_type(Gridap.Arrays.testitem(cell_refnne))
     _vector_type = Vector{T}
   else

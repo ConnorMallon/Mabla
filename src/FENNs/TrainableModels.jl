@@ -1,10 +1,10 @@
 """
-  An abstract type for any approximation model that is trainable!
-  Although FE model is also trainable, here are we are specific to
-  models that can be written as a Neural Network or the approximation
-  is predominantly via Training i.e. Optimization with problem
-  dependent loss function. The implementation can be tested by having
-  a polynomial linear combination written as a TrainableModelField.
+  An abstract type for any approximation model that is trainable! Although FE
+  model is also trainable, here are we are specific to models that can be
+  written as a Neural Network or the approximation is predominantly via
+  Training i.e.Optimization with problem dependent loss function. The
+  implementation can be tested by having a polynomial linear combination
+  written as a TrainableModelField.
 """
 abstract type TrainableModelField{T} <: Gridap.Fields.Field end
 
@@ -32,28 +32,25 @@ function update_field!(::TrainableModelField,::AbstractVector)
 end
 
 """
-  This is specific to TrainableModelFields which are Neural Networks.
-  They are Feed Forward NNs, usually the Fully-connected ones (also
-  called as Densely connected), but it can also be linear combinations
-  of NNs or even sparsely connected. The activation function can be
-  fixed or trainable as well.
+  This is specific to TrainableModelFields which are Neural Networks. They are
+  feed forward NNs, usually the fully-connected ones (also called as densely
+  connected), but it can also be linear combinations of NNs or even sparsely
+  connected. The activation function can be fixed or trainable as well.
 """
 abstract type NNField{T} <: TrainableModelField{T} end
 
 """
-  This Trainable model is specific to Flux.jl Dense Neural Networks
-  (fully connected MLPs) and the related functionalities. We leverage
-  destructure functionality to have mixed gradients woking with
-  ForwardDiff.jl, ReverseDiff.jl and use Flux.jl and Optim.jl for optimization.
-  Can also use the GalacticOptim.jl package along with ParametersScheduler.jl
+  This Trainable model is specific to Flux.jl Dense neural networks (fully
+  connected MLPs) and the related functionalities. We leverage destructure
+  functionality to have mixed gradients woking with ForwardDiff.jl,
+  ReverseDiff.jl and use Flux.jl and Optim.jl for optimization.
 """
 struct FluxNNField{T,F,NF,P} <: NNField{T}
   nn :: F # of type Flux.Chain
   nnfield :: NF # this can evaluate the nn at a Gridap Point type
-  params :: P # Flux.params of Flux nn_model
-  # params are useful for updating the model using a new θ
+  params :: P # for updating nn with θ
   θ :: Vector{T}
-  nfree :: Int  # number of free parameters
+  nfree :: Int  #
   in_dim :: Int
   out_dim :: Int
 
@@ -66,13 +63,7 @@ struct FluxNNField{T,F,NF,P} <: NNField{T}
     can be changed to union Flux.Parallel or Flux.ParallelLinearCombination
   """
   function FluxNNField(nnref::NN) where NN <: Flux.Chain
-    # using nn directly is unsafe as mentioned below but as this constructor
-    # is intended to be used with destructure as it creates a new neural network
-    # nn = nnref
-    nn = deepcopy(nnref) # we do a deepcopy here to eliminate the risk
-    # multiple FluxNNFields created using a single nnref, this is risky
-    # as when we update the model it can update some other FluxNNField
-    # which wasn't intended
+    nn = deepcopy(nnref) # to eliminate the risk of shairng parameters
     ps = Flux.params(nn)
     nfree = sum(length(p) for p in ps)
     T = eltype(nn.layers[end].bias)
@@ -81,9 +72,7 @@ struct FluxNNField{T,F,NF,P} <: NNField{T}
 
     in_dim = size(nn.layers[1].weight,2)
     out_dim = size(nn.layers[end].bias,1)
-    nnfield(x) = sum(nn(get_array(x))) # this captures nn
-    # so when nn is updated this adapts automatically, a closure
-    # currently this works only with the
+    nnfield = ScalarValuedNNFunction(nn)
 
     F = typeof(nn)
     NF = typeof(nnfield)
@@ -95,11 +84,9 @@ struct FluxNNField{T,F,NF,P} <: NNField{T}
   function FluxNNField(nnpsmap::FluxNNParamMap, v::AbstractVector{T}) where T
     @Gridap.Helpers.check length(v) == nnpsmap.nfree
 
-    nn = nnpsmap.dsnn(v) # works also with Dual Number and ReverseDiff types
-    # FluxNNField(nn) # directly doing this doesn't reuse many things
-    # from NNParamsMap
+    nn = nnpsmap.dsnn(v)
     ps = Flux.params(nn)
-    nnfield(x) = sum(nn(get_array(x)))
+    nnfield = ScalarValuedNNFunction(nn)
 
     θ = deepcopy(v) # to avoid dangers in changes in θ due to modifications
     # in v, due to some external effects, but having v directly reduces the
@@ -134,7 +121,7 @@ end
   to work properly. The below has no allocations.
 """
 function update_field!(f::FluxNNField{T}, v::AbstractVector{T}) where T
-  f.θ .= v # automatically throws DimensionMismatch error if lengths are unequal
+  f.θ .= v
   θtoParamscopy!(f.params,f.θ) # can be replaced by a syncing params method
 end
 

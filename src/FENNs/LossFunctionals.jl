@@ -86,3 +86,21 @@ function (l::GenericPINNLoss)(
   uh = FEFunction(l.U,θ)
   sum(l.loss(uh,dΩ,dΓ,β))
 end
+
+abstract type GenericLoss <: Mabla.MablaType end
+
+# probably this has to generalized to the weak residual case
+struct SingleFieldGenericLoss{
+  S<:Union{Gridap.FESpaces.SingleFieldFESpace, SingleFieldGlobalNNSpace},
+  F<:Function} <: GenericLoss
+
+  𝓝::S
+  loss::F
+end
+
+(l::SingleFieldGenericLoss)(uh::CellField) = l.loss(uh)
+
+function (l::SingleFieldGenericLoss{S})(θ::Vector) where S <: SingleFieldGlobalNNSpace
+  uh = Gridap.CellData.CellField(l.𝓝,θ)
+  l.loss(uh)
+end
