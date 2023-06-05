@@ -32,6 +32,8 @@ the problem is that, in order to differentiate through the loss
 
 =#
 
+# we would like also include a weighting vector for the residuals 
+
 """
 """
 # IMPORTANT NOTE: there are high parallelisms among this type
