@@ -332,16 +332,28 @@ end
   invκ = TensorValue(0.0, 1.0, 1.0, 0.0)
   a((m, n), (u, p), (v, q)) = ∫(v ⋅ (m .* u + invκ ⋅ u * n) - (∇ ⋅ v) * p + q * (∇ ⋅ u))dΩ
   residual_form(mhs, yh) = a(mhs..., yh)
-  residual_cal = ResidualCalculator(Y, (K, X), residual_form)
-
-  function j(kθ, xθ)
+  residual_cal1 = ResidualCalculator(Y, (K, X), residual_form)
+  function j1(kθ, xθ)
     k, x = k_interpolator(kθ), x_interpolator(xθ)
-    r = residual_cal(k, x)
+    r = residual_cal1(k, x)
     r ⋅ r
   end
-  ∂j_∂kθ_auto, ∂j_∂xθ_auto = Zygote.gradient(j, kθ0, xθ0)
-  ∂j_∂kθ_manu = cdf_gradient(kθ -> j(kθ, xθ0), kθ0)
-  ∂j_∂xθ_manu = cdf_gradient(xθ -> j(kθ0, xθ), xθ0)
+  ∂j_∂kθ_auto, ∂j_∂xθ_auto = Zygote.gradient(j1, kθ0, xθ0)
+  ∂j_∂kθ_manu = cdf_gradient(kθ -> j1(kθ, xθ0), kθ0)
+  ∂j_∂xθ_manu = cdf_gradient(xθ -> j1(kθ0, xθ), xθ0)
+  @test maximum(abs, ∂j_∂kθ_auto - ∂j_∂kθ_manu) < ϵ∇
+  @test maximum(abs, ∂j_∂xθ_auto - ∂j_∂xθ_manu) < ϵ∇
+
+  ã((m, n), (u, p), (v, q)) = ∫(v ⋅ (m .* u + invκ ⋅ u * n))dΩ
+  kjac(ps, k, y) = ã(k, ps[2], y)
+  xjac(ps, x, y) = a(ps[1], x, y)
+  residual_cal2 = ResidualCalculator(Y, (K, X), residual_form, (kjac, xjac))
+  function j2(kθ, xθ)
+    k, x = k_interpolator(kθ), x_interpolator(xθ)
+    r = residual_cal2(k, x)
+    r ⋅ r
+  end
+  ∂j_∂kθ_auto, ∂j_∂xθ_auto = Zygote.gradient(j2, kθ0, xθ0)
   @test maximum(abs, ∂j_∂kθ_auto - ∂j_∂kθ_manu) < ϵ∇
   @test maximum(abs, ∂j_∂xθ_auto - ∂j_∂xθ_manu) < ϵ∇
 end
