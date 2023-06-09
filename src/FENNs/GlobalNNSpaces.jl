@@ -1,7 +1,11 @@
 import Base: getproperty
 import Gridap.CellData: CellField
 
-abstract type GlobalNNSpace <: Mabla.MablaType end
+abstract type GenericParametricSpace <: Mabla.MablaType end
+
+abstract type NNSpace <: GenericParametricSpace end
+
+abstract type GlobalNNSpace <:  NNSpace end
 
 abstract type ReferenceNN{D} <: Mabla.MablaType end
 
