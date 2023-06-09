@@ -17,6 +17,17 @@ struct LossComplex{L<:Function,V<:Function,T<:Function}
   test_losses::T
 end
 
+# we have to be careful with parentmodule as it gives even the submodule names
+# and not the pkg name
+# for example for CartesianDiscreteModel it returns Gridap.Geometry
+function get_pkg_identifier(obj)
+  parent_module_name = String(Symbol(Base.parentmodule(typeof(obj))))
+  pkg = first(split(parent_module_name,"."))
+  Symbol(pkg)
+end
+
+
+# can replace both the below by String(Base.nameof(typeof(obj)))
 """
 Extracting the name of struct from its instance
 """
@@ -27,6 +38,30 @@ end
 function structname(opt::ParameterSchedulers.Scheduler)
   return String(typeof(opt.optim).name.name)
 end
+
+"""
+Extracting the order of the optimizer. We follow that optimizer order is
+the order of derivatives require in the update step.
+"""
+function get_opt_order(opt::O) where O <: Optim.AbstractOptimizer
+  if O <: Optim.FirstOrderOptimizer
+    return 1
+  elseif O <: Optim.SecondOrderOptimizer
+    return 2
+  elseif O <: Optim.ZerothOrderOptimizer
+    return 0
+  else
+    println("Currently the provided optimizer is not supported here")
+  end
+end
+
+"""
+Assuming that all of Flux.jl or Optimisers.jl optimizers are gradient-based.
+"""
+function get_opt_order(opt::ParameterSchedulers.Scheduler)
+  return 1
+end
+
 
 """
 Precomputing the number of callbacks based on the callback frequency (`cb_freq`).
