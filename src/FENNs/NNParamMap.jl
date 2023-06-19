@@ -1,4 +1,5 @@
 using Gridap.Arrays
+# using Mabla.FluxNNUtils
 
 abstract type NNParamMap{T,V} <: Gridap.Arrays.Map end
 
@@ -47,16 +48,16 @@ function Gridap.Arrays.return_cache(
 end
 
 function Gridap.Arrays.evaluate!(
-  cache, a::FluxNNParamMap, θ::Vector{T}) where T<:Number
+  cache, a::FluxNNParamMap, θ::AbstractVector{T}) where T<:Number
   a(θ)
 end
 
-function (a::FluxNNParamMap)(θ::Vector{T}) where {T<:Number}
+function (a::FluxNNParamMap)(θ::AbstractVector{T}) where {T<:Number}
   nnfield = FluxNNField(a,θ)
   nnfield
 end
 
-function (a::FluxNNParamMap)(θ::Vector{T}, x::Point) where T<:Number
+function (a::FluxNNParamMap)(θ::AbstractVector{T}, x::Point) where T<:Number
   nn = a.dsnn(θ)
   nn(x)
 end
