@@ -1,6 +1,11 @@
-module GenericUtils
+# module GenericUtils
 
-using LinearAlgebra, DataFrames, BSON, Plots, StatsPlots
+using LinearAlgebra
+using StaticArrays
+using Optim
+using ParameterSchedulers
+using Flux
+# using Mabla.OptimizationUtils
 
 function normdiff(x::Vector{T},y::Vector{T}) where T <: AbstractFloat
   @assert length(x) == length(y)
@@ -20,23 +25,36 @@ end
 # we have to be careful with parentmodule as it gives even the submodule names
 # and not the pkg name
 # for example for CartesianDiscreteModel it returns Gridap.Geometry
-function get_pkg_identifier(obj)
-  parent_module_name = String(Symbol(Base.parentmodule(typeof(obj))))
+function get_opt_pkg_identifier(opt)
+  parent_module_name = String(Symbol(Base.parentmodule(typeof(opt))))
   pkg = first(split(parent_module_name,"."))
-  Symbol(pkg)
+  pkgname = pkg*"JL"
+  eval(Symbol(pkgname))
 end
 
+function get_opt_pkg_identifier(opt::ParameterSchedulers.Scheduler)
+  opt = opt.optim
+  get_opt_pkg_identifier(opt)
+end
 
 # can replace both the below by String(Base.nameof(typeof(obj)))
 """
 Extracting the name of struct from its instance
 """
-function structname(opt::Optim.AbstractOptimizer)
+function optname(opt)
   return String(typeof(opt).name.name)
 end
 
-function structname(opt::ParameterSchedulers.Scheduler)
+function optname(opt::ParameterSchedulers.Scheduler)
   return String(typeof(opt.optim).name.name)
+end
+
+function get_opt_type(opt)
+  typeof(opt)
+end
+
+function get_opt_type(opt::ParameterSchedulers.Scheduler)
+  typeof(opt.optim)
 end
 
 """
@@ -57,8 +75,9 @@ end
 
 """
 Assuming that all of Flux.jl or Optimisers.jl optimizers are gradient-based.
+Also the ParameterSchedulers based on them.
 """
-function get_opt_order(opt::ParameterSchedulers.Scheduler)
+function get_opt_order(opt::O) where O <: Flux.Optimise.AbstractOptimiser
   return 1
 end
 
@@ -85,10 +104,20 @@ function evaluate!(
   cache
 end
 
-for i in 1:length(v)
-  println(v[i])
+function printoptstatus(
+  iter::Int, val::AbstractFloat, g_norm::AbstractFloat)
+
+  println("value and g_norm at epoch (", iter, "): ", val, ", ", g_norm)
 end
 
-export normdiff, LossComplex, structname, num_callbacks
+function printoptstatus(iter::Int, val::AbstractFloat)
+  println("value at epoch (", iter, "): ", val)
+end
 
-end # module
+function norminf(x)
+  LinearAlgebra.norm(x,Inf)
+end
+
+export normdiff, LossComplex, optname, num_callbacks, get_opt_type, get_opt_order, get_opt_pkg_identifier, get_opt_type, printoptstatus, norminf
+
+# end # module
