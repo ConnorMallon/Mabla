@@ -18,8 +18,8 @@ is readily available by the definition of problem, for example function
 approximation or calculus of variation of problem without any constraints
 """
 struct SimpleNNLoss{F<:FESpace,L<:Function} <: NNLoss
-  U::F
   loss::L
+  U::F
 end
 
 function (l::SimpleNNLoss)(uh::Gridap.FESpaces.FEFunction)
@@ -67,8 +67,8 @@ When the domain is triangulated, there are some things that need to be done:
 - resampling the quadrature points inside the same struct for Mini-Batch or SGD
 """
 struct GenericPINNLoss{F<:FESpace,L<:Function} <: NNLoss
-  U::F
   loss::L
+  U::F
 end
 
 function (l::GenericPINNLoss)(
@@ -90,17 +90,63 @@ end
 abstract type GenericLoss <: Mabla.MablaType end
 
 # probably this has to generalized to the weak residual case
+
+"""
+the function f which is used to construct the loss needs to provided
+as f(uh::CellField,args...;kwargs...) - basically a functional with any
+args or kwargs if required.
+"""
 struct SingleFieldGenericLoss{
   S<:Union{Gridap.FESpaces.SingleFieldFESpace, SingleFieldGlobalNNSpace},
-  F<:Function} <: GenericLoss
+  L<:Function,
+  F<:Function,
+  P<:Tuple,
+  K<:Base.Pairs} <: GenericLoss
 
-  𝓝::S
-  loss::F
+  space::S
+  loss::L
+  f::F
+  fargs::P
+  fkwargs::K
 end
 
 (l::SingleFieldGenericLoss)(uh::CellField) = l.loss(uh)
 
-function (l::SingleFieldGenericLoss{S})(θ::Vector) where S <: SingleFieldGlobalNNSpace
-  uh = Gridap.CellData.CellField(l.𝓝,θ)
+function (l::SingleFieldGenericLoss{S})(θ::AbstractVector) where S <: SingleFieldGlobalNNSpace
+  uh = Gridap.CellData.CellField(l.space,θ)
   l.loss(uh)
+end
+
+function GenericLoss(
+  f::Function,
+  U::S,
+  fargs...;
+  fkwargs...) where S<:Union{Gridap.FESpaces.SingleFieldFESpace, SingleFieldGlobalNNSpace}
+
+  l(uh) = f(uh,fargs...;fkwargs...)
+  SingleFieldGenericLoss(U,l,f,fargs,fkwargs)
+end
+
+"""
+This is useful change some of the components of the loss functional.
+For example changing the exponent in the norm, regularization coefficient,
+boundary loss weighting parameter, or even the quadrature
+"""
+function rebuild(ℓ::GenericLoss,fargs...;fkwargs...)
+  GenericLoss(ℓ.f,ℓ.space,fargs...;fkwargs...)
+end
+
+"""
+This changes even the space of the approximation. Not recommended as this
+can even change the accepted parameters, and this is more than a rebuild
+it is a new problem at hand. But can accommodate adaptivity of approximation
+space.
+"""
+function rebuild(
+  ℓ::SingleFieldGenericLoss,
+  U::S,
+  fargs...;
+  fkwargs...) where S<:Union{Gridap.FESpaces.SingleFieldFESpace, SingleFieldGlobalNNSpace}
+
+  GenericLoss(ℓ.f,U,fargs...;fkwargs...)
 end
