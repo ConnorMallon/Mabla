@@ -102,14 +102,14 @@ end
 
 # this possibly requires a check if θ is an abstract array container of type V
 # but not the floating point type used - so that AD can propagate through
-function Gridap.CellData.CellField(𝓝::SingleFieldGlobalNNSpace, θ::Vector)
+function Gridap.CellData.CellField(𝓝::SingleFieldGlobalNNSpace, θ::AbstractVector)
   nnfield = 𝓝.globalrefnn.nn_model(θ)
   s = size(get_cell_map(𝓝.trian))
   cell_field = Fill(nnfield,s)
   Gridap.CellData.GenericCellField(cell_field,𝓝.trian,𝓝.globalrefnn.domain_style)
 end
 
-function (𝓝::SingleFieldGlobalNNSpace)(θ::Vector)
+function (𝓝::SingleFieldGlobalNNSpace)(θ::AbstractVector)
   cf = CellField(𝓝, θ)
   cf
 end
