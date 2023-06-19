@@ -1,5 +1,9 @@
+# module FluxNNUtils
+
+using Gridap
 using Flux
 using Random
+# using Mabla.Helpers
 
 abstract type FluxJLNN <: MablaType end
 
@@ -7,8 +11,13 @@ abstract type FluxJLNN <: MablaType end
 A fully connected (F) feed forward (F) NN (FFNN) constructed using Flux.jl
 """
 struct FluxJLFFNN <: FluxJLNN end
-
 const FluxFFNN = FluxJLFFNN() # singleton pattern instance
+
+"""
+Extreme Learning Machine or Random Neural Network constructed using Flux.jl
+"""
+struct FluxJLELM <: FluxJLNN end
+const FluxELM = FluxJLELM()
 
 # This is to have reproducible results with random seed
 # we need a constructor for initialization based on the RNG seed
@@ -21,6 +30,8 @@ const FluxFFNN = FluxJLFFNN() # singleton pattern instance
 #      Flux.params of the reference neural network. Although for experiments
 #      this is not the way to go as we need to store the whole NNSpace info.
 # option 2 is definitely more involved than option 1 to implement.
+
+# we also need to have similar methods for ELMs or Random Neural Network
 
 
 """
@@ -82,6 +93,15 @@ function NNModelParamsPair(nn::F) where F <: Union{Flux.Chain,Flux.Parallel}
   FluxNNModelParamsPair(nn)
 end
 
+"""
+The get_params returns the parameters of the pair. This has the safety
+issue of modifying the parameter, but can be seen as flexibility as well.
+use deep_copy over this function to ensure safety!
+"""
+function get_params(pair::FluxNNModelParamsPair)
+  pair.ps
+end
+
 function NNModelParamsPair(args...;kwargs...)
   nn = buildFFNN(args...;kwargs...)
   NNModelParamsPair(nn)
@@ -89,6 +109,58 @@ end
 
 export FluxNNModelParamsPair
 export NNModelParamsPair
+
+function buildELM(
+  model::Gridap.Geometry.DiscreteModel,
+  ::FluxJLELM,
+  nodes_per_hidden_layer::AbstractVector{Int},
+  σ_per_layer::AbstractVector{<:Function},
+  out_dim::Int,
+  T::Type{<:AbstractFloat},
+  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(σ_per_layer)+1);
+  kwargs...)
+
+  in_dim = num_dims(model)
+  _buildFluxELM(in_dim,nodes_per_hidden_layer,σ_per_layer,out_dim,T,layer_wise_bias; kwargs...)
+end
+
+function _buildFluxELM(
+  in_dim::Int,
+  nodes_per_hidden_layer::AbstractVector{Int},
+  σ_per_layer::AbstractVector{<:Function},
+  out_dim::Int,
+  ::Type{<:Number},
+  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(nodes_per_hidden_layer)+1);
+  kwargs...)
+
+  throw("Accepting either Float32 or Float64 floating point types only!")
+end
+
+function _buildFluxELM(
+  in_dim::Int,
+  nodes_per_hidden_layer::AbstractVector{Int},
+  σ_per_layer::AbstractVector{<:Function},
+  out_dim::Int,
+  ::Type{Float64},
+  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(nodes_per_hidden_layer)+1);
+  kwargs...)
+
+  Flux.f64(_buildFluxELM(in_dim,nodes_per_hidden_layer,σ_per_layer,out_dim,Float32,layer_wise_bias;kwargs...))
+end
+
+function _buildFluxELM(
+  in_dim::Int,
+  nodes_per_hidden_layer::AbstractVector{Int},
+  σ_per_layer::AbstractVector{<:Function},
+  out_dim::Int,
+  ::Type{Float32},
+  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(nodes_per_hidden_layer)+1);
+  kwargs...)
+
+  Gridap.Helpers.@notimplemented
+end
+
+
 
 function buildFFNN(
   model::Gridap.Geometry.DiscreteModel,
@@ -415,3 +487,5 @@ function _buildFluxFFNN(
   nn = Flux.Chain(nn...,Flux.Dense(nodes_per_hidden_layer[end],out_dim,σ_final, bias=layer_wise_bias[end], init=rng_param_init)) # identity activation by default
   nn
 end
+
+# end # module
