@@ -24,7 +24,7 @@ include("InverseProblems/InverseProblems.jl")
 
 # it seems like we need to follow a hierarchy of which is exported first
 # or else write all the exports and imports on the top and include files down
-include("FENNs/MablaTypes.jl")
+include("FENNs/Helpers.jl")
 export MablaType
 
 include("FENNs/MonteCarloQuadratures.jl")
@@ -35,6 +35,8 @@ include("FENNs/FluxNNUtils.jl")
 export PolynomialFeatures
 export buildFFNN
 export FluxFFNN
+export get_params
+export FluxNNModelParamsPair
 
 include("FENNs/NNParamMap.jl")
 export NNParamMap
@@ -65,5 +67,32 @@ export WeakResidualOperator
 include("FENNs/LossFunctionals.jl")
 export GenericPINNLoss
 export NNLoss
+
+include("FENNs/OptimizationUtils.jl")
+export GenericOptimizer
+export GenericLoss
+export OptimizationProblem
+export ReverseDiffJL
+export GradientFunction
+export rebuild
+export OptimizationOptions
+export OptimizationTrace
+export optimize!
+export OptimizationResults
+export minima
+export minimizer
+export FluxJL
+export OptimJL
+
+include("FENNs/GenericUtils.jl")
+export normdiff
+export LossComplex
+export optname
+export num_callbacks
+export get_opt_type
+export get_opt_order
+export get_opt_pkg_identifier
+export get_opt_type
+
 
 end
