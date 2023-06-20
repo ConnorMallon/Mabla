@@ -169,7 +169,7 @@ end
 # the the space must be a type of SingleFieldFEFunction
 function Gridap.FESpaces.FEFunction(fs::SingleFieldPiecewiseNNSpace, θ::AbstractVector{T}) where T
   diri_values = zeros(T,num_dirichlet_dofs(fs))
-  cell_vals = Gridap.FESpaces.scatter_free_and_dirichlet_values(fs,θ,diri_values)
+  cell_vals = scatter_free_and_dirichlet_values(fs,θ,diri_values)
   cell_field = CellField(fs,cell_vals)
   Gridap.FESpaces.SingleFieldFEFunction(cell_field,cell_vals,θ,diri_values,fs)
 end

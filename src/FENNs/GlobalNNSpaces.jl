@@ -117,3 +117,9 @@ end
 function Gridap.FESpaces.num_free_dofs(𝓝::SingleFieldGlobalNNSpace)
   𝓝.ndofs
 end
+
+function Gridap.FESpaces.FEFunction(
+  𝓝::SingleFieldGlobalNNSpace, θ::AbstractVector)
+
+  CellField(𝓝, θ)
+end
