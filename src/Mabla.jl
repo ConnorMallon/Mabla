@@ -67,6 +67,8 @@ export WeakResidualOperator
 include("FENNs/LossFunctionals.jl")
 export GenericPINNLoss
 export NNLoss
+export WeakResidualLoss
+export GenericLoss
 
 include("FENNs/OptimizationUtils.jl")
 export GenericOptimizer

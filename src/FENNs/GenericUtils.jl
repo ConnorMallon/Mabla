@@ -118,6 +118,22 @@ function norminf(x)
   LinearAlgebra.norm(x,Inf)
 end
 
-export normdiff, LossComplex, optname, num_callbacks, get_opt_type, get_opt_order, get_opt_pkg_identifier, get_opt_type, printoptstatus, norminf
+function weighted_norm(
+  r::AbstractVector{T}, w::AbstractVector, p::Real; apply_root::Bool=true
+  ) where T
 
+  length(r) == length(w)
+  val = zero(T)
+  for i in eachindex(r)
+    @inbounds val += w[i]*abs(r[i])^p
+  end
+
+  if apply_root
+    return val^inv(p)
+  else
+    return val
+  end
+end
+
+export normdiff, LossComplex, optname, num_callbacks, get_opt_type, get_opt_order, get_opt_pkg_identifier, get_opt_type, printoptstatus, norminf,weighted_norm
 # end # module

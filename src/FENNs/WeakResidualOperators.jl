@@ -32,7 +32,7 @@ the problem is that, in order to differentiate through the loss
 
 =#
 
-# we would like also include a weighting vector for the residuals 
+# we would like also include a weighting vector for the residuals
 
 """
 """
@@ -40,16 +40,18 @@ the problem is that, in order to differentiate through the loss
 #                 and ResidualCalculator in Wei's branch.
 #                 I have the impression that both types should
 #                 converge into a unified type.
-struct WeakResidualOperator{A<:Function,B<:FESpace,C<:FESpace}
-  residual_form :: A
-  trialspace    :: B
-  testspace     :: C
+struct WeakResidualOperator{
+  L<:Function,U<:Union{FESpace,GlobalNNSpace},V<:FESpace}
+
+  residual_form::L
+  trialspace::U
+  testspace::V
 end
 
 """
 """
 function (operator::WeakResidualOperator)(θ)
-  # diri = Vector{eltype(θ)}(undef,0) # works when Dirichlet are enforced weakly
+  # diri = Vector{eltype(θ)}(undef,0) # when Dirichlet are enforced weakly
   uh = FEFunction(operator.trialspace, θ)
   dv = get_fe_basis(operator.testspace)
   res_vec = Vector{eltype(θ)}(undef,num_free_dofs(operator.testspace))
@@ -57,11 +59,11 @@ function (operator::WeakResidualOperator)(θ)
 end
 
 function ChainRulesCore.rrule(operator::WeakResidualOperator, θ)
-  uh       = FEFunction(operator.trialspace, θ)
-  dv       = get_fe_basis(operator.testspace)
-  dc       = operator.residual_form(uh,dv)
+  uh = FEFunction(operator.trialspace, θ)
+  dv = get_fe_basis(operator.testspace)
+  dc = operator.residual_form(uh,dv)
   residual = assemble_vector(dc,operator.testspace)
-  trians   = Gridap.CellData.get_domains(dc)
+  trians = Gridap.CellData.get_domains(dc)
 
   function operator_pullback(adjoint_parent)
     dc_adjoint_parent =
@@ -80,8 +82,8 @@ function ChainRulesCore.rrule(operator::WeakResidualOperator, θ)
   return residual, operator_pullback
 end
 
-function setup_dc_adjoint(dc_jacobian,
-                          dc_adjoint_parent)
+function setup_dc_adjoint(
+  dc_jacobian, dc_adjoint_parent)
 
   trians1 = Gridap.CellData.get_domains(dc_adjoint_parent)
   trians2 = Gridap.CellData.get_domains(dc_jacobian)

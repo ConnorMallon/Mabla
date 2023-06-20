@@ -8,6 +8,7 @@ using FiniteDifferences
 using Flux
 using Optim
 using LinearAlgebra
+using FillArrays
 
 abstract type DiffTool <: MablaType end
 abstract type ADTool <: DiffTool end
@@ -65,7 +66,7 @@ end
 abstract type OptimizationProblem <: MablaType end
 
 struct UnconstrainedOptimizationProblem{
-  L<:GenericLoss,
+  L<:AbstractLoss,
   V<:AbstractArray} <: OptimizationProblem
 
   ℓ::L
@@ -82,6 +83,14 @@ function OptimizationProblem(
   U = Gridap.FESpaces.get_fe_space(uh)
   θ = get_params(uh)
   OptimizationProblem(f,U,θ,fargs...;fkwargs...)
+end
+
+function OptimizationProblem(op::WeakResidualOperator, p, θ)
+  function loss(uh)
+    r = op(uh)
+    norm(r,p)
+  end
+  OptimizationProblem(loss,op.trialspace,θ)
 end
 
 function get_params(prob::OptimizationProblem)
@@ -134,6 +143,36 @@ function OptimizationProblem(
   fkwargs...) where S <: Union{Gridap.FESpace, Mabla.NNSpace}
 
   UnconstrainedOptimizationProblem(f,U,θ,fargs...;fkwargs...)
+end
+
+function OptimizationProblem(
+  f::WeakResidualOperator,
+  θ::AbstractArray,
+  fargs...;
+  fkwargs...)
+
+  UnconstrainedOptimizationProblem(f,θ,fargs...;fkwargs...)
+end
+
+function UnconstrainedOptimizationProblem(
+  op::WeakResidualOperator,
+  θ::AbstractArray{T}) where T
+
+  weights = Fill(T(1.0),length(θ))
+  p = T(2.0)
+
+  UnconstrainedOptimizationProblem(op,θ,weights,p;apply_root=true)
+end
+
+function UnconstrainedOptimizationProblem(
+  op::WeakResidualOperator,
+  θ::AbstractArray{T},
+  weights::AbstractArray,
+  p::AbstractFloat;
+  apply_root::Bool = true) where T
+
+  ℓ = WeakResidualLoss(op,weights,p;apply_root=apply_root)
+  UnconstrainedOptimizationProblem(ℓ,θ)
 end
 
 """
@@ -593,7 +632,7 @@ end
 This is the method for optimizers from the FluxML family
 """
 function _optimize!(
-  f::GenericLoss,
+  f::AbstractLoss,
   x::AbstractArray,
   g!::Function,
   G::Union{AbstractArray,DiffResults.MutableDiffResult},
@@ -717,7 +756,7 @@ function _optimize!(
 end
 
 function _optimize!(
-  f::GenericLoss,
+  f::AbstractLoss,
   x::AbstractArray,
   g!::Function,
   G::Union{Nothing,AbstractArray,DiffResults.MutableDiffResult},

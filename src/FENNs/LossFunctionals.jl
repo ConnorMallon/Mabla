@@ -87,7 +87,8 @@ function (l::GenericPINNLoss)(
   sum(l.loss(uh,dΩ,dΓ,β))
 end
 
-abstract type GenericLoss <: Mabla.MablaType end
+abstract type AbstractLoss <: Mabla.MablaType end
+abstract type GenericLoss <: AbstractLoss end
 
 # probably this has to generalized to the weak residual case
 
@@ -149,4 +150,26 @@ function rebuild(
   fkwargs...) where S<:Union{Gridap.FESpaces.SingleFieldFESpace, SingleFieldGlobalNNSpace}
 
   GenericLoss(ℓ.f,U,fargs...;fkwargs...)
+end
+
+"""
+  Loss built from the WeakResidualOperator
+  R cannot be subtypes as Bool, but we can check in the
+  constructor if R isa Bool, if not throw an error msg.
+"""
+struct WeakResidualLoss{
+  W<:WeakResidualOperator, T<:Real, R} <: AbstractLoss
+  op::W
+  weights::AbstractVector{T}
+  p::T
+  function WeakResidualLoss(op,weights,p=2.0;apply_root::Bool=true)
+    T = eltype(weights)
+    p_T = T(p)
+    new{typeof(op),T,apply_root}(op,weights,p_T)
+  end
+end
+
+function (l::WeakResidualLoss{W,T,R})(θ) where {W,T,R}
+  r = l.op(θ)
+  weighted_norm(r, l.weights, l.p; apply_root=R)
 end
