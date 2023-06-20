@@ -375,3 +375,59 @@ end
   @test l1 == l2
   @test ∂j1_∂θ[1] ≈ ∂j2_∂θ
 end
+
+@testset "adjoint solver should compute gradient correctly" begin
+  U0 = TrialFESpace(V0, 0.0)
+  ∂V0 = DirichletFESpace(V0)
+  Ph = TestFESpace(model, ReferenceFE(lagrangian, Float64, 1))
+  ∂Qh = TestFESpace(Γ, ReferenceFE(lagrangian, Float64, 1))
+
+  X = InverseProblemsTools._gather_node_coords(U0)
+  û(x) = sinpi(x[1])cospi(x[2])
+  uobs = map(û, eachcol(X))
+
+  data_misfit(u) = norm(u - uobs)
+
+  a(μh, uh, vh) = ∫(∇(vh) ⋅ (μh * ∇(uh)))dΩ
+  l(μh, fh, γh, ∂uh, vh) = ∫(fh * vh)dΩ + ∫(γh * vh)dΓ - ∫(∇(vh) ⋅ (μh * ∇(∂uh)))dΩ
+
+  bilinear_form(ps, u, v) = a(ps[1], u, v)
+  linear_form(ps, v) = l(ps[1], ps[2], ps[3], ps[4], v)
+
+  μjac(ps, μ, u, v) = a(μ, u+ps[4], v)
+  fjac(ps, f, u, v) = ∫(-1.0 * f * v)dΩ
+  γjac(ps, γ, u, v) = ∫(-1.0 * γ * v)dΓ
+  ∂ujac(ps, ∂u, u, v) = ∫(∇(v) ⋅ (ps[1] * ∇(∂u)))dΩ
+
+  interpolation_spaces = (Ph, Ph, ∂Qh, ∂V0)
+  jac_forms = (μjac, fjac, γjac, ∂ujac)
+
+  adjoint_operator = AffineAdjointOperator(V0, U0, interpolation_spaces, jac_forms,
+                                           data_misfit, bilinear_form, linear_form)
+
+  loss(uμ, uf, uγ, u∂u) = adjoint_operator(uμ, uf, uγ, u∂u)
+
+  Random.seed!(100)
+  μh = FEFunction(Ph, rand(num_free_dofs(Ph)))
+  fh = FEFunction(Ph, rand(num_free_dofs(Ph)))
+  γh = FEFunction(∂Qh, rand(num_free_dofs(∂Qh)))
+  ∂uh = FEFunction(∂V0, rand(num_free_dofs(∂V0)))
+
+  Ûg = TrialFESpace(V0, x -> ∂uh(x))
+  â(u, v) = ∫(∇(v) ⋅ (μh * ∇(u)))dΩ
+  l̂(v) = ∫(fh * v)dΩ + ∫(γh * v)dΓ
+  ûh = solve(AffineFEOperator(â, l̂, Ûg, V0))
+
+  jv, ∂j_∂ps = Zygote.withgradient(loss, μh.free_values, fh.free_values, γh.free_values, ∂uh.free_values)
+  @test data_misfit(ûh.free_values) ≈ jv
+
+  ∂j_∂μ_auto, ∂j_∂f_auto, ∂j_∂γ_auto, ∂j_∂∂u_auto = ∂j_∂ps
+  ∂j_∂μ_manu = cdf_gradient(μ -> loss(μ, fh.free_values, γh.free_values, ∂uh.free_values), μh.free_values)
+  ∂j_∂f_manu = cdf_gradient(f -> loss(μh.free_values, f, γh.free_values, ∂uh.free_values), fh.free_values)
+  ∂j_∂γ_manu = cdf_gradient(γ -> loss(μh.free_values, fh.free_values, γ, ∂uh.free_values), γh.free_values)
+  ∂j_∂∂u_manu = cdf_gradient(∂u -> loss(μh.free_values, fh.free_values, γh.free_values, ∂u), ∂uh.free_values)
+  @test norm(∂j_∂μ_auto - ∂j_∂μ_manu, Inf) < ϵ∇
+  @test norm(∂j_∂f_auto - ∂j_∂f_manu, Inf) < ϵ∇
+  @test norm(∂j_∂γ_auto - ∂j_∂γ_manu, Inf) < ϵ∇
+  @test norm(∂j_∂∂u_auto - ∂j_∂∂u_manu, Inf) < ϵ∇
+end

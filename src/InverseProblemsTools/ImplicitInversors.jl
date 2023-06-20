@@ -17,7 +17,7 @@ end
 
 function ImplicitInversor(A::AbstractMatrix, solver=LUSolver())
   numsetup = numerical_setup(symbolic_setup(solver, A), A)
-  if issymmetric(A)
+  if _isapproxsymmetric(A)
     transposed_numsetup=numsetup
   else
     AT=A'
@@ -30,15 +30,10 @@ end
 
 function ImplicitInversor(A::AbstractSparseMatrix, solver=LUSolver())
   numsetup = numerical_setup(symbolic_setup(solver, A), A)
-  if issymmetric(A)
+  if _isapproxsymmetric(A)
     transposed_numsetup=numsetup
   else
-    if isa(A, SparseMatrixCSC)
-      Is, Js, _ = findnz(A)
-      AT=sparse(Js, Is, A.nzval)
-    else
-      AT=A'
-    end
+    AT = SparseMatrixCSC(A')
     transposed_numsetup = numerical_setup(symbolic_setup(solver, AT), AT)
   end
   n, T = size(A, 1), eltype(A)
@@ -62,4 +57,14 @@ function ChainRulesCore.rrule(iinv::ImplicitInversor{VectorType}, x::VectorType)
   end
 
   y, x_to_y_pullback
+end
+
+function _isapproxsymmetric(A)
+  n = size(A, 1)
+  for i in 1:n, j in i+1:n
+    if abs(A[i, j] - A[j, i]) > 1e-10
+      return false
+    end
+  end
+  return true
 end
