@@ -67,7 +67,7 @@ function ResidualCalculator(
   if isa(assembly_space, MultiFieldFESpace)
     jacobian_forms = ()
   else
-    jacobian_forms = Tuple([(phs, dui, dv) -> jacobian(phsi -> residual_form((phs[1:i-1]..., phsi, phs[i+1:end]...), dv), phs[i])
+    jacobian_forms = Tuple([(phs, dui, dv) -> Gridap.jacobian(phsi -> residual_form((phs[1:i-1]..., phsi, phs[i+1:end]...), dv), phs[i])
                           for i = 1:length(interpolation_spaces)])
   end
 

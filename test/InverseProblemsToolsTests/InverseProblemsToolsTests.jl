@@ -394,40 +394,57 @@ end
   bilinear_form(ps, u, v) = a(ps[1], u, v)
   linear_form(ps, v) = l(ps[1], ps[2], ps[3], ps[4], v)
 
-  μjac(ps, μ, u, v) = a(μ, u+ps[4], v)
-  fjac(ps, f, u, v) = ∫(-1.0 * f * v)dΩ
-  γjac(ps, γ, u, v) = ∫(-1.0 * γ * v)dΓ
-  ∂ujac(ps, ∂u, u, v) = ∫(∇(v) ⋅ (ps[1] * ∇(∂u)))dΩ
-
-  interpolation_spaces = (Ph, Ph, ∂Qh, ∂V0)
-  jac_forms = (μjac, fjac, γjac, ∂ujac)
-
-  adjoint_operator = AffineAdjointOperator(V0, U0, interpolation_spaces, jac_forms,
-                                           data_misfit, bilinear_form, linear_form)
-
-  loss(uμ, uf, uγ, u∂u) = adjoint_operator(uμ, uf, uγ, u∂u)
-
   Random.seed!(100)
   μh = FEFunction(Ph, rand(num_free_dofs(Ph)))
   fh = FEFunction(Ph, rand(num_free_dofs(Ph)))
   γh = FEFunction(∂Qh, rand(num_free_dofs(∂Qh)))
   ∂uh = FEFunction(∂V0, rand(num_free_dofs(∂V0)))
 
-  Ûg = TrialFESpace(V0, x -> ∂uh(x))
+  Ûg = TrialFESpace(∂uh.free_values, V0)
   â(u, v) = ∫(∇(v) ⋅ (μh * ∇(u)))dΩ
   l̂(v) = ∫(fh * v)dΩ + ∫(γh * v)dΓ
   ûh = solve(AffineFEOperator(â, l̂, Ûg, V0))
 
-  jv, ∂j_∂ps = Zygote.withgradient(loss, μh.free_values, fh.free_values, γh.free_values, ∂uh.free_values)
+  μgrad(ps, μ, u, v) = a(μ, u+ps[4], v)
+  fgrad(ps, f, u, v) = ∫(-1.0 * f * v)dΩ
+  γgrad(ps, γ, u, v) = ∫(-1.0 * γ * v)dΓ
+  ∂ugrad(ps, ∂u, u, v) = ∫(∇(v) ⋅ (ps[1] * ∇(∂u)))dΩ
+
+  grad_forms = (μgrad, fgrad, γgrad, ∂ugrad)
+  interpolation_spaces = (Ph, Ph, ∂Qh, ∂V0)
+
+  pde_constrained_loss_manu_grad = LinearPDEConstrainedLoss(
+    bilinear_form, linear_form, U0, V0, data_misfit, interpolation_spaces;
+    grad_forms=grad_forms)
+
+  loss_manu_grad(uμ, uf, uγ, u∂u) = pde_constrained_loss_manu_grad(uμ, uf, uγ, u∂u)
+
+  jv, ∂j_∂ps = Zygote.withgradient(loss_manu_grad, μh.free_values, fh.free_values, γh.free_values, ∂uh.free_values)
   @test data_misfit(ûh.free_values) ≈ jv
 
   ∂j_∂μ_auto, ∂j_∂f_auto, ∂j_∂γ_auto, ∂j_∂∂u_auto = ∂j_∂ps
-  ∂j_∂μ_manu = cdf_gradient(μ -> loss(μ, fh.free_values, γh.free_values, ∂uh.free_values), μh.free_values)
-  ∂j_∂f_manu = cdf_gradient(f -> loss(μh.free_values, f, γh.free_values, ∂uh.free_values), fh.free_values)
-  ∂j_∂γ_manu = cdf_gradient(γ -> loss(μh.free_values, fh.free_values, γ, ∂uh.free_values), γh.free_values)
-  ∂j_∂∂u_manu = cdf_gradient(∂u -> loss(μh.free_values, fh.free_values, γh.free_values, ∂u), ∂uh.free_values)
+  ∂j_∂μ_manu = cdf_gradient(μ -> loss_manu_grad(μ, fh.free_values, γh.free_values, ∂uh.free_values), μh.free_values)
+  ∂j_∂f_manu = cdf_gradient(f -> loss_manu_grad(μh.free_values, f, γh.free_values, ∂uh.free_values), fh.free_values)
+  ∂j_∂γ_manu = cdf_gradient(γ -> loss_manu_grad(μh.free_values, fh.free_values, γ, ∂uh.free_values), γh.free_values)
+  ∂j_∂∂u_manu = cdf_gradient(∂u -> loss_manu_grad(μh.free_values, fh.free_values, γh.free_values, ∂u), ∂uh.free_values)
   @test norm(∂j_∂μ_auto - ∂j_∂μ_manu, Inf) < ϵ∇
   @test norm(∂j_∂f_auto - ∂j_∂f_manu, Inf) < ϵ∇
   @test norm(∂j_∂γ_auto - ∂j_∂γ_manu, Inf) < ϵ∇
+  @test norm(∂j_∂∂u_auto - ∂j_∂∂u_manu, Inf) < ϵ∇
+
+  ## TO-DO
+  # There is an issue with `Gridap.gradient` when computing the gradient of the loss
+  # wrt the Neumann value using the residual form. So, we remove the Neumann value.
+  linear_form2(ps, v) = l(ps[1], ps[2], γh, ps[3], v)
+  interpolation_spaces = (Ph, Ph, ∂V0)
+  pde_constrained_loss_auto_grad = LinearPDEConstrainedLoss(
+    bilinear_form, linear_form2, U0, V0, data_misfit, interpolation_spaces;
+    sym_bilinear=true)
+  loss_auto_grad(uμ, uf, u∂u) = pde_constrained_loss_auto_grad(uμ, uf, u∂u)
+
+  ∂j_∂μ_auto, ∂j_∂f_auto, ∂j_∂∂u_auto =
+    Zygote.gradient(loss_auto_grad, μh.free_values, fh.free_values, ∂uh.free_values)
+  @test norm(∂j_∂μ_auto - ∂j_∂μ_manu, Inf) < ϵ∇
+  @test norm(∂j_∂f_auto - ∂j_∂f_manu, Inf) < ϵ∇
   @test norm(∂j_∂∂u_auto - ∂j_∂∂u_manu, Inf) < ϵ∇
 end

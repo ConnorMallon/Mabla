@@ -4,7 +4,7 @@ import Gridap, ChainRulesCore, Flux, ForwardDiff, Zygote
 
 import Gridap: FEFunction, FESpace, TrialFESpace, VectorValue, MultiFieldFESpace
 import Gridap: assemble_vector, assemble_matrix, lazy_map, ⋅, solve!
-import Gridap: num_free_dofs, num_dirichlet_dofs, num_cells, jacobian, get_array
+import Gridap: num_free_dofs, num_dirichlet_dofs, num_cells, get_array
 import Gridap: get_cell_dof_ids, get_cell_dof_values, get_triangulation
 import Gridap.Algebra: numerical_setup, numerical_setup!, symbolic_setup
 import Gridap.Algebra: SymbolicSetup, NumericalSetup, LinearSolver, LUSolver
@@ -36,9 +36,11 @@ import Optimisers: Restructure
 
 import ForwardDiff: JacobianConfig, Chunk
 
-import SparseArrays: AbstractSparseMatrix, SparseMatrixCSC, sparse, spzeros, findnz
+import SparseArrays: AbstractSparseMatrix, SparseMatrixCSC, sparse, spzeros
 
-import LinearAlgebra: Diagonal, I, mul!, issymmetric
+import LinearAlgebra: Diagonal, I, mul!
+
+import Random: rand, rand!
 
 
 include("FEObservationOperators.jl")
@@ -58,8 +60,8 @@ export ForwardAffineResidualCalculator
 include("ImplicitInversors.jl")
 export ImplicitInversor
 
-include("AdjointOperators.jl")
-export AdjointOperator
-export AffineAdjointOperator
+include("PDEConstrainedLosses.jl")
+export PDEConstrainedLoss
+export LinearPDEConstrainedLoss
 
 end  # module
