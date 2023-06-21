@@ -6,6 +6,7 @@ using Random
 using Test
 using LinearAlgebra
 using Optim
+using Plots
 
 """
   PINNs with Gauss quadrature over a partition of the domain
@@ -105,10 +106,23 @@ end
 
 # res = PINN(3,5,10,2,123,100,10.0,BFGS())
 
-res = VPINN(3,1,5,10,2,123,100,10.0,1.0,2.0,BFGS())
+res = VPINN(10,1,7,20,3,123,3000,100.0,1.0,2.0,BFGS())
 
 # verify if things are working as expected using Optim or Flux directly
 # also have function approximation with and without test basis driver
 # and next also have hpVPINN driver
 # next XPINN driver
 # and our dG drivers as well
+# need to have experimentation package ready to submit on clusters
+# implement methods to handle Newton optimizer
+# have tests ready to test all the functionalities
+# I think we need to different callback trace for 1st and 2nd order optimizers
+# and also result - the result can include hessian details
+# we can also have the option extended_trace, to include gradient and hessian
+# add space and trian to the optimization result or output
+# basically the components required for reconstruct uh from θ, probably
+# should be outside the res of the optimization problem
+# probably we can start with ADAM and then shift to BFGS, since is
+# BFGS can be very slow
+# writing a simpler neural network to a denser and wider NN so that we
+# can start with the simpler one initially
