@@ -156,19 +156,9 @@ end
 
 function UnconstrainedOptimizationProblem(
   op::WeakResidualOperator,
-  θ::AbstractArray{T}) where T
-
-  weights = Fill(T(1.0),length(θ))
-  p = T(2.0)
-
-  UnconstrainedOptimizationProblem(op,θ,weights,p;apply_root=true)
-end
-
-function UnconstrainedOptimizationProblem(
-  op::WeakResidualOperator,
   θ::AbstractArray{T},
-  weights::AbstractArray,
-  p::AbstractFloat;
+  weights::AbstractArray = Fill(T(1.0),length(θ)),
+  p::AbstractFloat = T(2.0);
   apply_root::Bool = true) where T
 
   ℓ = WeakResidualLoss(op,weights,p;apply_root=apply_root)
