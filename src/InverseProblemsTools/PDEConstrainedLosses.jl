@@ -79,7 +79,7 @@ function (ll::LinearPDEConstrainedLoss)(ps...)
   A, b = assemble_matrix_and_vector(a, l, ll.trial_space, ll.test_space)
   numerical_setup!(numsetup, A)
   solve!(uh.free_values, numsetup, b)
-  ll.loss(uh.free_values)
+  ll.loss([ph.free_values for ph in phs], uh.free_values)
 end
 
 function ChainRulesCore.rrule(ll::LinearPDEConstrainedLoss, ps...)
@@ -90,19 +90,25 @@ function ChainRulesCore.rrule(ll::LinearPDEConstrainedLoss, ps...)
   A, b = assemble_matrix_and_vector(a, l, ll.trial_space, ll.test_space)
   numerical_setup!(numsetup, A)
   solve!(uh.free_values, numsetup, b)
-  j, ∂j_∂u = Zygote.withgradient(ll.loss, uh.free_values)
+  pvs = [ph.free_values for ph in phs]
+  j, (∂j_∂ps, ∂j_∂u) = Zygote.withgradient(ll.loss, pvs, uh.free_values)
 
   function ps_to_j_pullback(j̄)
     if ll.sym_bilinear
-      solve!(λh.free_values, numsetup, -∂j_∂u[1])
+      solve!(λh.free_values, numsetup, -∂j_∂u)
     else
       numerical_setup!(transposed_numsetup, sparse(A'))
-      solve!(λh.free_values, transposed_numsetup, -∂j_∂u[1])
+      solve!(λh.free_values, transposed_numsetup, -∂j_∂u)
     end
     for (i, p̄) in enumerate(p̄s)
       dc = ll.grad_forms[i](phs, get_fe_basis(ll.interpolation_spaces[i]), uh, λh)
       assemble_vector!(dc, p̄, ll.interpolation_spaces[i])
-      p̄ .= j̄ .* p̄
+      if ∂j_∂ps !== nothing && ∂j_∂ps[i] !== nothing
+        p̄ .= p̄ .+ ∂j_∂ps[i]
+      end
+      if j̄ != one(j̄)
+        p̄ .= j̄ .* p̄
+      end
     end
     return _adjoint_tangent(), p̄s...
   end

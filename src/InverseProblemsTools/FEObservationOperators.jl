@@ -74,15 +74,12 @@ function ChainRulesCore.rrule(operator::FEObservationOperator, ufree)
     cell_to_points = operator.cell_to_points
     ūfree = Vector{eltype(ufree)}(undef, num_free_dofs(operator.fe_space))
     compute_adjoints!(cell_to_weights,
-                       cell_to_dof_ids,
-                       cell_to_points,
-                       operator.cells_w_points,
-                       adjoint_parent,
-                       ūfree)
-    operator_tangent = Tangent{FEObservationOperator}(;
-      obs_points=NoTangent(), fe_space=NoTangent(),
-      cell_to_points=NoTangent(), cell_to_weights=NoTangent())
-    return operator_tangent, ūfree
+                      cell_to_dof_ids,
+                      cell_to_points,
+                      operator.cells_w_points,
+                      adjoint_parent,
+                      ūfree)
+    return _obs_op_tangent(), ūfree
   end
   return fe_function_at_points, ufree_to_fe_function_at_points_pullback
 end
@@ -92,10 +89,10 @@ Given the free and Dirichlet DoF values, evaluate the
 corresponding FE function at the observation points.
 
 # Arguments
-- ufree: A vector of the free DoF values,
-- udiri: A vector of the DoF values on Dirichlet boundary.
+- udiri: A vector of the Dirichlet values.
+- ufree: A vector of the DoF values.
 """
-function (operator::FEObservationOperator)(ufree, udiri)
+function (operator::FEObservationOperator)(udiri, ufree)
   uh = FEFunction(operator.fe_space, ufree, udiri)
   val_type = eltype(eltype(operator.cell_to_weights))
   fe_function_at_points = zeros(val_type, length(operator.obs_points))
@@ -107,25 +104,22 @@ function (operator::FEObservationOperator)(ufree, udiri)
   fe_function_at_points
 end
 
-function ChainRulesCore.rrule(operator::FEObservationOperator, ufree, udiri)
-  fe_function_at_points = operator(ufree, udiri)
+function ChainRulesCore.rrule(op::FEObservationOperator, udiri, ufree)
+  fe_function_at_points = op(udiri, ufree)
   function ufree_udiri_to_fe_function_at_points_pull_back(adjoint_parent)
-    cell_to_dof_ids = get_cell_dof_ids(operator.fe_space)
-    cell_to_weights = operator.cell_to_weights
-    cell_to_points  = operator.cell_to_points
-    ūfree = Vector{eltype(ufree)}(undef, num_free_dofs(operator.fe_space))
-    ūdiri = Vector{eltype(udiri)}(undef, num_dirichlet_dofs(operator.fe_space))
+    cell_to_dof_ids = get_cell_dof_ids(op.fe_space)
+    cell_to_weights = op.cell_to_weights
+    cell_to_points  = op.cell_to_points
+    ūdiri = Vector{eltype(udiri)}(undef, num_dirichlet_dofs(op.fe_space))
+    ūfree = Vector{eltype(ufree)}(undef, num_free_dofs(op.fe_space))
     compute_adjoints!(cell_to_weights,
                       cell_to_dof_ids,
                       cell_to_points,
-                      operator.cells_w_points,
+                      op.cells_w_points,
                       adjoint_parent,
                       ūfree,
                       ūdiri)
-    operator_tangent = Tangent{FEObservationOperator}(;
-      obs_points=NoTangent(), fe_space=NoTangent(),
-      cell_to_points=NoTangent(), cell_to_weights=NoTangent())
-    return operator_tangent, ūfree, ūdiri
+    return _obs_op_tangent(), ūdiri, ūfree
   end
 
   return fe_function_at_points, ufree_udiri_to_fe_function_at_points_pull_back
@@ -184,12 +178,12 @@ function  _free_and_dirichlet_values_accum!(
 end
 
 function compute_adjoints!(cell_to_weights,
-                            cell_to_dof_ids,
-                            cell_to_points,
-                            cells_w_points,
-                            adjoint_parent,
-                            ūfree,
-                            ūdiri=nothing)
+                           cell_to_dof_ids,
+                           cell_to_points,
+                           cells_w_points,
+                           adjoint_parent,
+                           ūfree,
+                           ūdiri=nothing)
 
   cell_vals=lazy_map(transpose,lazy_map(Broadcasting(Reindex(adjoint_parent)),cell_to_points))
   cell_vals_mul_weights=lazy_map(*,cell_vals, cell_to_weights)
@@ -201,6 +195,15 @@ function compute_adjoints!(cell_to_weights,
       cell_to_dof_ids,
       cells_w_points,
       ūdiri)
+end
+
+function _obs_op_tangent()
+  Tangent{FEObservationOperator}(;
+    obs_points=NoTangent(),
+    fe_space=NoTangent(),
+    cells_w_points=NoTangent(),
+    cell_to_points=NoTangent(),
+    cell_to_weights=NoTangent())
 end
 
 Base.:*(a::VectorValue, b::VectorValue) = Gridap.dot(a, b)
