@@ -54,26 +54,14 @@ end
 function ResidualCalculator(
   assembly_space::FESpace,
   interpolation_spaces::Tuple{Vararg{FESpace}},
-  residual_form)
+  residual_form,
+  grad_forms::Tuple=())
 
-  grad_forms = Tuple(
+  if length(grad_forms) != length(interpolation_spaces)
+    grad_forms = Tuple(
     [(phs, p, v) -> Gridap.gradient(ph -> residual_form((phs[1:i-1]..., ph, phs[i+1:end]...), v), phs[i])
                     for i in eachindex(interpolation_spaces)])
-
-  ResidualCalculator(
-    GenericResidualCalculator,
-    assembly_space,
-    interpolation_spaces,
-    residual_form,
-    grad_forms,
-    _build_cache(assembly_space, interpolation_spaces))
-end
-
-function ResidualCalculator(
-  assembly_space::FESpace,
-  interpolation_spaces::Tuple{Vararg{FESpace}},
-  residual_form,
-  grad_forms)
+  end
 
   ResidualCalculator(
     GenericResidualCalculator,
@@ -111,27 +99,27 @@ Compute the PDE residual vector.
 - ps: Vectors of the dof values of the discretised functions.
 """
 function (cal::ResidualCalculator)(ps...)
-  phs, _ = cal.cache
+  phs, r, _ = cal.cache
   for i in eachindex(phs)
     phs[i].free_values .= ps[i]
   end
   rh = cal.residual_form(phs, get_fe_basis(cal.assembly_space))
-  assemble_vector(rh, cal.assembly_space)
+  assemble_vector!(rh, r, cal.assembly_space)
 end
 
 function ChainRulesCore.rrule(cal::ResidualCalculator, ps...)
-  fe_spaces, (phs, r̄h) = cal.interpolation_spaces, cal.cache
-  r = cal(ps...)  # phs are updated here
+  spaces, (phs, r, r̄h, p̄s) = cal.interpolation_spaces, cal.cache
+  cal(ps...)  # phs and r are updated here
 
   function ps_to_r_pullback(r̄)
     r̄h.free_values .= r̄
-    p̄s = [assemble_vector(
-      cal.grad_forms[i](phs, get_fe_basis(fe_spaces[i]), r̄h), fe_spaces[i])
-      for i in eachindex(phs)]
-    return _calculator_tangent(), p̄s...
+    for i in eachindex(phs)
+      assemble_vector!(cal.grad_forms[i](phs, get_fe_basis(spaces[i]), r̄h), p̄s[i], spaces[i])
+    end
+    _calculator_tangent(), p̄s...
   end
 
-  return r, ps_to_r_pullback
+  r, ps_to_r_pullback
 end
 
 function (cal::ResidualCalculator{ForwardAffineResidualCalculator})(u...)
@@ -143,16 +131,16 @@ end
 
 function ChainRulesCore.rrule(cal::ResidualCalculator{ForwardAffineResidualCalculator}, u...)
   @assert length(u) == 1
-  (A, b, r, ū) = cal.cache
+  A, b, r, ū = cal.cache
   mul!(r, A, first(u))
   r .= r .- b
 
   function u_to_r_pullback(r̄)
     mul!(ū, A', r̄)
-    _calculator_tangent(), copy(ū)
+    _calculator_tangent(), ū
   end
 
-  return copy(r), u_to_r_pullback
+  r, u_to_r_pullback
 end
 
 
@@ -160,7 +148,9 @@ function _build_cache(assem_space, interpol_spaces)
   T = eltype(get_vector_type(assem_space))
   phs = Tuple([FEFunction(space, zeros(T, num_free_dofs(space))) for space in interpol_spaces])
   r̄h = FEFunction(assem_space, zeros(T, num_free_dofs(assem_space)))
-  (phs, r̄h)
+  r = zeros(T, num_free_dofs(assem_space))
+  p̄s = [zeros(T, num_free_dofs(space)) for space in interpol_spaces]
+  (phs, r, r̄h, p̄s)
 end
 
 function _calculator_tangent()

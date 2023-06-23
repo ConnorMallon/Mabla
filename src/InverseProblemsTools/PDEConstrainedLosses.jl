@@ -17,7 +17,7 @@ and v is the test function.
 - interpolation_spaces: FE spaces on which to interpolate the unknown model parameters.
 - grad_forms: functions for computing the gradient of the loss w.r.t. unknown parameters.
 - solver: linear solver for the forward/adjoint problems.
-- cache: cache for evaluating the loss and computing the jacobians.
+- cache: cache for evaluating the loss and computing the gradients.
 """
 struct LinearPDEConstrainedLoss{T<:Real} <: PDEConstrainedLoss
   bilinear_form
