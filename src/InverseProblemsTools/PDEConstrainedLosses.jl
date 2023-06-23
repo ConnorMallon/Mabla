@@ -76,7 +76,7 @@ function (ll::LinearPDEConstrainedLoss)(ps...)
   for (i, p) in enumerate(ps)
     phs[i].free_values .= p
   end
-  A, b = assemble_matrix_and_vector(a, l, ll.trial_space, ll.test_space)
+  A, b = _assemble_matrix_and_vector(a, l, ll.trial_space, ll.test_space)
   numerical_setup!(numsetup, A)
   solve!(uh.free_values, numsetup, b)
   ll.loss([ph.free_values for ph in phs], uh.free_values)
@@ -87,7 +87,7 @@ function ChainRulesCore.rrule(ll::LinearPDEConstrainedLoss, ps...)
   for (i, p) in enumerate(ps)
     phs[i].free_values .= p
   end
-  A, b = assemble_matrix_and_vector(a, l, ll.trial_space, ll.test_space)
+  A, b = _assemble_matrix_and_vector(a, l, ll.trial_space, ll.test_space)
   numerical_setup!(numsetup, A)
   solve!(uh.free_values, numsetup, b)
   pvs = [ph.free_values for ph in phs]
@@ -110,7 +110,7 @@ function ChainRulesCore.rrule(ll::LinearPDEConstrainedLoss, ps...)
         p̄ .= j̄ .* p̄
       end
     end
-    return _adjoint_tangent(), p̄s...
+    return _adjoint_tangent(), [copy(p̄) for p̄ in p̄s]...
   end
 
   return j, ps_to_j_pullback

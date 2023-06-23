@@ -1,7 +1,6 @@
 abstract type ResidualCalculatorType end
 struct ForwardAffineResidualCalculator <: ResidualCalculatorType end
-struct AffineResidualCalculator <: ResidualCalculatorType end
-struct NonlinearResidualCalculator <: ResidualCalculatorType end
+struct GenericResidualCalculator <: ResidualCalculatorType end
 
 """
 An operator that given a sequence of arrays of free DoF values, with each array
@@ -16,10 +15,10 @@ Store ingredients for computing PDE residual vector.
 - residual_form: A callable object (e.g., a Function) corresponding to the residual form.
   The signature of residual_form is assumed to be residual_form(phs,vh), where phs is a
   tuple of FE functions, and vh is a FE test basis.
-- jacobian_forms: A tuple of callable objects (e.g. Functions) of length(phs) objects,
-  that holds the jacobian forms corresponding to the derivatives of residual_form w.r.t. to
-  each of the functions in phs. The signature of jacobian_forms[i] is assumed to be (phs,dphs[i],vh),
-  where dphs[i] is the basis of the trial FE space where phs[i] belongs.
+- grad_forms: A tuple of callable objects (e.g. Functions) of length(phs) objects,
+  that holds the gradient forms corresponding to the derivatives of residual_form w.r.t. to
+  each of the functions in phs. The signature of grad_forms[i] is assumed to be (phs,dp,vh),
+  where dp is the basis of the FE space where phs[i] belongs, vh is the test FE Function.
 """
 struct ResidualCalculator{
   RCT<:ResidualCalculatorType,
@@ -31,23 +30,23 @@ struct ResidualCalculator{
   assembly_space::A
   interpolation_spaces::B
   residual_form::C
-  jacobian_forms::D
+  grad_forms::D
   cache
 
   function ResidualCalculator(type::Type{T},
     assembly_space::FESpace,
     interpolation_spaces::Tuple{Vararg{FESpace}},
     residual_form,
-    jacobian_forms::Tuple,
+    grad_forms::Tuple,
     cache) where {T<:ResidualCalculatorType}
     A = typeof(assembly_space)
     B = typeof(interpolation_spaces)
     C = typeof(residual_form)
-    D = typeof(jacobian_forms)
+    D = typeof(grad_forms)
     new{T,A,B,C,D}(assembly_space,
       interpolation_spaces,
       residual_form,
-      jacobian_forms,
+      grad_forms,
       cache)
   end
 end
@@ -57,71 +56,32 @@ function ResidualCalculator(
   interpolation_spaces::Tuple{Vararg{FESpace}},
   residual_form)
 
-  #TO-DO: The cell-wise Jacobians computed by `Gridap.jacobian` are MatrixBlock consisting of `SubArray`s,
-  #       while those computed by (bi-)linear forms directly are MatrixBlock consisting of `Array`s.
-  #       This difference is problematic for the vector Jacobian product, we have to treat them differently.
-  #       For linear `MultiFieldFESpace` case, we can use the (bi-)linear forms to compute the Jacobians,
-  #       this is indicated by `jacobian_forms = ()`.
-  #       For nonlinear `MultiFieldFESpace` case, we have to use `Gridap.jacobian` to compute the Jacobians,
-  #       but we do not build the `jacobian_forms` here. Instead, we build them on the go.
-  if isa(assembly_space, MultiFieldFESpace)
-    jacobian_forms = ()
-  else
-    jacobian_forms = Tuple([(phs, dui, dv) -> Gridap.jacobian(phsi -> residual_form((phs[1:i-1]..., phsi, phs[i+1:end]...), dv), phs[i])
-                          for i = 1:length(interpolation_spaces)])
-  end
+  grad_forms = Tuple(
+    [(phs, p, v) -> Gridap.gradient(ph -> residual_form((phs[1:i-1]..., ph, phs[i+1:end]...), v), phs[i])
+                    for i in eachindex(interpolation_spaces)])
 
   ResidualCalculator(
-    NonlinearResidualCalculator,
+    GenericResidualCalculator,
     assembly_space,
     interpolation_spaces,
     residual_form,
-    jacobian_forms,
-    nothing)
+    grad_forms,
+    _build_cache(assembly_space, interpolation_spaces))
 end
 
 function ResidualCalculator(
   assembly_space::FESpace,
   interpolation_spaces::Tuple{Vararg{FESpace}},
   residual_form,
-  jacobian_forms)
+  grad_forms)
 
   ResidualCalculator(
-    NonlinearResidualCalculator,
+    GenericResidualCalculator,
     assembly_space,
     interpolation_spaces,
     residual_form,
-    jacobian_forms,
-    nothing)
-end
-
-function AffineResidualCalculator(
-  assembly_space::FESpace,
-  interpolation_spaces::Tuple{Vararg{FESpace}},
-  residual_form,
-  jacobian_forms::Tuple;
-  collect_jacobians=false)
-
-  dv = get_fe_basis(assembly_space)
-  # Here we are assuming that the residual_form is linear w.r.t. to all
-  # unknowns. Thus, jacobian_forms should be independent on the particular
-  # values of the unknowns. In other words, the corresponding Julia functions
-  # must NOT touch their first argument. This is why we can afford passing
-  # nothing to the first argument of jacobian_forms
-  jacobian_forms_dcs = [jacobian_forms[i](nothing, get_trial_fe_basis(interpolation_spaces[i]), dv)
-                        for i = 1:length(interpolation_spaces)]
-
-  if (collect_jacobians)
-    jacobian_forms_dcs = _collect_dcs(jacobian_forms_dcs)
-  end
-
-  ResidualCalculator(
-    AffineResidualCalculator,
-    assembly_space,
-    interpolation_spaces,
-    residual_form,
-    jacobian_forms,
-    jacobian_forms_dcs)
+    grad_forms,
+    _build_cache(assembly_space, interpolation_spaces))
 end
 
 function ForwardAffineResidualCalculator(
@@ -131,41 +91,16 @@ function ForwardAffineResidualCalculator(
   l)
 
   residual_form(u, v) = a(u, v) - l(v)
-  jacobian_form(u, du, v) = a(u, v)
-  dv = get_fe_basis(assembly_space)
-  du = get_trial_fe_basis(interpolation_space)
-  ass = SparseMatrixAssembler(interpolation_space, assembly_space)
-  data = collect_cell_matrix_and_vector(interpolation_space,
-    assembly_space,
-    a(du, dv),
-    l(dv),
-    zero(interpolation_space))
-  A, b = assemble_matrix_and_vector(ass, data)
-  r = similar(b)
-  p̄s = similar(b)
+  grad_form(u, _, v) = a(u, v)
+  A, b = _assemble_matrix_and_vector(a, l, interpolation_space, assembly_space)
+  r, ū = similar(b), similar(b)
   ResidualCalculator(
     ForwardAffineResidualCalculator,
     assembly_space,
     (interpolation_space,),
     residual_form,
-    (jacobian_form,),
-    (A, b, r, p̄s))
-end
-
-function _collect_dcs(dcs::Vector{DomainContribution})
-  dc_array = DomainContribution[]
-  for dc in dcs
-    push!(dc_array, _collect_dc(dc))
-  end
-  dc_array
-end
-
-function _collect_dc(dc::DomainContribution)
-  collected_dc = DomainContribution()
-  for trian in get_domains(dc)
-    add_contribution!(collected_dc, trian, collect(dc[trian]))
-  end
-  collected_dc
+    (grad_form,),
+    (A, b, r, ū))
 end
 
 
@@ -173,191 +108,73 @@ end
 Compute the PDE residual vector.
 
 # Arguments
-- pfrees: Vectors of free dof values of the discretized functions.
+- ps: Vectors of the dof values of the discretised functions.
 """
-function (cal::ResidualCalculator)(pfrees...)
-  phs = map(FEFunction, cal.interpolation_spaces, pfrees)
+function (cal::ResidualCalculator)(ps...)
+  phs, _ = cal.cache
+  for i in eachindex(phs)
+    phs[i].free_values .= ps[i]
+  end
   rh = cal.residual_form(phs, get_fe_basis(cal.assembly_space))
   assemble_vector(rh, cal.assembly_space)
 end
 
-function (cal::ResidualCalculator{ForwardAffineResidualCalculator})(pfrees...)
-  @assert length(pfrees) == 1
-  (A, b, r, _) = cal.cache
-  mul!(r, A, first(pfrees))
-  r .= r .- b
-end
+function ChainRulesCore.rrule(cal::ResidualCalculator, ps...)
+  fe_spaces, (phs, r̄h) = cal.interpolation_spaces, cal.cache
+  r = cal(ps...)  # phs are updated here
 
-function ChainRulesCore.rrule(cal::ResidualCalculator{ForwardAffineResidualCalculator}, pfrees...)
-  @assert length(pfrees) == 1
-  (A, b, r, p̄s) = cal.cache
-  mul!(r, A, first(pfrees))
-  r .= r .- b
-  function pfrees_to_residual_pullback(r̄)
-    mul!(p̄s, A', r̄)
-    _calculator_tangent(), p̄s
-  end
-  return r, pfrees_to_residual_pullback
-end
-
-function ChainRulesCore.rrule(cal::ResidualCalculator, pfrees...)
-  fe_spaces, assem_space = cal.interpolation_spaces, cal.assembly_space
-  phs = map(FEFunction, fe_spaces, pfrees)
-  dv = get_fe_basis(assem_space)
-  rh = cal.residual_form(phs, dv)
-  trians = get_domains(rh)
-  residual = assemble_vector(rh, assem_space)
-
-  function pfrees_to_residual_pullback(r̄)
-    r̄h = _restrict_cell_wise_residual(r̄, assem_space, trians)
-    p̄hs = [DomainContribution() for _ in eachindex(phs)]
-    if isa(assem_space, MultiFieldFESpace)
-      _multi_field_cellwise_pullbacks!(p̄hs, cal, r̄h, phs, trians)
-    else
-      _single_field_cellwise_pullbacks!(p̄hs, cal, r̄h, phs)
-    end
-    p̄s = [assemble_vector(p̄hs[i], fe_spaces[i]) for i in eachindex(p̄hs)]
+  function ps_to_r_pullback(r̄)
+    r̄h.free_values .= r̄
+    p̄s = [assemble_vector(
+      cal.grad_forms[i](phs, get_fe_basis(fe_spaces[i]), r̄h), fe_spaces[i])
+      for i in eachindex(phs)]
     return _calculator_tangent(), p̄s...
   end
 
-  return residual, pfrees_to_residual_pullback
+  return r, ps_to_r_pullback
 end
 
-function _restrict_cell_wise_residual(r̄, fe_space, triangulations)
-  r̄h_func = FEFunction(fe_space, r̄)
-  cell_dof_vals = get_cell_dof_values(r̄h_func)
-  r̄h = DomainContribution()
-  for trian in triangulations
-    cell_ids = _compute_cell_ids(r̄h_func, trian)
-    add_contribution!(r̄h, trian, lazy_map(Reindex(cell_dof_vals), cell_ids))
+function (cal::ResidualCalculator{ForwardAffineResidualCalculator})(u...)
+  @assert length(u) == 1
+  A, b, r, _ = cal.cache
+  mul!(r, A, first(u))
+  r .= r .- b
+end
+
+function ChainRulesCore.rrule(cal::ResidualCalculator{ForwardAffineResidualCalculator}, u...)
+  @assert length(u) == 1
+  (A, b, r, ū) = cal.cache
+  mul!(r, A, first(u))
+  r .= r .- b
+
+  function u_to_r_pullback(r̄)
+    mul!(ū, A', r̄)
+    _calculator_tangent(), copy(ū)
   end
-  return r̄h
+
+  return copy(r), u_to_r_pullback
 end
 
-function _single_field_cellwise_pullbacks!(p̄hs, cal::ResidualCalculator{NonlinearResidualCalculator}, r̄h, phs)
-  dv = get_fe_basis(cal.assembly_space)
-  cal_jac(i) = cal.jacobian_forms[i](phs, get_trial_fe_basis(cal.interpolation_spaces[i]), dv)
-  pjacs = [cal_jac(i) for i in eachindex(phs)]
-  _single_field_cellwise_pullbacks_body!(p̄hs, pjacs, r̄h)
-end
 
-function _single_field_cellwise_pullbacks!(p̄hs, cal::ResidualCalculator{AffineResidualCalculator}, r̄h, phs)
-  _single_field_cellwise_pullbacks_body!(p̄hs, cal.cache, r̄h)
-end
-
-function _single_field_cellwise_pullbacks_body!(p̄hs, pjacs, r̄h)
-  for i in eachindex(p̄hs), trian in get_domains(pjacs[i])
-    contri = lazy_map(*, lazy_map(transpose, pjacs[i][trian]), r̄h[trian])
-    add_contribution!(p̄hs[i], trian, contri)
-  end
-end
-
-function _multi_field_cellwise_pullbacks!(p̄hs, cal::ResidualCalculator{NonlinearResidualCalculator}, r̄h, phs, trians)
-  # TO-DO: This function should leverage cal.jacobian_forms and it does NOT at present
-  dv = get_fe_basis(cal.assembly_space)
-  if isempty(cal.jacobian_forms)
-    phs_to_rh(phs...) = cal.residual_form(phs, dv)
-    densifier, merger = DensifyInnerMostBlockLevelMap(), VectorBlockMerger()
-    fe_spaces = cal.interpolation_spaces
-    for i in eachindex(phs)
-      nfields, fieldoffsets = length(fe_spaces[i].spaces), _get_dofs_field_offsets(fe_spaces[i])
-      touched = [true for _ in 1:nfields]  # assume ALL touched!
-      f(p) = phs_to_rh(phs[1:i-1]..., p, phs[i+1:end]...)
-      for trian in trians
-        ∇f = _get_grad_f(f, trian, phs[i], cal.assembly_space)
-        cell_vals = lazy_map(densifier, get_cell_dof_values(phs[i]))
-        cell_ids = _compute_cell_ids(phs[i], trian)
-        cell_jac = autodiff_array_jacobian(∇f, cell_vals, cell_ids)
-        cache = Gridap.Arrays.return_cache(merger, first(r̄h[trian]))
-
-        function transpose_then_multiply(mat, vec_blk)
-          raw_vec = mat' * evaluate!(cache, merger, vec_blk)
-          views = Vector{SubArray{eltype(raw_vec)}}(undef, nfields)
-          for i in 1:nfields
-            views[i] = view(raw_vec, fieldoffsets[i]:fieldoffsets[i+1]-1)
-          end
-          Gridap.Fields.ArrayBlock(views, touched)
-        end
-
-        contri = lazy_map(transpose_then_multiply, cell_jac, r̄h[trian])
-        add_contribution!(p̄hs[i], trian, contri)
-      end
-    end
-  else
-    for i in eachindex(phs)
-      cell_jac = cal.jacobian_forms[i](phs, get_trial_fe_basis(cal.interpolation_spaces[i]), dv)
-      for trian in trians
-        contri = lazy_map(*, lazy_map(transpose, cell_jac[trian]), r̄h[trian])
-        add_contribution!(p̄hs[i], trian, contri)
-      end
-    end
-  end
-end
-
-function _multi_field_cellwise_pullbacks!(p̄hs, cal::ResidualCalculator{AffineResidualCalculator}, r̄h, phs, trians)
-  Gridap.Helpers.@notimplemented
+function _build_cache(assem_space, interpol_spaces)
+  T = eltype(get_vector_type(assem_space))
+  phs = Tuple([FEFunction(space, zeros(T, num_free_dofs(space))) for space in interpol_spaces])
+  r̄h = FEFunction(assem_space, zeros(T, num_free_dofs(assem_space)))
+  (phs, r̄h)
 end
 
 function _calculator_tangent()
   Tangent{ResidualCalculator}(;
-    interpolation_spaces=NoTangent(),
     assembly_space=NoTangent(),
+    interpolation_spaces=NoTangent(),
     residual_form=NoTangent(),
-    jacobian_forms=NoTangent(),
+    grad_forms=NoTangent(),
     cache=NoTangent())
 end
 
-
-struct VectorBlockMerger <: Gridap.Fields.Map end
-
-function Gridap.Arrays.return_cache(m::VectorBlockMerger,
-  vec_blocks::Gridap.Fields.VectorBlock{<:Vector{T}}) where {T}
-  sumlen = 0
-  idx_ranges = Vector{UnitRange{Int32}}(undef, length(vec_blocks.array))
-  for i in eachindex(vec_blocks)
-    idx_ranges[i] = Int32(sumlen + 1):Int32(sumlen + length(vec_blocks.array[i]))
-    sumlen += length(vec_blocks.array[i])
-  end
-  Gridap.Arrays.CachedArray(Vector{T}(undef, sumlen)), idx_ranges
-end
-
-function Gridap.Arrays.evaluate!(cache, m::VectorBlockMerger,
-  vec_blocks::Gridap.Fields.VectorBlock{<:Vector{T}}) where {T}
-  # Gridap.Helpers.@check all(vec_blocks.touched)
-  merged, idx_ranges = cache
-  for i in 1:length(vec_blocks.array)
-    merged[idx_ranges[i]] .= vec_blocks.array[i]
-  end
-  merged
-end
-
-function _get_grad_f(f, trian, xh::MultiFieldFEFunction, Y::MultiFieldFESpace)
-  X, densifier = get_fe_space(xh), DensifyInnerMostBlockLevelMap()
-  function ∇f(cell_vals)
-    single_fields = GenericCellField[]
-    nfields = length(X.spaces)
-    in_dofs_field_offsets = _get_dofs_field_offsets(X)
-    for i in 1:nfields
-      view_range = in_dofs_field_offsets[i]:in_dofs_field_offsets[i+1]-1
-      cell_values_field = lazy_map(a -> view(a, view_range), cell_vals)
-      cf = CellField(X.spaces[i], cell_values_field)
-      push!(single_fields, cf)
-    end
-    out_dofs_field_offsets = _get_dofs_field_offsets(Y)
-    trian_cell_jac = get_contribution(f(MultiFieldCellField(single_fields)), trian)
-    bs = [out_dofs_field_offsets[i+1] - out_dofs_field_offsets[i] for i in 1:nfields]
-    lazy_map(densifier, Fill(bs, length(trian_cell_jac)), trian_cell_jac)
-  end
-  ∇f
-end
-
-function _get_dofs_field_offsets(M::MultiFieldFESpace)
-  dof_ids = first(get_cell_dof_ids(M))
-  nfields = length(M.spaces)
-  offsets = Vector{Int}(undef, nfields + 1)
-  offsets[1] = 1
-  for i in 1:nfields
-    offsets[i+1] = offsets[i] + length(dof_ids.array[i])
-  end
-  offsets
+function _assemble_matrix_and_vector(a, l, Ug, V0)
+  du, dv = get_trial_fe_basis(Ug), get_fe_basis(V0)
+  assem = SparseMatrixAssembler(Ug, V0)
+  data = collect_cell_matrix_and_vector(Ug, V0, a(du, dv), l(dv), zero(Ug))
+  assemble_matrix_and_vector(assem, data)
 end

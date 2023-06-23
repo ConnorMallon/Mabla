@@ -103,7 +103,7 @@ end
   @test assemble_matrix(lf(df, dv), Ph, V0) ≈ assemble_matrix(Gridap.jacobian(f -> lf(f, dv), fh), Ph, V0)
 end
 
-@testset "ResidualCalculator should work with manually provided Jacobians" begin
+@testset "ResidualCalculator should work with manually provided gradients" begin
    u(x) = 2x[1] + x[1] * x[2] * x[2]
    f(x) = -x[1] + x[2]
    g(x) = ∇(u)(x)
@@ -112,10 +112,10 @@ end
    Ug = TrialFESpace(V0, u)
    res_form(ps, dv) = a(ps..., dv) - l(dv)
    Kh = TestFESpace(model, ReferenceFE(lagrangian, Float64, 1))
-   kjac(ps, dk, dv) = a(dk, ps[2], dv)
-   ujac(ps, du, dv) = a(ps[1], du, dv)
+   kgrad(ps, dk, dv) = a(dk, ps[2], dv)
+   ugrad(ps, du, dv) = a(ps[1], du, dv)
    k_idx, u_idx = 1:num_free_dofs(Kh), num_free_dofs(Kh)+1:num_free_dofs(Kh)+num_free_dofs(Ug)
-   res_cal_manu = ResidualCalculator(V0, (Kh, Ug), res_form, (kjac, ujac))
+   res_cal_manu = ResidualCalculator(V0, (Kh, Ug), res_form, (kgrad, ugrad))
    res_cal_auto = ResidualCalculator(V0, (Kh, Ug), res_form)
 
    function loss_manu(θ)
@@ -135,11 +135,11 @@ end
    gauto = Zygote.gradient(loss_auto, θ0)[1]
    gcdf = cdf_gradient(loss_auto, θ0)
 
-   @test maximum(abs, gauto - gcdf)  < ϵ∇
-   @test maximum(abs, gmanu - gauto) < ϵδ
+   @test norm(gauto - gcdf, Inf)  < ϵ∇
+   @test norm(gmanu - gauto, Inf) < ϵδ
 end
 
-@testset "AffineResidualCalculator should work" begin
+@testset "ForwardAffineResidualCalculator should work" begin
   u(x) = 2x[1] + x[1] * x[2] * x[2]
   f(x) = -Δ(u)(x)
   g(x) = ∇(u)(x)
@@ -148,38 +148,33 @@ end
   Ug = TrialFESpace(V0, u)
   uh = solve(AffineFEOperator(a, l, Ug, V0))
   res_form(u,dv)=a(u...,dv)-l(dv)
-  jac_form(u,du,dv)=a(du,dv)
-  nonlinear_residual_cal      = ResidualCalculator(V0, (Ug,), res_form)
-  affine_residual_cal         = AffineResidualCalculator(V0, (Ug,), res_form, (jac_form,))
-  affine_residual_cal_opt     = AffineResidualCalculator(V0, (Ug,), res_form, (jac_form,); collect_jacobians=true)
-  fwd_affine_residual_cal_opt = ForwardAffineResidualCalculator(V0, Ug, a, l)
+  grad_form(u,du,dv)=a(du,dv)
   udofs=rand(num_free_dofs(Ug))
-  function f_affine(u)
-     r=affine_residual_cal(u)
+
+  generic_residual_cal      = ResidualCalculator(V0, (Ug,), res_form)
+  generic_residual_cal_opt  = ResidualCalculator(V0, (Ug,), res_form, (grad_form,))
+  fwd_affine_residual_cal   = ForwardAffineResidualCalculator(V0, Ug, a, l)
+
+  function f_generic(u)
+     r=generic_residual_cal(u)
      r ⋅ r
   end
-  gaffine=Zygote.gradient(f_affine,udofs)
-  function f_affine_opt(u)
-    r=affine_residual_cal_opt(u)
+  g_generic=Zygote.gradient(f_generic,udofs)[1]
+
+  function f_generic_opt(u)
+    r=generic_residual_cal_opt(u)
+    r ⋅ r
+ end
+ g_generic_opt=Zygote.gradient(f_generic_opt,udofs)[1]
+
+  function f_fwd_affine(u)
+    r=fwd_affine_residual_cal(u)
     r ⋅ r
   end
-  gaffine_opt=Zygote.gradient(f_affine_opt,udofs)
+  g_fwd_affine=Zygote.gradient(f_fwd_affine,udofs)[1]
 
-  function f_fwd_affine_opt(u)
-    r=fwd_affine_residual_cal_opt(u)
-    r ⋅ r
-  end
-  g_fwd_affine_opt=Zygote.gradient(f_fwd_affine_opt,udofs)
-
-
-  function f_nonlinear(u)
-     r=nonlinear_residual_cal(u)
-     r ⋅ r
-  end
-  gauto=Zygote.gradient(f_nonlinear,udofs)
-  @test norm(gaffine[1]-gauto[1]) < ϵδ
-  @test norm(gaffine_opt[1]-gauto[1]) < ϵδ
-  @test norm(g_fwd_affine_opt[1]-gauto[1]) < ϵδ
+  @test norm(g_generic-g_generic_opt, Inf) < ϵδ
+  @test norm(g_generic-g_fwd_affine, Inf) < ϵδ
 end
 
 @testset "ImplicitInversor should work as expected" begin
@@ -341,21 +336,21 @@ end
   ∂j_∂kθ_auto, ∂j_∂xθ_auto = Zygote.gradient(j1, kθ0, xθ0)
   ∂j_∂kθ_manu = cdf_gradient(kθ -> j1(kθ, xθ0), kθ0)
   ∂j_∂xθ_manu = cdf_gradient(xθ -> j1(kθ0, xθ), xθ0)
-  @test maximum(abs, ∂j_∂kθ_auto - ∂j_∂kθ_manu) < ϵ∇
-  @test maximum(abs, ∂j_∂xθ_auto - ∂j_∂xθ_manu) < ϵ∇
+  @test norm(∂j_∂kθ_auto - ∂j_∂kθ_manu, Inf) < ϵ∇
+  @test norm(∂j_∂xθ_auto - ∂j_∂xθ_manu, Inf) < ϵ∇
 
   ã((m, n), (u, p), (v, q)) = ∫(v ⋅ (m .* u + invκ ⋅ u * n))dΩ
-  kjac(ps, k, y) = ã(k, ps[2], y)
-  xjac(ps, x, y) = a(ps[1], x, y)
-  residual_cal2 = ResidualCalculator(Y, (K, X), residual_form, (kjac, xjac))
+  kgrad(ps, k, y) = ã(k, ps[2], y)
+  xgrad(ps, x, y) = a(ps[1], x, y)
+  residual_cal2 = ResidualCalculator(Y, (K, X), residual_form, (kgrad, xgrad))
   function j2(kθ, xθ)
     k, x = k_interpolator(kθ), x_interpolator(xθ)
     r = residual_cal2(k, x)
     r ⋅ r
   end
   ∂j_∂kθ_auto, ∂j_∂xθ_auto = Zygote.gradient(j2, kθ0, xθ0)
-  @test maximum(abs, ∂j_∂kθ_auto - ∂j_∂kθ_manu) < ϵ∇
-  @test maximum(abs, ∂j_∂xθ_auto - ∂j_∂xθ_manu) < ϵ∇
+  @test norm(∂j_∂kθ_auto - ∂j_∂kθ_manu, Inf) < ϵ∇
+  @test norm(∂j_∂xθ_auto - ∂j_∂xθ_manu, Inf) < ϵ∇
 end
 
 @testset "composite interpolator should work as expected" begin

@@ -15,7 +15,6 @@ import Gridap.FESpaces: DirichletFESpace, ConstraintStyle, zero_dirichlet_values
 import Gridap.FESpaces: get_free_dof_values, get_dirichlet_dof_values
 import Gridap.FESpaces: get_fe_space, get_fe_basis, get_trial_fe_basis, get_fe_dof_basis, get_vector_type
 import Gridap.Arrays: return_cache, array_cache, getindex!, evaluate, evaluate!
-import Gridap.Arrays: autodiff_array_jacobian, CachedArray
 import Gridap.CellData: get_contribution, add_contribution!, _point_to_cell!
 import Gridap.CellData: make_inverse_table, _point_to_cell_cache, get_data, get_domains
 import Gridap.CellData: KDTreeSearch, Broadcasting, DomainContribution, Reindex
@@ -54,7 +53,7 @@ export CompositeParamFuncFEInterpolator
 
 include("ResidualCalculators.jl")
 export ResidualCalculator
-export AffineResidualCalculator
+export GenericResidualCalculator
 export ForwardAffineResidualCalculator
 
 include("ImplicitInversors.jl")
