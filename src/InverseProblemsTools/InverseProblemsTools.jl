@@ -62,5 +62,6 @@ export ImplicitInversor
 include("PDEConstrainedLosses.jl")
 export PDEConstrainedLoss
 export LinearPDEConstrainedLoss
+export get_state_function
 
 end  # module
