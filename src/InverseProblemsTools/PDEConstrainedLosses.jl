@@ -116,6 +116,10 @@ function ChainRulesCore.rrule(ll::LinearPDEConstrainedLoss, ps...)
   return j, ps_to_j_pullback
 end
 
+function get_state_function(ll::LinearPDEConstrainedLoss)
+  ll.cache[2]
+end
+
 function _adjoint_tangent()
   Tangent{LinearPDEConstrainedLoss}(;
     bilinear_form=NoTangent(),
