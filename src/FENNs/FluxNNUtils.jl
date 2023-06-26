@@ -98,7 +98,7 @@ The get_params returns the parameters of the pair. This has the safety
 issue of modifying the parameter, but can be seen as flexibility as well.
 use deep_copy over this function to ensure safety!
 """
-function get_params(pair::FluxNNModelParamsPair)
+function get_params(pair::FluxNNModelParamsPair{D,V})::V where {D,V}
   pair.ps
 end
 

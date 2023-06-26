@@ -14,7 +14,7 @@ abstract type ReferenceNN{D} <: Mabla.MablaType end
   style for the SingleFieldGlobalNNSpace probably doesn't make sense, although
   at present, we naturally associate it to the PhysicalDomain()
 
-  Reference doesn't have to do anything with reference element.
+  ReferenceNN doesn't have to do anything with reference element.
 """
 struct GenericGlobalRefNN{NPM,T,V,D} <: ReferenceNN{D}
   nn_model::NPM

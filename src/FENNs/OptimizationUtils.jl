@@ -85,14 +85,6 @@ function OptimizationProblem(
   OptimizationProblem(f,U,θ,fargs...;fkwargs...)
 end
 
-function OptimizationProblem(op::WeakResidualOperator, p, θ)
-  function loss(uh)
-    r = op(uh)
-    norm(r,p)
-  end
-  OptimizationProblem(loss,op.trialspace,θ)
-end
-
 function get_params(prob::OptimizationProblem)
   prob.θ
 end
