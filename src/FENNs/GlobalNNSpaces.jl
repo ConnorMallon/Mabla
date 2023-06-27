@@ -1,5 +1,6 @@
 import Base: getproperty
 import Gridap.CellData: CellField
+import Gridap.FESpaces: get_vector_type
 
 abstract type GenericParametricSpace <: Mabla.MablaType end
 
@@ -69,7 +70,7 @@ struct SingleFieldGlobalNNSpace{NPM,V} <: GlobalNNSpace
     refnn::GenericGlobalRefNN{NPM,T,V,D},
     trian::Triangulation) where {NPM,T,V,D}
 
-    Gridap.Helpers.@check num_dims(trian) == D
+    Gridap.Helpers.@check num_dims(trian) == D "NN input dimension doesn't match with that of the provided triangulation"
     conf = Gridap.ReferenceFEs.H1Conformity()
     diri_cells = Int32[]
     cell_is_diri = Fill(false,num_cells(trian))
@@ -123,3 +124,7 @@ function Gridap.FESpaces.FEFunction(
 
   CellField(𝓝, θ)
 end
+
+function get_vector_type(𝓝::SingleFieldGlobalNNSpace{NPM,V}) where {NPM,V}
+  V
+end 
