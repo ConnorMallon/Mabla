@@ -34,6 +34,8 @@ the problem is that, in order to differentiate through the loss
 
 # we would like also include a weighting vector for the residuals
 
+abstract type ResidualOperator <: MablaType end
+
 """
 """
 # IMPORTANT NOTE: there are high parallelisms among this type
@@ -41,7 +43,7 @@ the problem is that, in order to differentiate through the loss
 #                 I have the impression that both types should
 #                 converge into a unified type.
 struct WeakResidualOperator{
-  L<:Function,U<:Union{FESpace,GlobalNNSpace},V<:FESpace}
+  L<:Function,U<:Union{FESpace,GlobalNNSpace},V<:FESpace} <: ResidualOperator
 
   residual_form::L
   trialspace::U
@@ -56,6 +58,33 @@ function (operator::WeakResidualOperator)(θ)
   dv = get_fe_basis(operator.testspace)
   res_vec = Vector{eltype(θ)}(undef,num_free_dofs(operator.testspace))
   Gridap.FESpaces.assemble_vector!(operator.residual_form(uh,dv),res_vec,operator.testspace)
+  res_vec
+end
+
+"""
+This exists because we do not want to recompute uh from parameters (θ)
+when we have simple boundary loss like in the original VPINNs and PINNs
+and also have a residual term. This to return an additional strong residual
+term.
+"""
+struct HybridWeakStrongResidualOperator{
+  W<:Function,
+  S<:Function,
+  U<:Union{FESpace,GlobalNNSpace},
+  V<:FESpace} <: ResidualOperator
+
+  weak_residual_form::W
+  strong_residual_form::S # function of uh
+  trialspace::U
+  testspace::V
+end
+
+function (operator::HybridWeakStrongResidualOperator)(θ)
+  uh = FEFunction(operator.trialspace, θ)
+  dv = get_fe_basis(operator.testspace)
+  res_vec = Vector{eltype(θ)}(undef,num_free_dofs(operator.testspace))
+  Gridap.FESpaces.assemble_vector!(operator.weak_residual_form(uh,dv),res_vec,operator.testspace)
+  res_vec, operator.strong_residual_form(uh)
 end
 
 function ChainRulesCore.rrule(operator::WeakResidualOperator, θ)

@@ -63,12 +63,14 @@ export TrainableModelCellField
 
 include("FENNs/WeakResidualOperators.jl")
 export WeakResidualOperator
+export HybridWeakStrongResidualOperator
 
 include("FENNs/LossFunctionals.jl")
 export GenericPINNLoss
 export NNLoss
 export WeakResidualLoss
 export GenericLoss
+export HybridWeakStrongResidualLoss
 
 include("FENNs/OptimizationUtils.jl")
 export GenericOptimizer
