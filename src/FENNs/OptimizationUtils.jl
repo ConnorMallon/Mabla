@@ -66,122 +66,111 @@ end
 abstract type OptimizationProblem <: MablaType end
 
 struct UnconstrainedOptimizationProblem{
-  L<:AbstractLoss,
-  V<:AbstractArray} <: OptimizationProblem
+  L<:AbstractLoss} <: OptimizationProblem
 
   ℓ::L
-  θ::V
 end
 
-function OptimizationProblem(ℓ::L,θ::AbstractArray) where L <: GenericLoss
-  UnconstrainedOptimizationProblem(ℓ,θ)
+function OptimizationProblem(ℓ::L) where L <: GenericLoss
+  UnconstrainedOptimizationProblem(ℓ)
 end
 
 function OptimizationProblem(
-  f::Function,uh::Gridap.FESpaces.FEFunction,fargs...;fkwargs...)
+  f::Function,
+  space::S,
+  fargs...;
+  fkwargs...) where S <: Union{Gridap.FESpace, Mabla.GenericParametricSpace}
 
-  U = Gridap.FESpaces.get_fe_space(uh)
-  θ = get_params(uh)
-  OptimizationProblem(f,U,θ,fargs...;fkwargs...)
-end
-
-function get_params(prob::OptimizationProblem)
-  prob.θ
+  UnconstrainedOptimizationProblem(f,space,fargs...;fkwargs...)
 end
 
 function UnconstrainedOptimizationProblem(
   f::Function,
-  U::S,
-  θ::AbstractArray,
+  space::S,
   fargs...;
   fkwargs...) where S <: Union{Gridap.FESpace, Mabla.GenericParametricSpace}
 
-  ℓ = GenericLoss(f,U,fargs...;fkwargs...)
-  uh = U(θ)
-  @assert ℓ(uh) == ℓ(θ)
-  UnconstrainedOptimizationProblem(ℓ,θ)
+  ℓ = GenericLoss(f,space,fargs...;fkwargs...)
+  UnconstrainedOptimizationProblem(ℓ)
 end
 
 function rebuild(
   prob::UnconstrainedOptimizationProblem,
-  θ::AbstractArray,
   fargs...;
   fkwargs...)
 
   ℓ = rebuild(prob.ℓ,fargs...;fkwargs...)
-  uh = ℓ.space(θ)
-  @assert ℓ(uh) == ℓ(θ)
-  UnconstrainedOptimizationProblem(ℓ,θ)
+  UnconstrainedOptimizationProblem(ℓ)
 end
 
 function rebuild(
   prob::UnconstrainedOptimizationProblem,
-  U::S,
-  θ::AbstractArray,
+  space::S,
   fargs...;
   fkwargs...) where S <: Union{Gridap.FESpace, Mabla.GenericParametricSpace}
 
-  ℓ = rebuild(prob.ℓ,U,fargs...;fkwargs...)
-  uh = ℓ.space(θ)
-  @assert ℓ(uh) == ℓ(θ)
-  UnconstrainedOptimizationProblem(ℓ,θ)
+  ℓ = rebuild(prob.ℓ,space,fargs...;fkwargs...)
+  UnconstrainedOptimizationProblem(ℓ)
 end
 
-function OptimizationProblem(
-  f::Function,
-  U::S,
-  θ::AbstractArray,
-  fargs...;
-  fkwargs...) where S <: Union{Gridap.FESpace, Mabla.NNSpace}
-
-  UnconstrainedOptimizationProblem(f,U,θ,fargs...;fkwargs...)
-end
-
-function OptimizationProblem(
-  f::WeakResidualOperator,
-  θ::AbstractArray,
-  fargs...;
-  fkwargs...)
-
-  UnconstrainedOptimizationProblem(f,θ,fargs...;fkwargs...)
+function OptimizationProblem(op::WeakResidualOperator,args...;kwargs...)
+  UnconstrainedOptimizationProblem(op,args...;kwargs...)
 end
 
 function UnconstrainedOptimizationProblem(
-  op::WeakResidualOperator,
-  θ::AbstractArray{T},
-  weights::AbstractArray = Fill(T(1.0),length(θ)),
-  p::AbstractFloat = T(2.0);
-  apply_root::Bool = true) where T
+  op::WeakResidualOperator,args...;kwargs...)
 
-  ℓ = WeakResidualLoss(op,weights,p;apply_root=apply_root)
-  UnconstrainedOptimizationProblem(ℓ,θ)
+  ℓ = WeakResidualLoss(op,args...;kwargs...)
+  UnconstrainedOptimizationProblem(ℓ)
+end
+
+function OptimizationProblem(
+  f::HybridWeakStrongResidualOperator,
+  β::AbstractFloat,
+  args...;
+  kwargs...)
+
+  UnconstrainedOptimizationProblem(f,β,args...;kwargs...)
+end
+
+function UnconstrainedOptimizationProblem(
+  op::HybridWeakStrongResidualOperator,
+  β::AbstractFloat,
+  args...;
+  kwargs...)
+
+  ℓ = HybridWeakStrongResidualLoss(op,β,args...;kwargs...)
+  UnconstrainedOptimizationProblem(ℓ)
 end
 
 """
 F - signature of object whose derivative we hold
 D - signature of the DiffTool tool used
+V - expected parameter container type, the floating point type can vary
 """
-struct GradientFunction{D,G,F}
+struct GradientFunction{D,G,F,V}
   grad!::G
-  function GradientFunction(g!,f,δ::DF) where DF <: DiffTool
+  function GradientFunction(g!,f,sample_x,δ::DF) where DF <: DiffTool
     D = typeof(δ)
     G = typeof(g!)
     F = typeof(f)
-    new{D,G,F}(g!)
+    V = typeof(sample_x)
+    new{D,G,F,V}(g!)
   end
 end
 
-function GradientFunction(prob::OptimizationProblem, δ::ReverseDiffJL{true})
-  GradientFunction(prob.ℓ, prob.θ, δ)
+function GradientFunction(
+  prob::OptimizationProblem, sample_x::AbstractArray, δ::ReverseDiffJL{true})
+  GradientFunction(prob.ℓ, sample_x, δ)
 end
 
-function GradientFunction(ℓ, x::AbstractArray, δ::ReverseDiffJL{true})
-  tape = ReverseDiff.GradientTape(ℓ, x)
+function GradientFunction(ℓ, sample_x::AbstractArray, δ::ReverseDiffJL{true})
+  tape = ReverseDiff.GradientTape(ℓ, sample_x)
   compiled_tape = ReverseDiff.compile(tape)
   function g!(G,θ)
     ReverseDiff.gradient!(G, compiled_tape, θ)
   end
-  GradientFunction(g!,ℓ,δ)
+  GradientFunction(g!,ℓ,sample_x,δ)
 end
 
 """
@@ -512,24 +501,24 @@ push! inside a Struct (immutable)
 
 Consult along with OptimizationOptions
 """
-struct OptimizationResults{V<:AbstractArray,M,S<:NamedTuple}
+struct OptimizationResults{F,V<:AbstractArray,M,S<:NamedTuple,T}
   history_iter::Vector{Int}
-  history_f::Vector{Float64}
-  history_g_norm::Vector{Float64}
+  history_f::Vector{F}
+  history_g_norm::Vector{F}
   history_x::Vector{V}
   method::M
-  x_abschange::Float64
-  x_relchange::Float64
-  x_abstol::Float64
-  x_reltol::Float64
+  x_abschange::T
+  x_relchange::T
+  x_abstol::T
+  x_reltol::T
   x_converged::Bool
-  f_abschange::Float64
-  f_relchange::Float64
-  f_abstol::Float64
-  f_reltol::Float64
+  f_abschange::T
+  f_relchange::T
+  f_abstol::T
+  f_reltol::T
   f_converged::Bool
-  g_residual::Float64
-  g_abstol::Float64
+  g_residual::T
+  g_abstol::T
   g_converged::Bool
   time_elapsed::Float64
   time_limit::Float64
@@ -541,15 +530,15 @@ end
 
 function OptimizationResults(
   history_iter::Vector{Int},
-  history_f::Vector{Float64},
-  history_g_norm::Vector{Float64},
+  history_f::Vector{F},
+  history_g_norm::Vector{F},
   history_x::Vector{V},
   method::M,
   tol_state::ToleranceState{T},
   stopped_by::S,
-  convergence_success::Bool) where {V,M,S<:NamedTuple,T}
+  convergence_success::Bool) where {F,V,M,T,S<:NamedTuple}
 
-  OptimizationResults{V,M,S}(
+  OptimizationResults{F,V,M,T,S}(
     history_iter,
     history_f,
     history_g_norm,
@@ -597,16 +586,17 @@ DiffTool used.
 function optimize!(
   prob::OptimizationProblem,
   ∇::GradientFunction,
+  θ::AbstractArray,
   optimizer::GenericOptimizer{1,M},
   options::OptimizationOptions{T,TCallback} = OptimizationOptions()
   ) where {M,T,TCallback}
 
-  G = return_cache(∇,prob.θ,optimizer)
-  x = deepcopy(get_params(prob))
+  G = return_cache(∇,θ,optimizer)
+  x = deepcopy(θ)
   g! = get_gradient_function(∇)
   f = get_loss_function(prob)
 
-  res = _optimize!(f,x,g!,G,optimizer,options)
+  res = _optimize!(f,g!,x,G,optimizer,options)
   res
 end
 
@@ -615,8 +605,8 @@ This is the method for optimizers from the FluxML family
 """
 function _optimize!(
   f::AbstractLoss,
-  x::AbstractArray,
   g!::Function,
+  x::AbstractArray,
   G::Union{AbstractArray,DiffResults.MutableDiffResult},
   optimizer::GenericOptimizer{1,M},
   options::OptimizationOptions{T,TCallback}
@@ -739,8 +729,8 @@ end
 
 function _optimize!(
   f::AbstractLoss,
-  x::AbstractArray,
   g!::Function,
+  x::AbstractArray,
   G::Union{Nothing,AbstractArray,DiffResults.MutableDiffResult},
   optimizer::GenericOptimizer{1,M},
   options::OptimizationOptions{T,TCallback}

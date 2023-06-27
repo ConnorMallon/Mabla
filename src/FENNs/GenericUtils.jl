@@ -118,8 +118,11 @@ function norminf(x)
   LinearAlgebra.norm(x,Inf)
 end
 
+get_fp_type(x::Type{<:AbstractArray{T}}) where T = T
+get_fp_type(x::AbstractArray{T}) where T = T
+
 function weighted_norm(
-  r::AbstractVector{T}, w::AbstractVector, p::Real; apply_root::Bool=true
+  r::AbstractVector{T}, p::Real, w::AbstractVector; apply_root::Bool=true
   ) where T
 
   length(r) == length(w)
@@ -135,5 +138,5 @@ function weighted_norm(
   end
 end
 
-export normdiff, LossComplex, optname, num_callbacks, get_opt_type, get_opt_order, get_opt_pkg_identifier, get_opt_type, printoptstatus, norminf,weighted_norm
+export normdiff, LossComplex, optname, num_callbacks, get_opt_type, get_opt_order, get_opt_pkg_identifier, get_opt_type, printoptstatus, norminf,weighted_norm, get_fp_type
 # end # module

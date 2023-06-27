@@ -159,17 +159,90 @@ end
 """
 struct WeakResidualLoss{
   W<:WeakResidualOperator, T<:Real, R} <: AbstractLoss
+
   op::W
-  weights::AbstractVector{T}
   p::T
-  function WeakResidualLoss(op,weights,p=2.0;apply_root::Bool=true)
-    T = eltype(weights)
-    p_T = T(p)
-    new{typeof(op),T,apply_root}(op,weights,p_T)
+  weights::AbstractVector{T}
+
+  function WeakResidualLoss(
+    op::W, p::Real, weights::AbstractVector{T}; apply_root::Bool=true
+    ) where {W<:WeakResidualOperator,T}
+
+    p = T(p)
+    Gridap.Helpers.@check length(weights) == num_free_dofs(op.testspace)
+    new{W,T,apply_root}(op, p, weights)
   end
+end
+
+function WeakResidualLoss(
+  op::W; apply_root::Bool = true) where W <: WeakResidualOperator
+
+  T = get_fp_type(get_vector_type(op.trialspace))
+  p = T(2.0)
+  weights = Fill(T(1.0),num_free_dofs(op.testspace))
+  WeakResidualLoss(op,p,weights;apply_root=apply_root)
+end
+
+function WeakResidualLoss(
+  op::W, p::Real; apply_root::Bool = true) where W <: WeakResidualOperator
+
+  T = get_fp_type(get_vector_type(op.trialspace))
+  p = T(p)
+  weights = Fill(T(1.0),num_free_dofs(op.testspace))
+  WeakResidualLoss(op,p,weights;apply_root=apply_root)
 end
 
 function (l::WeakResidualLoss{W,T,R})(θ) where {W,T,R}
   r = l.op(θ)
-  weighted_norm(r, l.weights, l.p; apply_root=R)
+  weighted_norm(r, l.p, l.weights; apply_root=R)
 end
+
+"""
+"""
+struct HybridWeakStrongResidualLoss{
+  W<:HybridWeakStrongResidualOperator, T<:Real, R} <: AbstractLoss
+
+  op::W
+  β::T # strong residual weighting term
+  p::T
+  weights::AbstractVector{T}
+
+  function HybridWeakStrongResidualLoss(
+    op::W, β::Real, p::Real, weights::AbstractVector{T}; apply_root=true
+    ) where {W<:HybridWeakStrongResidualOperator,T}
+
+    β = T(β)
+    p = T(p)
+    Gridap.Helpers.@check length(weights) == num_free_dofs(op.testspace)
+    new{W,T,apply_root}(op,β, p, weights)
+  end
+end
+
+function HybridWeakStrongResidualLoss(
+  op::W, β::AbstractFloat; apply_root::Bool = true
+  ) where W <: HybridWeakStrongResidualOperator
+
+  T = get_fp_type(get_vector_type(op.trialspace))
+  p = T(2.0)
+  β = T(β)
+  weights = Fill(T(1.0),num_free_dofs(op.testspace))
+  HybridWeakStrongResidualLoss(op,β,p,weights;apply_root=apply_root)
+end
+
+function HybridWeakStrongResidualLoss(
+  op::W, β::Real, p::Real; apply_root::Bool = true
+  ) where W <: HybridWeakStrongResidualOperator
+
+  T = get_fp_type(get_vector_type(op.trialspace))
+  β = T(β)
+  p = T(p)
+  weights = Fill(T(1.0),num_free_dofs(op.testspace))
+  HybridWeakStrongResidualLoss(op,β,p,weights;apply_root=apply_root)
+end
+
+function (l::HybridWeakStrongResidualLoss{W,T,R})(θ) where {W,T,R}
+  r, s = l.op(θ)
+  weighted_norm(r, l.weights, l.p; apply_root=R) + l.β * s
+end
+
+# TO DO: add a regularization term and parameter in the Loss structs
