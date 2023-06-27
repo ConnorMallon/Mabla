@@ -8,6 +8,49 @@ using LinearAlgebra
 using Optim
 using Plots
 
+function DeepNitsche(
+  n::Int,
+  degree::Int,
+  width::Int,
+  depth::Int,
+  seed::Int,
+  max_iters::Int,
+  β::Float64,
+  s::Float64,
+  opt::M) where M
+
+  model = CartesianDiscreteModel((0,1,0,1),(n,n))
+  Ω = Triangulation(model)
+  dΩ = Measure(Ω,degree)
+  Γ = BoundaryTriangulation(model)
+  dΓ = Measure(Γ,degree)
+  n̂ = get_normal_vector(Γ)
+
+  refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),Fill(tanh,depth),1,Float64,random_seed=seed)
+
+  nnpair = NNModelParamsPair(refnn)
+  θ = deepcopy(get_params(nnpair))
+
+  𝓝 = SingleFieldGlobalNNSpace(nnpair, Ω)
+
+  f(x) = 2*π*π*sin(π*x[1])*sin(π*x[2])
+  g(x) = sin(π*x[1])*sin(π*x[2])
+
+  function energy(u)
+    res_Ω = 0.5*∇(u)⋅∇(u) - f*u
+    res_F = (g - u)*∇(u)⋅n̂
+    res_Γ = g - u
+    sum(∫(res_Ω)*dΩ) + sum(∫(β*res_Γ*res_Γ + s*res_F)*dΓ)
+  end
+
+  opt = GenericOptimizer(opt)
+  prob = OptimizationProblem(energy,𝓝)
+  grad = GradientFunction(prob,θ,ReverseDiffJL(compile=true))
+  options = OptimizationOptions(max_epochs=max_iters)
+  res = optimize!(prob,grad,θ,opt,options)
+  res,𝓝,Ω
+end
+
 """
   PINNs with Gauss quadrature over a partition of the domain
 """
@@ -18,7 +61,7 @@ function PINN(
   depth::Int,
   seed::Int,
   max_iters::Int,
-  λ::Float64,
+  β::Float64,
   opt::M) where M
 
   model = CartesianDiscreteModel((0,1,0,1),(n,n))
@@ -35,26 +78,134 @@ function PINN(
   𝓝 = SingleFieldGlobalNNSpace(nnpair, Ω)
 
   f(x) = 2*π*π*sin(π*x[1])*sin(π*x[2])
-  u(x) = sin(π*x[1])*sin(π*x[2])
+  g(x) = sin(π*x[1])*sin(π*x[2])
 
-  function strong_res(cf::CellField)
-    res_Ω = Δ(cf) + f
-    res_Γ = cf - u
-    sqrt(sum(∫(res_Ω*res_Ω)*dΩ) + λ*sum(∫(res_Γ*res_Γ)*dΓ))
+  function strong_res(u)
+    res_Ω = Δ(u) + f
+    res_Γ = u - g
+    sqrt(sum(∫(res_Ω*res_Ω)*dΩ) + β*sum(∫(res_Γ*res_Γ)*dΓ))
   end
 
   opt = GenericOptimizer(opt)
-  prob = OptimizationProblem(strong_res,𝓝,θ)
-  grad = GradientFunction(prob,ReverseDiffJL(compile=true))
+  prob = OptimizationProblem(strong_res,𝓝)
+  grad = GradientFunction(prob,θ,ReverseDiffJL(compile=true))
   options = OptimizationOptions(max_epochs=max_iters)
-  res = optimize!(prob,grad,opt,options)
+  res = optimize!(prob,grad,θ,opt,options)
   res,𝓝,Ω
 end
 
 """
   Generic VPINN with conforming FE test basis and Gauss quadrature
 """
-function VPINN(
+function VPINN_weak(
+  n::Int,
+  order::Int,
+  degree::Int,
+  width::Int,
+  depth::Int,
+  seed::Int,
+  max_iters::Int,
+  β::Float64,
+  s::Float64,
+  p::Float64,
+  opt::M) where M
+
+  model = CartesianDiscreteModel((0,1,0,1),(n,n))
+  Ω = Triangulation(model)
+  dΩ = Measure(Ω,degree)
+  Γ = BoundaryTriangulation(model)
+  dΓ = Measure(Γ,degree)
+  n̂ = get_normal_vector(Γ)
+
+  refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),Fill(tanh,depth),1,Float64,random_seed=seed)
+
+  nnpair = NNModelParamsPair(refnn)
+  θ = deepcopy(get_params(nnpair))
+
+  𝓝 = SingleFieldGlobalNNSpace(nnpair, Ω)
+
+  f(x) = 2*π*π*sin(π*x[1])*sin(π*x[2])
+  g(x) = sin(π*x[1])*sin(π*x[2])
+
+  reffe = ReferenceFE(lagrangian,Float64,order)
+  V = TestFESpace(model,reffe,conformity=:H1)
+
+  function weak_res(uh, vh)
+    wres_Ω = ∫(∇(uh)⋅∇(vh))*dΩ - ∫(f*vh)*dΩ
+    wres_F = ∫(vh*∇(uh)⋅n̂)*dΓ + ∫(s*(uh - g)*∇(vh)⋅n̂)*dΓ
+    wres_Γ = ∫(β*(uh - g)*vh)*dΓ
+    wres = wres_Ω - wres_F + wres_Γ
+    wres
+  end
+
+  op = WeakResidualOperator(weak_res,𝓝,V)
+  opt = GenericOptimizer(opt)
+  prob = OptimizationProblem(op,p)
+  grad = GradientFunction(prob,θ,ReverseDiffJL(compile=true))
+  options = OptimizationOptions(max_epochs=max_iters)
+  res = optimize!(prob,grad,θ,opt,options)
+  res,𝓝,Ω
+end
+
+function VPINN_soft(
+  n::Int,
+  order::Int,
+  degree::Int,
+  width::Int,
+  depth::Int,
+  seed::Int,
+  max_iters::Int,
+  β::Float64,
+  s::Float64,
+  p::Float64,
+  opt::M) where M
+
+  model = CartesianDiscreteModel((0,1,0,1),(n,n))
+  Ω = Triangulation(model)
+  dΩ = Measure(Ω,degree)
+  Γ = BoundaryTriangulation(model)
+  dΓ = Measure(Γ,degree)
+  n̂ = get_normal_vector(Γ)
+
+  refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),Fill(tanh,depth),1,Float64,random_seed=seed)
+
+  nnpair = NNModelParamsPair(refnn)
+  θ = deepcopy(get_params(nnpair))
+
+  𝓝 = SingleFieldGlobalNNSpace(nnpair, Ω)
+
+  f(x) = 2*π*π*sin(π*x[1])*sin(π*x[2])
+  g(x) = sin(π*x[1])*sin(π*x[2])
+
+  reffe = ReferenceFE(lagrangian,Float64,order)
+  V = TestFESpace(model,reffe,conformity=:H1,dirichlet_tags="boundary")
+
+  function weak_res(uh, vh)
+    wres_Ω = ∫(∇(uh)⋅∇(vh))*dΩ - ∫(f*vh)*dΩ
+    wres_F = ∫(s*(vh*∇(uh)⋅n̂))*dΓ
+    wres = wres_Ω - wres_F
+    wres
+  end
+
+  function diri_res(uh)
+    err = uh - g
+    sqrt(sum(∫((err*err)*dΓ)))
+  end
+
+  op = HybridWeakStrongResidualOperator(weak_res,diri_res,𝓝,V)
+  opt = GenericOptimizer(opt)
+  prob = OptimizationProblem(op,β,p)
+  grad = GradientFunction(prob,θ,ReverseDiffJL(compile=true))
+  options = OptimizationOptions(max_epochs=max_iters)
+  res = optimize!(prob,grad,θ,opt,options)
+  res,𝓝,Ω
+end
+
+"""
+Not complete yet! Have to read through hpVPINNs paper once, possibly
+we can propose some changes here!
+"""
+function hpVPINNs(
   n::Int,
   order::Int,
   degree::Int,
@@ -82,31 +233,33 @@ function VPINN(
   𝓝 = SingleFieldGlobalNNSpace(nnpair, Ω)
 
   f(x) = 2*π*π*sin(π*x[1])*sin(π*x[2])
-  u(x) = sin(π*x[1])*sin(π*x[2])
+  g(x) = sin(π*x[1])*sin(π*x[2])
 
   reffe = ReferenceFE(lagrangian,Float64,order)
-  V = TestFESpace(model,reffe,conformity=:H1)
+  V = TestFESpace(model,reffe,conformity=:L2)
 
   function weak_res(uh, vh)
     wres_Ω = ∫(∇(uh)⋅∇(vh))*dΩ - ∫(f*vh)*dΩ
     wres_F = ∫(vh*∇(uh)⋅n̂)*dΓ + ∫(s*uh*∇(vh)⋅n̂)*dΓ
-    wres_Γ = ∫(λ*(uh -u)*vh)*dΓ
+    wres_Γ = ∫(λ*(uh - g)*vh)*dΓ
     wres = wres_Ω - wres_F + wres_Γ
     wres
   end
 
   op = WeakResidualOperator(weak_res,𝓝,V)
   opt = GenericOptimizer(opt)
-  prob = OptimizationProblem(op,θ)
+  prob = OptimizationProblem(op,θ,p)
   grad = GradientFunction(prob,ReverseDiffJL(compile=true))
   options = OptimizationOptions(max_epochs=max_iters)
   res = optimize!(prob,grad,opt,options)
   res,𝓝,Ω
 end
 
-# res = PINN(3,5,10,2,123,100,10.0,BFGS())
+# res = PINN(3,5,10,2,123,1000,10.0,BFGS())
 
-res = VPINN(10,1,7,20,3,123,3000,100.0,1.0,2.0,BFGS())
+res = VPINN_weak(5,1,5,10,2,123,3000,100.0,1.0,2.0,BFGS())
+
+# res = DeepNitsche(10,7,10,2,123,3000,100.0,1.0,BFGS())
 
 # verify if things are working as expected using Optim or Flux directly
 # also have function approximation with and without test basis driver
@@ -126,3 +279,10 @@ res = VPINN(10,1,7,20,3,123,3000,100.0,1.0,2.0,BFGS())
 # BFGS can be very slow
 # writing a simpler neural network to a denser and wider NN so that we
 # can start with the simpler one initially
+# Flux.Dense is type unstable, which is propagating
+# Need to add space for regularization terms in Loss functions
+# in turn this requires space in the optimization problem, a new method
+# regularization is definitely an additional term as for example exact solution
+# cannot be evaluated since it doesn't have any parameters
+# removing theta from optimization prob definition, because we want to use
+# the prob with a new optimizer
