@@ -8,7 +8,7 @@ using Plots
 using Random
 
 rng = Random.default_rng()
-Random.seed!(rng, 108)
+Random.seed!(rng, 121)
 T = Float64
 
 (T == Float64) ? F = f64 : F = f32
@@ -34,20 +34,20 @@ function fb(x)
 end
 
 function gradfa!(G,x)
-  # ReverseDiff.gradient!(G,fa,x)
-  G .= Zygote.gradient(fa, x)[1]
+  ReverseDiff.gradient!(G,fa,x)
+  # G .= Zygote.gradient(fa, x)[1]
 end
 
 function gradfb!(G,x)
-  # ReverseDiff.gradient!(G,fb,x)
-  G .= Zygote.gradient(fb, x)[1]
+  ReverseDiff.gradient!(G,fb,x)
+  # G .= Zygote.gradient(fb, x)[1]
 end
 
-x = [θ...,θ...]
+x = repeat(θ,2) # [θ...,θ...]
 
-res_a = optimize(fa,gradfa!,x,LBFGS(),Optim.Options(show_trace=true,iterations=10000))
+res_a = optimize(fa,gradfa!,x,LBFGS(),Optim.Options(show_trace=true,iterations=500))
 
-res_b = optimize(fb,gradfb!,x,LBFGS(),Optim.Options(show_trace=true,iterations=10000))
+res_b = optimize(fb,gradfb!,x,LBFGS(),Optim.Options(show_trace=true,iterations=500))
 
 x_a = res_a.minimizer[1:N]
 res_a.minimizer[N+1:end] == θ
@@ -84,3 +84,7 @@ plot!(xdatafine',nn_b(xdatafine)',label="b", linecolor="green")
 # preliminary observation is that lower the width easy to capture jumps
 # this is similar to polynomials, some experiments show using L1 loss and
 # along with L1 regularization can help
+
+# Zygote is very fast actually, when spatial derivatives are not involved
+# Have to try out Enzyme
+# There is a lot of difference between Zygote and ReverseDiff results
