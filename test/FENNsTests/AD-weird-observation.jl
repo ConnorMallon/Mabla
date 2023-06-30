@@ -9,7 +9,7 @@ using Random
 
 rng = Random.default_rng()
 Random.seed!(rng, 121)
-T = Float64
+T = Float32
 
 (T == Float64) ? F = f64 : F = f32
 nn = F(Flux.Chain(Flux.Dense(1,10,tanh),Flux.Dense(10,1)))
@@ -34,25 +34,47 @@ function fb(x)
 end
 
 function gradfa!(G,x)
-  ReverseDiff.gradient!(G,fa,x)
-  # G .= Zygote.gradient(fa, x)[1]
+  # ReverseDiff.gradient!(G,fa,x)
+  G .= Zygote.gradient(fa, x)[1]
 end
 
 function gradfb!(G,x)
-  ReverseDiff.gradient!(G,fb,x)
-  # G .= Zygote.gradient(fb, x)[1]
+  # ReverseDiff.gradient!(G,fb,x)
+  G .= Zygote.gradient(fb, x)[1]
 end
 
 x = repeat(θ,2) # [θ...,θ...]
 
-res_a = optimize(fa,gradfa!,x,LBFGS(),Optim.Options(show_trace=true,iterations=500))
+res_a = optimize(fa,gradfa!,x,LBFGS(),Optim.Options(show_trace=true,iterations=500, store_trace=true))
 
-res_b = optimize(fb,gradfb!,x,LBFGS(),Optim.Options(show_trace=true,iterations=500))
+res_b = optimize(fb,gradfb!,x,LBFGS(),Optim.Options(show_trace=true,iterations=500, store_trace=true))
+
+# also test with a non Quasi-Newton Optimizer like Adam
+# x_a = deepcopy(x)
+# opt = Flux.Adam(0.0001)
+# G_a = similar(x_a)
+# for i in 1:10000
+#   gradfa!(G_a,x_a)
+#   Flux.Optimise.update!(opt,x_a,G_a)
+# end
+
+# x_b = deepcopy(x)
+# opt = Flux.Adam(0.0001)
+# G_b = similar(x_b)
+# for i in 1:10000
+#   gradfb!(G_b,x_b)
+#   Flux.Optimise.update!(opt,x_b,G_b)
+# end
 
 x_a = res_a.minimizer[1:N]
 res_a.minimizer[N+1:end] == θ
 x_b = res_b.minimizer[N+1:end]
 res_b.minimizer[1:N] == θ
+
+# x_a[N+1:end] == θ
+# x_a = x_a[1:N]
+# x_b[1:N] == θ
+# x_b = x_b[N+1:end]
 
 nn_a = dsnn(x_a)
 nn_b = dsnn(x_b)
