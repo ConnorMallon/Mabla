@@ -42,7 +42,7 @@ function GenericGlobalRefNN(
 end
 
 function GenericGlobalRefNN(
-  nnbasispair::NNModelParamsPair,
+  nnbasispair::NNComponents,
   ds::Gridap.CellData.DomainStyle = Gridap.CellData.PhysicalDomain())
 
   nn_model = NNParamMap(nnbasispair)
@@ -80,7 +80,7 @@ struct SingleFieldGlobalNNSpace{NPM,V} <: GlobalNNSpace
 end
 
 function SingleFieldGlobalNNSpace(
-  nnbasispair::NNModelParamsPair,
+  nnbasispair::NNComponents,
   trian::Triangulation,
   ds::Gridap.CellData.DomainStyle = Gridap.CellData.PhysicalDomain())
 
@@ -127,4 +127,4 @@ end
 
 function get_vector_type(𝓝::SingleFieldGlobalNNSpace{NPM,V}) where {NPM,V}
   V
-end 
+end

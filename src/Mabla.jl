@@ -36,7 +36,7 @@ export PolynomialFeatures
 export buildFFNN
 export FluxFFNN
 export get_params
-export FluxNNModelParamsPair
+export FluxNNComponents
 
 include("FENNs/NNParamMap.jl")
 export NNParamMap

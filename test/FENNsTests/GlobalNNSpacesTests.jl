@@ -18,7 +18,7 @@ nnfunc = ScalarValuedNNFunction(nn)
 
 Gridap.Arrays.test_array(θ,θ_init)
 
-nnpair = NNModelParamsPair(model,FluxFFNN,[10,10],Fill(tanh,2),1,Float64,random_seed=123)
+nnpair = NNComponents(model,FluxFFNN,[10,10],Fill(tanh,2),1,Float64,random_seed=123)
 Gridap.Arrays.test_array(nnpair.ps,θ_init)
 
 nnparammap = NNParamMap(refnn)
@@ -57,4 +57,4 @@ end
 # - experiments package and parallel submission of jobs on Monarch and Gadi
 # - laplacian of product CellFields (for strongly enforced Dirichlet NNs)
 # - GLL quadratures (have to check how do we do it on simplices)
-# - QuasiMonteCarlo quadratures are good to have 
+# - QuasiMonteCarlo quadratures are good to have

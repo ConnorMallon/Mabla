@@ -20,8 +20,18 @@ Extreme Learning Machine or Random Neural Network constructed using Flux.jl
 struct LuxJLELM <: LuxJLNN end
 const LuxELM = LuxJLELM()
 
-
-
+"""
+In Lux `model` only holds the architecture information. Trainable parameters of
+the NN are in `ps` and the state of NN is reflected by `st`.
+"""
+struct LuxNNComponents{M,P,S,A} <: NNComponents
+  model::M
+  ps::P
+  st::S
+  ax::A
+  in_dim::Integer
+  out_dim::Integer
+end
 
 
 # end # module

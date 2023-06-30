@@ -28,7 +28,7 @@ function DeepNitsche(
 
   refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),Fill(tanh,depth),1,Float64,random_seed=seed)
 
-  nnpair = NNModelParamsPair(refnn)
+  nnpair = NNComponents(refnn)
   θ = deepcopy(get_params(nnpair))
 
   𝓝 = SingleFieldGlobalNNSpace(nnpair, Ω)
@@ -72,7 +72,7 @@ function PINN(
 
   refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),Fill(tanh,depth),1,Float64,random_seed=seed)
 
-  nnpair = NNModelParamsPair(refnn)
+  nnpair = NNComponents(refnn)
   θ = deepcopy(get_params(nnpair))
 
   𝓝 = SingleFieldGlobalNNSpace(nnpair, Ω)
@@ -119,7 +119,7 @@ function VPINN_weak(
 
   refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),Fill(tanh,depth),1,Float64,random_seed=seed)
 
-  nnpair = NNModelParamsPair(refnn)
+  nnpair = NNComponents(refnn)
   θ = deepcopy(get_params(nnpair))
 
   𝓝 = SingleFieldGlobalNNSpace(nnpair, Ω)
@@ -169,7 +169,7 @@ function VPINN_soft(
 
   refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),Fill(tanh,depth),1,Float64,random_seed=seed)
 
-  nnpair = NNModelParamsPair(refnn)
+  nnpair = NNComponents(refnn)
   θ = deepcopy(get_params(nnpair))
 
   𝓝 = SingleFieldGlobalNNSpace(nnpair, Ω)
@@ -227,7 +227,7 @@ function hpVPINNs(
 
   refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),Fill(tanh,depth),1,Float64,random_seed=seed)
 
-  nnpair = NNModelParamsPair(refnn)
+  nnpair = NNComponents(refnn)
   θ = deepcopy(get_params(nnpair))
 
   𝓝 = SingleFieldGlobalNNSpace(nnpair, Ω)
@@ -255,11 +255,13 @@ function hpVPINNs(
   res,𝓝,Ω
 end
 
-# res = PINN(3,5,10,2,123,1000,10.0,BFGS())
+res = PINN(3,5,10,2,123,200,10.0,LBFGS())
+res = PINN(3,5,10,2,123,200,10.0,BFGS())
+res = PINN(3,5,10,2,123,200,10.0,ADAM(0.01))
 
-res = VPINN_weak(5,1,5,10,2,123,3000,100.0,1.0,2.0,BFGS())
+# res = VPINN_weak(5,1,5,10,2,123,3000,100.0,1.0,2.0,BFGS())
 
-# res = DeepNitsche(10,7,10,2,123,3000,100.0,1.0,BFGS())
+res = DeepNitsche(3,7,10,2,123,200,100.0,1.0,BFGS())
 
 # verify if things are working as expected using Optim or Flux directly
 # also have function approximation with and without test basis driver

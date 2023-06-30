@@ -69,16 +69,16 @@ export ScalarValuedNNFunction
   This has to be moved to NNUtils.jl, once we also LuxNNUtils.jl
 """
 
-abstract type NNModelParamsPair <: MablaType end
+abstract type NNComponents <: MablaType end
 
-struct FluxNNModelParamsPair{D,V} <: NNModelParamsPair
+struct FluxNNComponents{D,V} <: NNComponents
   model::D # the dsnn
   ps::V # the flattened params
   in_dim::Integer
   out_dim::Integer
 end
 
-function FluxNNModelParamsPair(nn::F) where F <: Union{Flux.Chain,Flux.Parallel}
+function FluxNNComponents(nn::F) where F <: Union{Flux.Chain,Flux.Parallel}
   θ, dsnn = Flux.destructure(nn)
   if nn.layers[1] isa PolynomialFeatures
     in_dim = nn.layers[1].n
@@ -86,11 +86,11 @@ function FluxNNModelParamsPair(nn::F) where F <: Union{Flux.Chain,Flux.Parallel}
     in_dim = size(nn.layers[1].weight,2)
   end
   out_dim = size(nn.layers[end].bias,1)
-  FluxNNModelParamsPair(dsnn, θ, in_dim, out_dim)
+  FluxNNComponents(dsnn, θ, in_dim, out_dim)
 end
 
-function NNModelParamsPair(nn::F) where F <: Union{Flux.Chain,Flux.Parallel}
-  FluxNNModelParamsPair(nn)
+function NNComponents(nn::F) where F <: Union{Flux.Chain,Flux.Parallel}
+  FluxNNComponents(nn)
 end
 
 """
@@ -98,17 +98,17 @@ The get_params returns the parameters of the pair. This has the safety
 issue of modifying the parameter, but can be seen as flexibility as well.
 use deep_copy over this function to ensure safety!
 """
-function get_params(pair::FluxNNModelParamsPair{D,V})::V where {D,V}
+function get_params(pair::FluxNNComponents{D,V})::V where {D,V}
   pair.ps
 end
 
-function NNModelParamsPair(args...;kwargs...)
+function NNComponents(args...;kwargs...)
   nn = buildFFNN(args...;kwargs...)
-  NNModelParamsPair(nn)
+  NNComponents(nn)
 end
 
-export FluxNNModelParamsPair
-export NNModelParamsPair
+export FluxNNComponents
+export NNComponents
 
 function buildELM(
   model::Gridap.Geometry.DiscreteModel,
