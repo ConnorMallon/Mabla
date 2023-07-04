@@ -28,7 +28,7 @@ function DeepNitsche(
 
   refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),Fill(tanh,depth),1,Float64,random_seed=seed)
 
-  nnpair = NNComponents(refnn)
+  nnpair = NNBuildingBlocks(refnn)
   θ = deepcopy(get_params(nnpair))
 
   𝓝 = SingleFieldGlobalNNSpace(nnpair, Ω)
@@ -72,7 +72,7 @@ function PINN(
 
   refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),Fill(tanh,depth),1,Float64,random_seed=seed)
 
-  nnpair = NNComponents(refnn)
+  nnpair = NNBuildingBlocks(refnn)
   θ = deepcopy(get_params(nnpair))
 
   𝓝 = SingleFieldGlobalNNSpace(nnpair, Ω)
@@ -119,7 +119,7 @@ function VPINN_weak(
 
   refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),Fill(tanh,depth),1,Float64,random_seed=seed)
 
-  nnpair = NNComponents(refnn)
+  nnpair = NNBuildingBlocks(refnn)
   θ = deepcopy(get_params(nnpair))
 
   𝓝 = SingleFieldGlobalNNSpace(nnpair, Ω)
@@ -169,7 +169,7 @@ function VPINN_soft(
 
   refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),Fill(tanh,depth),1,Float64,random_seed=seed)
 
-  nnpair = NNComponents(refnn)
+  nnpair = NNBuildingBlocks(refnn)
   θ = deepcopy(get_params(nnpair))
 
   𝓝 = SingleFieldGlobalNNSpace(nnpair, Ω)
@@ -227,7 +227,7 @@ function hpVPINNs(
 
   refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),Fill(tanh,depth),1,Float64,random_seed=seed)
 
-  nnpair = NNComponents(refnn)
+  nnpair = NNBuildingBlocks(refnn)
   θ = deepcopy(get_params(nnpair))
 
   𝓝 = SingleFieldGlobalNNSpace(nnpair, Ω)

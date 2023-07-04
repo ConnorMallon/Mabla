@@ -14,7 +14,7 @@ end
   nn should be a Flux Dense Chain i.e. fully connected MLP neural network
 """
 function FluxNNParamMap(nn::F) where F<:Flux.Chain
-  pair = FluxNNComponents(nn)
+  pair = FluxNNBuildingBlocks(nn)
   T = eltype(pair.ps) # origin ftype of the nn
   V = typeof(pair.ps)
   D = typeof(pair.model)
@@ -32,7 +32,7 @@ end
 
 NNParamMap(nn::F) where F<:Flux.Chain = FluxNNParamMap(nn)
 
-function NNParamMap(pair::FluxNNComponents)
+function NNParamMap(pair::FluxNNBuildingBlocks)
   T = eltype(pair.ps) # origin ftype of the nn
   V = typeof(pair.ps)
   D = typeof(pair.model)

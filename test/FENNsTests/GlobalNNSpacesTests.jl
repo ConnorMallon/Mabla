@@ -18,7 +18,7 @@ nnfunc = ScalarValuedNNFunction(nn)
 
 Gridap.Arrays.test_array(θ,θ_init)
 
-nnpair = NNComponents(model,FluxFFNN,[10,10],Fill(tanh,2),1,Float64,random_seed=123)
+nnpair = NNBuildingBlocks(model,FluxFFNN,[10,10],Fill(tanh,2),1,Float64,random_seed=123)
 Gridap.Arrays.test_array(nnpair.ps,θ_init)
 
 nnparammap = NNParamMap(refnn)

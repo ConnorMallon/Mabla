@@ -69,16 +69,16 @@ export ScalarValuedNNFunction
   This has to be moved to NNUtils.jl, once we also LuxNNUtils.jl
 """
 
-abstract type NNComponents <: MablaType end
+abstract type NNBuildingBlocks <: MablaType end
 
-struct FluxNNComponents{D,V} <: NNComponents
+struct FluxNNBuildingBlocks{D,V} <: NNBuildingBlocks
   model::D # the dsnn
   ps::V # the flattened params
   in_dim::Integer
   out_dim::Integer
 end
 
-function FluxNNComponents(nn::F) where F <: Union{Flux.Chain,Flux.Parallel}
+function FluxNNBuildingBlocks(nn::F) where F <: Union{Flux.Chain,Flux.Parallel}
   θ, dsnn = Flux.destructure(nn)
   if nn.layers[1] isa PolynomialFeatures
     in_dim = nn.layers[1].n
@@ -86,11 +86,25 @@ function FluxNNComponents(nn::F) where F <: Union{Flux.Chain,Flux.Parallel}
     in_dim = size(nn.layers[1].weight,2)
   end
   out_dim = size(nn.layers[end].bias,1)
-  FluxNNComponents(dsnn, θ, in_dim, out_dim)
+  FluxNNBuildingBlocks(dsnn, θ, in_dim, out_dim)
 end
 
-function NNComponents(nn::F) where F <: Union{Flux.Chain,Flux.Parallel}
-  FluxNNComponents(nn)
+function FluxNNBuildingBlocks(
+  nn::F, θ::AbstractArray) where F <: Union{Flux.Chain,Flux.Parallel}
+  _, dsnn = Flux.destructure(nn)
+  if nn.layers[1] isa PolynomialFeatures
+    in_dim = nn.layers[1].n
+  else
+    in_dim = size(nn.layers[1].weight,2)
+  end
+  out_dim = size(nn.layers[end].bias,1)
+  FluxNNBuildingBlocks(dsnn, θ, in_dim, out_dim)
+end
+
+
+function NNBuildingBlocks(
+  nn::F, args...; kwargs...) where F <: Union{Flux.Chain,Flux.Parallel}
+  FluxNNBuildingBlocks(nn, args...; kwargs...)
 end
 
 """
@@ -98,17 +112,17 @@ The get_params returns the parameters of the pair. This has the safety
 issue of modifying the parameter, but can be seen as flexibility as well.
 use deep_copy over this function to ensure safety!
 """
-function get_params(pair::FluxNNComponents{D,V})::V where {D,V}
-  pair.ps
+function get_params(nn::FluxNNBuildingBlocks{D,V})::V where {D,V}
+  nn.ps
 end
 
-function NNComponents(args...;kwargs...)
+function NNBuildingBlocks(args...;kwargs...)
   nn = buildFFNN(args...;kwargs...)
-  NNComponents(nn)
+  NNBuildingBlocks(nn)
 end
 
-export FluxNNComponents
-export NNComponents
+export FluxNNBuildingBlocks
+export NNBuildingBlocks
 
 function buildELM(
   model::Gridap.Geometry.DiscreteModel,
@@ -160,21 +174,14 @@ function _buildFluxELM(
   Gridap.Helpers.@notimplemented
 end
 
-
-
 function buildFFNN(
   model::Gridap.Geometry.DiscreteModel,
   ::FluxJLFFNN,
-  # post this can be put under args... in that case Float can be move up here
-  nodes_per_hidden_layer::AbstractVector{Int},
-  σ_per_layer::AbstractVector{<:Function},
-  out_dim::Int,
-  T::Type{<:AbstractFloat},
-  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(σ_per_layer)+1);
+  args...;
   kwargs...)
 
   in_dim = num_dims(model)
-  _buildFluxFFNN(in_dim,nodes_per_hidden_layer,σ_per_layer,out_dim,T,layer_wise_bias; kwargs...)
+  _buildFluxFFNN(in_dim,args...; kwargs...)
 end
 
 export buildFFNN
