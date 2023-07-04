@@ -36,7 +36,15 @@ export PolynomialFeatures
 export buildFFNN
 export FluxFFNN
 export get_params
-export FluxNNComponents
+export FluxNNBuildingBlocks
+export NNBuildingBlocks
+
+include("FENNs/LuxNNUtils.jl")
+export LuxFFNN
+export get_params
+export buildFFNN
+export LuxNNBuildingBlocks
+export NNBuildingBlocks
 
 include("FENNs/NNParamMap.jl")
 export NNParamMap
