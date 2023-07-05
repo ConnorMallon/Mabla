@@ -1,6 +1,7 @@
 # module FluxNNUtils
 
 using Gridap
+using Gridap.Helpers: @check
 using Flux
 using Random
 # using Mabla.Helpers
@@ -41,7 +42,7 @@ const FluxELM = FluxJLELM()
   itself, instead for the follow, for efficiency, see NNField for details
 """
 function ScalarValuedNNFunction(
-  nn::F) where F <: Union{Flux.Chain,Flux.Parallel}
+  nn::F) where {F<:Union{Flux.Chain,Flux.Parallel}}
 
   nnfunc(x) = nn(get_array(x))[1]
   nnfunc
@@ -78,32 +79,32 @@ struct FluxNNBuildingBlocks{D,V} <: NNBuildingBlocks
   out_dim::Integer
 end
 
-function FluxNNBuildingBlocks(nn::F) where F <: Union{Flux.Chain,Flux.Parallel}
+function FluxNNBuildingBlocks(nn::F) where {F<:Union{Flux.Chain,Flux.Parallel}}
   θ, dsnn = Flux.destructure(nn)
   if nn.layers[1] isa PolynomialFeatures
     in_dim = nn.layers[1].n
   else
-    in_dim = size(nn.layers[1].weight,2)
+    in_dim = size(nn.layers[1].weight, 2)
   end
-  out_dim = size(nn.layers[end].bias,1)
+  out_dim = size(nn.layers[end].bias, 1)
   FluxNNBuildingBlocks(dsnn, θ, in_dim, out_dim)
 end
 
 function FluxNNBuildingBlocks(
-  nn::F, θ::AbstractArray) where F <: Union{Flux.Chain,Flux.Parallel}
+  nn::F, θ::AbstractArray) where {F<:Union{Flux.Chain,Flux.Parallel}}
   _, dsnn = Flux.destructure(nn)
   if nn.layers[1] isa PolynomialFeatures
     in_dim = nn.layers[1].n
   else
-    in_dim = size(nn.layers[1].weight,2)
+    in_dim = size(nn.layers[1].weight, 2)
   end
-  out_dim = size(nn.layers[end].bias,1)
+  out_dim = size(nn.layers[end].bias, 1)
   FluxNNBuildingBlocks(dsnn, θ, in_dim, out_dim)
 end
 
 
 function NNBuildingBlocks(
-  nn::F, args...; kwargs...) where F <: Union{Flux.Chain,Flux.Parallel}
+  nn::F, args...; kwargs...) where {F<:Union{Flux.Chain,Flux.Parallel}}
   FluxNNBuildingBlocks(nn, args...; kwargs...)
 end
 
@@ -116,63 +117,13 @@ function get_params(nn::FluxNNBuildingBlocks{D,V})::V where {D,V}
   nn.ps
 end
 
-function NNBuildingBlocks(args...;kwargs...)
-  nn = buildFFNN(args...;kwargs...)
+function NNBuildingBlocks(args...; kwargs...)
+  nn = buildFFNN(args...; kwargs...)
   NNBuildingBlocks(nn)
 end
 
 export FluxNNBuildingBlocks
 export NNBuildingBlocks
-
-function buildELM(
-  model::Gridap.Geometry.DiscreteModel,
-  ::FluxJLELM,
-  nodes_per_hidden_layer::AbstractVector{Int},
-  σ_per_layer::AbstractVector{<:Function},
-  out_dim::Int,
-  T::Type{<:AbstractFloat},
-  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(σ_per_layer)+1);
-  kwargs...)
-
-  in_dim = num_dims(model)
-  _buildFluxELM(in_dim,nodes_per_hidden_layer,σ_per_layer,out_dim,T,layer_wise_bias; kwargs...)
-end
-
-function _buildFluxELM(
-  in_dim::Int,
-  nodes_per_hidden_layer::AbstractVector{Int},
-  σ_per_layer::AbstractVector{<:Function},
-  out_dim::Int,
-  ::Type{<:Number},
-  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(nodes_per_hidden_layer)+1);
-  kwargs...)
-
-  throw("Accepting either Float32 or Float64 floating point types only!")
-end
-
-function _buildFluxELM(
-  in_dim::Int,
-  nodes_per_hidden_layer::AbstractVector{Int},
-  σ_per_layer::AbstractVector{<:Function},
-  out_dim::Int,
-  ::Type{Float64},
-  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(nodes_per_hidden_layer)+1);
-  kwargs...)
-
-  Flux.f64(_buildFluxELM(in_dim,nodes_per_hidden_layer,σ_per_layer,out_dim,Float32,layer_wise_bias;kwargs...))
-end
-
-function _buildFluxELM(
-  in_dim::Int,
-  nodes_per_hidden_layer::AbstractVector{Int},
-  σ_per_layer::AbstractVector{<:Function},
-  out_dim::Int,
-  ::Type{Float32},
-  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(nodes_per_hidden_layer)+1);
-  kwargs...)
-
-  Gridap.Helpers.@notimplemented
-end
 
 function buildFFNN(
   model::Gridap.Geometry.DiscreteModel,
@@ -181,53 +132,10 @@ function buildFFNN(
   kwargs...)
 
   in_dim = num_dims(model)
-  _buildFluxFFNN(in_dim,args...; kwargs...)
+  _buildFluxFFNN(in_dim, args...; kwargs...)
 end
 
 export buildFFNN
-
-function _buildFluxFFNN(
-  in_dim::Int,
-  nodes_per_hidden_layer::AbstractVector{Int},
-  σ_per_layer::AbstractVector{<:Function},
-  out_dim::Int,
-  ::Type{<:Number},
-  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(nodes_per_hidden_layer)+1);
-  kwargs...)
-
-  throw("Accepting either Float32 or Float64 floating point types only!")
-end
-
-function _buildFluxFFNN(
-  in_dim::Int,
-  nodes_per_hidden_layer::AbstractVector{Int},
-  σ_per_layer::AbstractVector{<:Function},
-  out_dim::Int,
-  ::Type{Float64},
-  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(σ_per_layer)+1);
-  kwargs...)
-
-  Flux.f64(_buildFluxFFNN(in_dim,nodes_per_hidden_layer,σ_per_layer,out_dim,Float32,layer_wise_bias;kwargs...))
-end
-
-# no mention of Float type defaults to Float32
-function _buildFluxFFNN(
-  in_dim::Int,
-  nodes_per_hidden_layer::AbstractVector{Int},
-  σ_per_layer::AbstractVector{<:Function},
-  out_dim::Int,
-  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(nodes_per_hidden_layer)+1);
-  kwargs...)
-
-  _buildFluxFFNN(
-  in_dim,
-  nodes_per_hidden_layer,
-  σ_per_layer,
-  out_dim,
-  Float32,
-  layer_wise_bias;
-  kwargs...)
-end
 
 function seed_param_init_rng!(
   rng::Random.AbstractRNG,
@@ -243,6 +151,23 @@ function seed_param_init_rng!(
   rng_param_init
 end
 
+function seed_rng!(
+  rng::Random.AbstractRNG,
+  random_seed::Integer)
+
+  if random_seed != -1
+    rng = Random.seed!(rng, random_seed)
+  end
+end
+
+function rng_param_init(
+  rng::Random.AbstractRNG,
+  param_init::Function;
+  param_init_kwargs...)
+
+  param_init(rng; param_init_kwargs...)
+end
+
 """
   Builds a Fully connected feed-forward Neural network
   with same activation for whole layer, non-trainable
@@ -256,48 +181,57 @@ end
 function _buildFluxFFNN(
   in_dim::Int,
   nodes_per_hidden_layer::AbstractVector{Int},
-  σ_per_layer::AbstractVector{<:Function},
   out_dim::Int,
-  ::Type{Float32},
-  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(nodes_per_hidden_layer)+1);
-  param_init::Function = Flux.glorot_uniform,
-  random_seed::Int = -1,
+  σ_per_layer::AbstractVector{<:Function} = Fill(Flux.tanh, length(nodes_per_hidden_layer));
+  layer_wise_init_weights::AbstractVector{<:Function} = Fill(Flux.glorot_uniform, length(nodes_per_hidden_layer) + 1),
+  layer_wise_use_bias::AbstractVector{Bool} = Fill(true, length(nodes_per_hidden_layer) + 1),
   rng::Random.AbstractRNG = Flux.default_rng_value(),
-  param_init_kwargs...)
+  random_seed::Int = -1,
+  T::Type{<:AbstractFloat} = Float32)
 
-  rng_param_init = seed_param_init_rng!(rng, param_init, random_seed; param_init_kwargs...)
+  if T == Float32
+    ft = Flux.f32
+  elseif T == Float64
+    ft = Flux.f64
+  elseif T == Float16
+    ft = Flux.f16
+  else
+    throw("Accepts only Float32, Float64 or Float16!")
+  end
 
   num_hidden_layers = length(nodes_per_hidden_layer)
 
-  if num_hidden_layers == length(σ_per_layer)
+  if length(σ_per_layer) == num_hidden_layers
     σ_final = identity
   else
-    Gridap.Helpers.@check num_hidden_layers == length(σ_per_layer) - 1
+    @check length(σ_per_layer) == num_hidden_layers + 1
     σ_final = σ_per_layer[end]
   end
 
-  Gridap.Helpers.@check length(layer_wise_bias) == num_hidden_layers + 1
+  @check length(layer_wise_init_weights) == num_hidden_layers + 1
+  @check length(layer_wise_use_bias) == num_hidden_layers + 1
 
-  nn = Flux.Chain()
+  seed_rng!(rng, random_seed)
+  init_weights = rng_param_init(rng, layer_wise_init_weights[1])
 
   if num_hidden_layers == 0
-    nn = Flux.Chain(nn...,Flux.Dense(in_dim,out_dim,σ_final,bias=layer_wise_bias[end],init=rng_param_init))
+    nn = Flux.Chain(Flux.Dense(in_dim, out_dim, σ_final, bias=layer_wise_use_bias[end], init=init_weights))
     return nn
   end
 
-  rng_param_init = seed_param_init_rng!(rng, param_init, random_seed; param_init_kwargs...)
-
-  nn = Flux.Chain(nn...,Flux.Dense(in_dim,nodes_per_hidden_layer[1],σ_per_layer[1],bias=layer_wise_bias[1],init=rng_param_init))
+  nn = Flux.Chain(Flux.Dense(in_dim, nodes_per_hidden_layer[1], σ_per_layer[1], bias=layer_wise_use_bias[1], init=init_weights))
 
   for i in 1:num_hidden_layers-1
-    rng_param_init = seed_param_init_rng!(rng, param_init, random_seed; param_init_kwargs...)
-    nn = Flux.Chain(nn...,Flux.Dense(nodes_per_hidden_layer[i],nodes_per_hidden_layer[i+1],σ_per_layer[i+1],bias=layer_wise_bias[i+1],init=rng_param_init))
+    init_weights = rng_param_init(rng, layer_wise_init_weights[i+1])
+
+    nn = Flux.Chain(nn..., Flux.Dense(nodes_per_hidden_layer[i], nodes_per_hidden_layer[i+1], σ_per_layer[i+1], bias=layer_wise_use_bias[i+1], init=init_weights))
   end
 
-  rng_param_init = seed_param_init_rng!(rng, param_init, random_seed; param_init_kwargs...)
+  init_weights = rng_param_init(rng, layer_wise_init_weights[end])
 
-  nn = Flux.Chain(nn...,Flux.Dense(nodes_per_hidden_layer[end],out_dim,σ_final, bias=layer_wise_bias[end],init=rng_param_init)) # identity activation by default
-  nn
+  nn = Flux.Chain(nn..., Flux.Dense(nodes_per_hidden_layer[end], out_dim, σ_final, bias=layer_wise_use_bias[end], init=init_weights))
+
+  ft(nn)
 end
 
 # since we need not adapt the polynomial features to the Polytope we
@@ -335,44 +269,44 @@ struct PolynomialFeatures{S,E,M} #,V}
 
   # Pₖ space of polynomials
   # usually used for simplices
-  function PolynomialFeatures(n::Int,d::Int,::Type{Val{:Pₖ}},scale::Matrix; const_term::Bool=false)
+  function PolynomialFeatures(n::Int, d::Int, ::Type{Val{:Pₖ}}, scale::Matrix; const_term::Bool=false)
     _exponents = collect(multiexponents(n, d))
-    tmp = 1-Int(const_term)
+    tmp = 1 - Int(const_term)
     for k in d-1:-1:tmp
-      _exponents = [_exponents...,collect(multiexponents(n, k))...]
+      _exponents = [_exponents..., collect(multiexponents(n, k))...]
     end
     l = length(_exponents)
-    exponents = Vector{SVector{n,Int}}(undef,l)
+    exponents = Vector{SVector{n,Int}}(undef, l)
     exponents .= _exponents
     # cache = Vector{T}(undef,length(exponents))
     # new{typeof(exponents),typeof(cache)}(exponents,n,d,l,cache)
-    nterms = l+Int(const_term)
-    new{:Pₖ,typeof(exponents),typeof(scale')}(exponents,scale',n,d,nterms)
+    nterms = l + Int(const_term)
+    new{:Pₖ,typeof(exponents),typeof(scale')}(exponents, scale', n, d, nterms)
   end
 
   # Qₖ space of polynomials, Pascal's triangle
   # usually used for quads
-  function PolynomialFeatures(n::Int,d::Int,::Type{Val{:Qₖ}},scale::Matrix;const_term::Bool=true)
-    nterms = (d+1)^n
-    exponents = zeros(SVector{n,Int},0)
-    sizehint!(exponents,nterms)
-    orders = NTuple{n,Int}(Fill(d+1,n))
+  function PolynomialFeatures(n::Int, d::Int, ::Type{Val{:Qₖ}}, scale::Matrix; const_term::Bool=true)
+    nterms = (d + 1)^n
+    exponents = zeros(SVector{n,Int}, 0)
+    sizehint!(exponents, nterms)
+    orders = NTuple{n,Int}(Fill(d + 1, n))
     cindices = CartesianIndices(orders)
 
     for c in eachindex(cindices)
       s = SVector(c.I .- 1)
-      push!(exponents,s)
+      push!(exponents, s)
     end
-    if(!const_term)
+    if (!const_term)
       popfirst!(exponents)
-      nterms = nterms-1
+      nterms = nterms - 1
     end
 
     # check if the sizes are compatible for matrix multiplication
     scaleT = scale'
-    Gridap.Helpers.@check size(scaleT,2) == length(exponents)
+    Gridap.Helpers.@check size(scaleT, 2) == length(exponents)
 
-    new{:Qₖ,typeof(exponents),typeof(scaleT)}(exponents,scaleT,n,d,nterms)
+    new{:Qₖ,typeof(exponents),typeof(scaleT)}(exponents, scaleT, n, d, nterms)
   end
 end
 
@@ -382,9 +316,9 @@ PolynomialFeatures(n::Int, d::Int, sym::Symbol, scale::Matrix; kwargs...) = Poly
 # instance of PolynomialFeatures is shared across all the neural networks
 
 # we can use the cache function below but length check happens again
-function (p::PolynomialFeatures)(x::AbstractVector{T}) where T
+function (p::PolynomialFeatures)(x::AbstractVector{T}) where {T}
   Gridap.Helpers.@check length(x) == p.n
-  tmp = Vector{T}(undef,p.l)
+  tmp = Vector{T}(undef, p.l)
   count = 1
   @inbounds for expon in p.exponents
     tmp[count] = T(1.0)
@@ -393,10 +327,10 @@ function (p::PolynomialFeatures)(x::AbstractVector{T}) where T
     end
     count += 1
   end
-  p.scale*tmp # p.scale is already transposed
+  p.scale * tmp # p.scale is already transposed
 end
 
-function (p::PolynomialFeatures)(cache::AbstractVector{T},x::AbstractVector{T}) where T
+function (p::PolynomialFeatures)(cache::AbstractVector{T}, x::AbstractVector{T}) where {T}
   Gridap.Helpers.@check length(x) == p.n
   count = 1
   @inbounds for expon in p.exponents
@@ -412,37 +346,13 @@ end
 # operations instead of assembling a whole matrix and performing matrix-matrix
 # operations, but the later is definitely faster
 # we can also use the Gridap cache machinery here
-function (p::PolynomialFeatures)(x::AbstractMatrix{T}) where T
-  Gridap.Helpers.@check size(x,1) == p.n
-  tmp = Matrix{T}(undef,p.l,size(x,2))
-  for i in 1:size(x,2)
-    p(view(tmp,:,i),view(x,:,i))
+function (p::PolynomialFeatures)(x::AbstractMatrix{T}) where {T}
+  Gridap.Helpers.@check size(x, 1) == p.n
+  tmp = Matrix{T}(undef, p.l, size(x, 2))
+  for i in 1:size(x, 2)
+    p(view(tmp, :, i), view(x, :, i))
   end
-  p.scale*tmp # if p.scale is square we can do in-place here
-end
-
-function _buildFluxFFNN(
-  poly_features::PolynomialFeatures,
-  nodes_per_hidden_layer::AbstractVector{Int},
-  σ_per_layer::AbstractVector{<:Function},
-  out_dim::Int,
-  ::Type{<:Number},
-  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(σ_per_layer)+1);
-  kwargs...)
-
-  throw("Accepting either Float32 or Float64 floating point types only!")
-end
-
-function _buildFluxFFNN(
-  poly_features::PolynomialFeatures,
-  nodes_per_hidden_layer::AbstractVector{Int},
-  σ_per_layer::AbstractVector{<:Function},
-  out_dim::Int,
-  ::Type{Float64},
-  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(σ_per_layer)+1);
-  kwargs...)
-
-  Flux.f64(_buildFluxFFNN(poly_features,nodes_per_hidden_layer,σ_per_layer,out_dim,Float32,layer_wise_bias; kwargs...))
+  p.scale * tmp # if p.scale is square we can do in-place here
 end
 
 """
@@ -452,47 +362,64 @@ end
 function _buildFluxFFNN(
   poly_features::PolynomialFeatures, # has input dimension info, from model
   nodes_per_hidden_layer::AbstractVector{Int},
-  σ_per_layer::AbstractVector{<:Function},
   out_dim::Int,
-  ::Type{Float32},
-  layer_wise_bias::AbstractVector{Bool} = Fill(true,length(nodes_per_hidden_layer)+1);
-  param_init::Function = Flux.glorot_uniform,
+  σ_per_layer::AbstractVector{<:Function} = Fill(Flux.tanh, length(nodes_per_hidden_layer));
+  layer_wise_init_weights::AbstractVector{<:Function} = Fill(Flux.glorot_uniform, length(nodes_per_hidden_layer) + 1),
+  layer_wise_use_bias::AbstractVector{Bool} = Fill(true, length(nodes_per_hidden_layer) + 1),
+  rng::Random.AbstractRNG=Flux.default_rng_value(),
   random_seed::Int = -1,
-  rng::Random.AbstractRNG = Flux.default_rng_value(),
-  param_init_kwargs...)
+  T::Type{<:AbstractFloat} = Float32)
 
-  rng_param_init = seed_param_init_rng!(rng, param_init, random_seed; param_init_kwargs...)
+  if T == Float32
+    ft = Flux.f32
+  elseif T == Float64
+    ft = Flux.f64
+  elseif T == Float16
+    ft = Flux.f16
+  else
+    throw("Accepts only Float32, Float64 or Float16!")
+  end
 
   num_hidden_layers = length(nodes_per_hidden_layer)
 
-  if num_hidden_layers == length(σ_per_layer)
+  @check length(layer_wise_init_weights) == num_hidden_layers + 1
+  @check length(layer_wise_use_bias) == num_hidden_layers + 1
+
+  seed_rng!(rng, random_seed)
+  init_weights = rng_param_init(rng, layer_wise_init_weights[1])
+
+  if length(σ_per_layer) == num_hidden_layers
     σ_final = identity
   else
-    Gridap.Helpers.@check num_hidden_layers == length(σ_per_layer) - 1
+    @check length(σ_per_layer) == num_hidden_layers + 1
     σ_final = σ_per_layer[end]
   end
 
-  Gridap.Helpers.@check length(layer_wise_bias) == num_hidden_layers + 1
-  in_dim = poly_features.l
+  @check length(layer_wise_init_weights) == num_hidden_layers + 1
+  @check length(layer_wise_bias) == num_hidden_layers + 1
+
+  poly_out_dim = poly_features.l
 
   nn = Flux.Chain(poly_features)
 
-  if num_hidden_layers==0
-    nn = Flux.Chain(nn...,Flux.Dense(in_dim,out_dim,σ_final,bias=layer_wise_bias[end], init=rng_param_init))
+  if num_hidden_layers == 0
+    nn = Flux.Chain(nn..., Flux.Dense(poly_out_dim, out_dim, σ_final, bias=layer_wise_use_bias[end], init=init_weights))
     return nn
   end
 
-  nn = Flux.Chain(nn...,Flux.Dense(in_dim,nodes_per_hidden_layer[1],σ_per_layer[1],bias=layer_wise_bias[1], init=rng_param_init))
+  nn = Flux.Chain(nn..., Flux.Dense(poly_out_dim, nodes_per_hidden_layer[1], σ_per_layer[1], bias=layer_wise_use_bias[1], init=init_weights))
 
-  for i in 2:num_hidden_layers
-    rng_param_init = seed_param_init_rng!(rng, param_init, random_seed; param_init_kwargs...)
-    nn = Flux.Chain(nn...,Flux.Dense(nodes_per_hidden_layer[i],nodes_per_hidden_layer[i+1],σ_per_layer[i+1],bias=layer_wise_bias[i], init=rng_param_init))
+  for i in 1:num_hidden_layers-1
+    init_weights = rng_param_init(rng, layer_wise_init_weights[i])
+
+    nn = Flux.Chain(nn..., Flux.Dense(nodes_per_hidden_layer[i], nodes_per_hidden_layer[i+1], σ_per_layer[i+1], bias=layer_wise_use_bias[i+1], init=init_weights))
   end
 
-  rng_param_init = seed_param_init_rng!(rng, param_init, random_seed; param_init_kwargs...)
+  init_weights = rng_param_init(rng, layer_wise_init_weights[end])
 
-  nn = Flux.Chain(nn...,Flux.Dense(nodes_per_hidden_layer[end],out_dim,σ_final, bias=layer_wise_bias[end], init=rng_param_init)) # identity activation by default
-  nn
+  nn = Flux.Chain(nn..., Flux.Dense(nodes_per_hidden_layer[end], out_dim, σ_final, bias=layer_wise_use_bias[end], init=init_weights))
+
+  ft(nn)
 end
 
 # end # module
