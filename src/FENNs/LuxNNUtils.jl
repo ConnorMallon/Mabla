@@ -6,7 +6,7 @@ using Lux
 using Random
 using ComponentArrays
 using FillArrays
-using Mabla.Helpers
+# using Mabla.Helpers
 
 abstract type LuxJLNN <: MablaType end
 
@@ -27,7 +27,12 @@ const LuxELM = LuxJLELM()
 In Lux `model` only holds the architecture information. Trainable parameters of
 the NN are in `ps` and the state of NN is reflected by `st`.
 """
-struct LuxNNBuildingBlocks{M,P,S,A} <: NNBuildingBlocks
+struct LuxNNBuildingBlocks{
+  M<:Lux.LuxCore.AbstractExplicitLayer,
+  P<:ComponentArray,
+  S,
+  A} <: NNBuildingBlocks
+
   model::M # this contains only architecture information
   ps::P # parameters stored as ComponentArray
   st::S # state of the NN
@@ -49,10 +54,14 @@ struct LuxNNBuildingBlocks{M,P,S,A} <: NNBuildingBlocks
   `AbstractExplicitLayer` includes `Parallel`
   """
   function LuxNNBuildingBlocks(
-    nnmodel::Lux.LuxCore.AbstractExplicitLayer,
-    rng::Random.AbstractRNG = Random.default_rng();
+    nnmodel::Lux.LuxCore.AbstractExplicitLayer;
+    rng::Random.AbstractRNG = Random.default_rng()
     random_seed::Int = -1,
     T::Type{<:AbstractFloat} = Float32)
+
+    if !(T == Float32 || T == Float64 || T == Float16) # could use Union above!
+      throw("Accepts only Float32, Float64 or Float16!")
+    end
 
     if random_seed != -1
       rng = Random.seed!(rng, random_seed)
@@ -64,7 +73,11 @@ struct LuxNNBuildingBlocks{M,P,S,A} <: NNBuildingBlocks
     in_dim = nnmodel.layers[1].in_dims
     out_dim = nnmodel.layers[end].out_dims
 
-    new(nnmodel, ps, st, ax, in_dim, out_dim)
+    M = typeof(nnmodel)
+    P = typeof(ps)
+    S = typeof(st)
+    A = typeof(ax)
+    new{M,P,S,A}(nnmodel, ps, st, ax, in_dim, out_dim)
   end
 end
 
@@ -126,7 +139,7 @@ function _buildLuxFFNN(
         init_bias=layer_wise_init_bias[end],
         use_bias=layer_wise_use_bias[end],
         allow_fast_activation=fast_act)
-    nn = Lux.Chain(l) # this will be Lux.Dense 
+    nn = Lux.Chain(l) # this will be Lux.Dense
 
     return nn
   end
@@ -159,7 +172,7 @@ function _buildLuxFFNN(
       nn = Lux.Chain(nn,l)
       # as Lux.Chain with single Dense doesn't return a Chain but just Dense
     else
-      Lux.Chain(nn.layers...,l)
+      nn = Lux.Chain(nn.layers...,l)
     end
   end
 
@@ -177,7 +190,7 @@ function _buildLuxFFNN(
     nn = Lux.Chain(nn,l)
     # as Lux.Chain with single Dense doesn't return a Chain but just Dense
   else
-    Lux.Chain(nn.layers...,l)
+    nn = Lux.Chain(nn.layers...,l)
   end
 
   return nn
