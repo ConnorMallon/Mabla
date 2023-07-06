@@ -566,15 +566,15 @@ function OptimizationResults(
 end
 
 function initial_x(res::OptimizationResults)
-  deepcopy(res.X[1])
+  deepcopy(res.history_x[1])
 end
 
 function minima(res::OptimizationResults)
-  res.history_loss[end]
+  res.history_f[end]
 end
 
 function minimizer(res::OptimizationResults)
-  deepcopy(res.X[end])
+  deepcopy(res.history_x[end])
 end
 
 """
