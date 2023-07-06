@@ -55,7 +55,7 @@ struct LuxNNBuildingBlocks{
   """
   function LuxNNBuildingBlocks(
     nnmodel::Lux.LuxCore.AbstractExplicitLayer;
-    rng::Random.AbstractRNG = Random.default_rng()
+    rng::Random.AbstractRNG = Random.default_rng(),
     random_seed::Int = -1,
     T::Type{<:AbstractFloat} = Float32)
 
