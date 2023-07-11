@@ -84,19 +84,19 @@ end
   ∂J_∂u_free_manu = K_free' * r⃗ + W_free' * e⃗
   ∂J_∂u_free_cdf = cdf_gradient(u -> J(p⃗_visc, p⃗_neum, p⃗_force, p⃗_diri, u), u⃗_free)
   @test ∂J_∂u_free_manu ≈ ∂J_∂u_free_auto
-  @test maximum(abs.(∂J_∂u_free_auto - ∂J_∂u_free_cdf)) < ϵ∇
+  @test norm(∂J_∂u_free_auto - ∂J_∂u_free_cdf, Inf) < ϵ∇
 
   ∂J_∂p_visc_cdf = cdf_gradient(p -> J(p, p⃗_neum, p⃗_force, p⃗_diri, u⃗_free), p⃗_visc)
-  @test maximum(abs.(∂J_∂p_visc_auto - ∂J_∂p_visc_cdf)) < ϵ∇
+  @test norm(∂J_∂p_visc_auto - ∂J_∂p_visc_cdf, Inf) < ϵ∇
 
   ∂J_∂p_neum_cdf = cdf_gradient(p -> J(p⃗_visc, p, p⃗_force, p⃗_diri, u⃗_free), p⃗_neum)
-  @test maximum(abs.(∂J_∂p_neum_auto - ∂J_∂p_neum_cdf)) < ϵ∇
+  @test norm(∂J_∂p_neum_auto - ∂J_∂p_neum_cdf, Inf) < ϵ∇
 
   ∂J_∂p_force_cdf = cdf_gradient(p -> J(p⃗_visc, p⃗_neum, p, p⃗_diri, u⃗_free), p⃗_force)
-  @test maximum(abs.(∂J_∂p_force_auto - ∂J_∂p_force_cdf)) < ϵ∇
+  @test norm(∂J_∂p_force_auto - ∂J_∂p_force_cdf, Inf) < ϵ∇
 
   ∂J_∂p_diri_cdf = cdf_gradient(p -> J(p⃗_visc, p⃗_neum, p⃗_force, p, u⃗_free), p⃗_diri)
-  @test maximum(abs.(∂J_∂p_diri_auto - ∂J_∂p_diri_cdf)) < ϵ∇
+  @test norm(∂J_∂p_diri_auto - ∂J_∂p_diri_cdf, Inf) < ϵ∇
 
   lf(f, v) = ∫(f * v)dΩ
   df = get_trial_fe_basis(Ph)
@@ -200,7 +200,7 @@ end
   (z1, (∂j1_∂x,)) = Zygote.withgradient(j1, x₀)
   (z2, (∂j2_∂x,)) = Zygote.withgradient(j2, x₀)
   @test abs(z1 - z2) < ϵδ
-  @test maximum(abs, ∂j1_∂x - ∂j2_∂x) < ϵδ
+  @test norm(∂j1_∂x - ∂j2_∂x, Inf) < ϵδ
 
   ## randomly generated dense matrix
   Random.seed!(1)
@@ -221,7 +221,7 @@ end
   (z3, (∂j3_∂x,)) = Zygote.withgradient(j3, x₀)
   (z4, (∂j4_∂x,)) = Zygote.withgradient(j4, x₀)
   @test abs(z3 - z4) < ϵδ
-  @test maximum(abs, ∂j3_∂x - ∂j4_∂x) < ϵδ
+  @test norm(∂j3_∂x - ∂j4_∂x, Inf) < ϵδ
 end
 
 @testset "it should be able to take gradient wrt neural network parameters" begin
@@ -233,7 +233,7 @@ end
 
   grad_j_θ = Zygote.gradient(j, θ0)[1]
   cdf_grad_j_θ = cdf_gradient(j, θ0, 1e-5)
-  @test maximum(abs.(grad_j_θ - cdf_grad_j_θ)) < ϵ∇
+  @test norm(grad_j_θ - cdf_grad_j_θ, Inf) < ϵ∇
 
   x_to_val(x) = u_nn(θ0)([x.data...])[1]
   @test interpolate(x_to_val, V0).free_values ≈ interpolator(θ0)

@@ -1,8 +1,19 @@
+"""
+A cache that stores ingredients for computing the adjoint.
+
+# Fields
+- p̄: the gradient of the loss `j` with respect to the parameters `p`.
+- p: the parameters `p`, for neural networks, `p` is a `Zygote.Params` object.
+- f: call `f()` to evaluate the forward computation.
+- ȳ: the adjoint from previous chain, for neural network, this is a `Matrix`.
+- D: the transformation matrix that converts local DoFs to own DoFs.
+"""
 struct AdjointCache{T}
   p̄::Vector{T}
   p::Union{Zygote.Params,Vector{T}}
   f::Function
   ȳ::Matrix{T}
+  D::AbstractMatrix{Bool}
 end
 
 
@@ -162,8 +173,8 @@ function ChainRulesCore.rrule(interpolator::MultiFieldParamFuncFEInterpolator,
     for i in eachindex(interpolators)
       dofs_cache[i] .= v̄als[dofidx_ranges[i]]
       params_cache[i] .= p[paramidx_ranges[i]]
-      _, pullback = ChainRulesCore.rrule(interpolators[i], params_cache[i])
-      p̄[paramidx_ranges[i]] .= pullback(dofs_cache[i])[2]
+      _, back = ChainRulesCore.rrule(interpolators[i], params_cache[i])
+      p̄[paramidx_ranges[i]] .= back(dofs_cache[i])[2]
     end
     _interpolator_tangent(false), p̄
   end
@@ -336,12 +347,12 @@ function _init_adjoint_cache(X, p_x_to_val, p0)
     nn = p_x_to_val(p0)
     p = Flux.params(nn)
     f() = nn(X)
-    return AdjointCache{T}(similar(p0), p, f, similar(f()))
+    return AdjointCache{T}(similar(p0), p, f, f(), zeros(Bool, (0, 0)))
   end
   x = X[:, 1]
   y = p_x_to_val(p0, x)
   change(v) = length(y) == 1 ? adjoint(v) : reduce(hcat, v)
-  AdjointCache{T}(similar(p0), zeros(T, 0), change, zeros(T, (0, 0)))
+  AdjointCache{T}(similar(p0), T[], change, zeros(T, (0, 0)), zeros(Bool, (0, 0)))
 end
 
 function _compute_neural_network_pullback(interpolator, p)
@@ -358,15 +369,16 @@ function _compute_neural_network_pullback(interpolator, p)
 end
 
 function _compute_function_pullback(interpolator, p)
-  function p_to_val(p)
-    x_to_val(x) = interpolator.p_x_to_val(p, x)
-    interpolator.adjoint_cache.f(map(x_to_val, eachslice(interpolator.node_coords, dims=2)))
-  end
+  cache, X = interpolator.adjoint_cache, interpolator.node_coords
 
   function p_to_y_pullback(ȳ)
-    J = ForwardDiff.jacobian(p_to_val, p)
-    mul!(interpolator.adjoint_cache.p̄, J', ȳ)
-    _interpolator_tangent(), interpolator.adjoint_cache.p̄
+    function p_to_j(p)
+      x_to_val(x) = interpolator.p_x_to_val(p, x)
+      y = cache.f(map(x_to_val, eachslice(X, dims=2)))
+      y ⋅ ȳ
+    end
+
+    _interpolator_tangent(), ForwardDiff.gradient(p_to_j, p)
   end
   interpolator(p), p_to_y_pullback
 end
