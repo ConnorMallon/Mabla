@@ -110,7 +110,7 @@ function ChainRulesCore.rrule(cal::ResidualCalculator, ps...)
   cal(ps...)  # phs and r are updated here
 
   function ps_to_r_pullback(r̄)
-    update_free_dof_values!(r̄h, r̄, phs[end])  # uh must be the last element of phs
+    update_free_dof_values!(r̄h, r̄, true)  # uh must be the last element of phs
     for (i, space) in enumerate(spaces)
       p̄hi = cal.grad_forms[i](phs, get_fe_basis(space), r̄h)
       if isdefined(p̄s, i)
@@ -146,15 +146,15 @@ function ChainRulesCore.rrule(cal::ResidualCalculator{ForwardAffineResidualCalcu
   r, u_to_r_pullback
 end
 
-function update_free_dof_values!(v̄h::FEFunction, v̄::AbstractVector, vh=nothing)
-  copy!(get_free_dof_values(v̄h), v̄)
+function update_free_dof_values!(vh::FEFunction, v::AbstractVector, change=false)
+  copy!(get_free_dof_values(vh), v)
 end
 
 function _build_cache(res_form, assem_space, interpol_spaces)
   phs = Tuple(zero(space) for space in interpol_spaces)
   rh = res_form(phs, get_fe_basis(assem_space))
   r = assemble_vector(rh, assem_space)
-  r̄h = FEFunction(assem_space, similar(r))
+  r̄h = zero(assem_space)
   p̄s = Vector{AbstractVector{eltype(r)}}(undef, length(phs))
   (phs, r, r̄h, p̄s)
 end
