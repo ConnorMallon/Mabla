@@ -67,7 +67,7 @@ function ResidualCalculator(
     interpolation_spaces,
     residual_form,
     grad_forms,
-    _build_cache(assembly_space, interpolation_spaces))
+    _build_cache(residual_form, assembly_space, interpolation_spaces))
 end
 
 function ForwardAffineResidualCalculator(
@@ -111,11 +111,13 @@ function ChainRulesCore.rrule(cal::ResidualCalculator, ps...)
 
   function ps_to_r_pullback(r̄)
     get_free_dof_values(r̄h) .= r̄
-    for i in eachindex(phs)
-      assemble_vector!(
-        cal.grad_forms[i](phs, get_fe_basis(spaces[i]), r̄h),
-        p̄s[i],
-        spaces[i])
+    for (i, space) in enumerate(spaces)
+      p̄hi = cal.grad_forms[i](phs, get_fe_basis(space), r̄h)
+      if isdefined(p̄s, i)
+        assemble_vector!(p̄hi, p̄s[i], space)
+      else
+        p̄s[i] = assemble_vector(p̄hi, space)
+      end
     end
     _calculator_tangent(), p̄s...
   end
@@ -145,11 +147,12 @@ function ChainRulesCore.rrule(cal::ResidualCalculator{ForwardAffineResidualCalcu
 end
 
 
-function _build_cache(assem_space, interpol_spaces)
+function _build_cache(res_form, assem_space, interpol_spaces)
   phs = Tuple(zero(space) for space in interpol_spaces)
-  r̄h = zero(assem_space)
-  r = zero_free_values(assem_space)
-  p̄s = Tuple(zero_free_values(space) for space in interpol_spaces)
+  rh = res_form(phs, get_fe_basis(assem_space))
+  r = assemble_vector(rh, assem_space)
+  r̄h = FEFunction(assem_space, similar(r))
+  p̄s = Vector{AbstractVector{eltype(r)}}(undef, length(phs))
   (phs, r, r̄h, p̄s)
 end
 
