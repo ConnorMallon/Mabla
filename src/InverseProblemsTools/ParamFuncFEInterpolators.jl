@@ -36,26 +36,34 @@ FE function.
 """
 struct SingleFieldParamFuncFEInterpolator{R<:ReferenceFEName,T<:Real} <: ParamFuncFEInterpolator
   interpolation_space::FESpace
-  ref_fe_name::ReferenceFEName
+  ref_fe_name::R
   p_x_to_val::Union{Restructure,Function}
   node_coords::Matrix{T}
   moments::SparseMatrixCSC{T,Int32}
   adjoint_cache::Union{AdjointCache{T},Nothing}
 end
 
-function SingleFieldParamFuncFEInterpolator(fe_space::FESpace, ref_fe_name::Lagrangian,
-  p_x_to_val, p0)
-  R, T = typeof(ref_fe_name), eltype(p0)
+function SingleFieldParamFuncFEInterpolator(
+  fe_space::FESpace,
+  ref_fe_name::Lagrangian,
+  p_x_to_val,
+  p0)
+
   node_coords = _gather_node_coords(fe_space)
+  R, T = typeof(ref_fe_name), eltype(node_coords)
   moments = spzeros(T, Int32, 0, 0)
   cache = _init_adjoint_cache(node_coords, p_x_to_val, p0)
   SingleFieldParamFuncFEInterpolator{R,T}(fe_space, ref_fe_name, p_x_to_val, node_coords, moments, cache)
 end
 
-function SingleFieldParamFuncFEInterpolator(fe_space::FESpace, ref_fe_name::Union{RaviartThomas,Nedelec},
-  p_x_to_val, p0)
-  R, T = typeof(ref_fe_name), eltype(p0)
+function SingleFieldParamFuncFEInterpolator(
+  fe_space::FESpace,
+  ref_fe_name::Union{RaviartThomas,Nedelec},
+  p_x_to_val,
+  p0)
+
   node_coords, moments = _gather_quad_node_coords_and_moments(fe_space)
+  R, T = typeof(ref_fe_name), eltype(node_coords)
   cache = _init_adjoint_cache(node_coords, p_x_to_val, p0)
   SingleFieldParamFuncFEInterpolator{R,T}(fe_space, ref_fe_name, p_x_to_val, node_coords, moments, cache)
 end
@@ -67,19 +75,22 @@ Interpolate the parametrized function, and return the free DoF values.
 # Arguments
 - p: A vector of parameters.
 """
-function (interpolator::SingleFieldParamFuncFEInterpolator{R,T1})(p::AbstractVector{T2}) where {
-  R<:Lagrangian,T1<:Real,T2<:Real}
+function (interpolator::SingleFieldParamFuncFEInterpolator{R,T1})(
+  p::AbstractVector{T2}) where {R<:Lagrangian,T1<:Real,T2<:Real}
+
   _whole_mode_eval(interpolator, p)
 end
 
-function (interpolator::SingleFieldParamFuncFEInterpolator{R,T1})(p::AbstractVector{T2}) where {
-  R<:Union{RaviartThomas,Nedelec},T1<:Real,T2<:Real}
+function (interpolator::SingleFieldParamFuncFEInterpolator{R,T1})(
+  p::AbstractVector{T2}) where {R<:Union{RaviartThomas,Nedelec},T1<:Real,T2<:Real}
+
   y = _whole_mode_eval(interpolator, p)
   interpolator.moments * y
 end
 
 function ChainRulesCore.rrule(interpolator::SingleFieldParamFuncFEInterpolator{R,T1},
   p::AbstractVector{T2}) where {R<:Lagrangian,T1<:Real,T2<:Real}
+
   if isa(interpolator.p_x_to_val, Restructure)
     return _compute_neural_network_pullback(interpolator, p)
   end
@@ -88,6 +99,7 @@ end
 
 function ChainRulesCore.rrule(interpolator::SingleFieldParamFuncFEInterpolator{R,T1},
   p::AbstractVector{T2}) where {R<:Union{RaviartThomas,Nedelec},T1<:Real,T2<:Real}
+
   if isa(interpolator.p_x_to_val, Restructure)
     y, back = _compute_neural_network_pullback(interpolator, p)
   else
@@ -146,7 +158,9 @@ function MultiFieldParamFuncFEInterpolator(fe_space::MultiFieldFESpace,
     dofidx_ranges, dofs_cache, paramidx_ranges, params_cache)
 end
 
-function (interpolator::MultiFieldParamFuncFEInterpolator{ConsecutiveMultiFieldStyle,PT})(p::AbstractVector{T}) where {PT<:Real,T<:Real}
+function (interpolator::MultiFieldParamFuncFEInterpolator{ConsecutiveMultiFieldStyle,PT})(
+  p::AbstractVector{T}) where {PT<:Real,T<:Real}
+
   dofidx_ranges, paramidx_ranges = interpolator.dofidx_ranges, interpolator.paramidx_ranges
   interpolators, params_cache = interpolator.interpolators, interpolator.params_cache
   v = Vector{T}(undef, num_free_dofs(interpolator.interpolation_space))
@@ -157,7 +171,9 @@ function (interpolator::MultiFieldParamFuncFEInterpolator{ConsecutiveMultiFieldS
   v
 end
 
-function (interpolator::MultiFieldParamFuncFEInterpolator{StridedMultiFieldStyle,PT})(p::AbstractVector{T}) where {PT<:Real,T<:Real}
+function (interpolator::MultiFieldParamFuncFEInterpolator{StridedMultiFieldStyle,PT})(
+  p::AbstractVector{T}) where {PT<:Real,T<:Real}
+
   @notimplemented "Interpolation in StridedMultiFieldStyle FE spaces is not implemented."
 end
 
@@ -209,12 +225,16 @@ function CompositeParamFuncFEInterpolator(interpolator::SingleFieldParamFuncFEIn
   CompositeParamFuncFEInterpolator{T}(interpolator, Φ, DΦ, v, v̄)
 end
 
-function (ci::CompositeParamFuncFEInterpolator{T1})(p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
+function (ci::CompositeParamFuncFEInterpolator{T1})(
+  p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
+
   mul!(ci.v, ci.DΦ, ci.interpolator(p))
   ci.v
 end
 
-function ChainRulesCore.rrule(ci::CompositeParamFuncFEInterpolator{T1}, p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
+function ChainRulesCore.rrule(ci::CompositeParamFuncFEInterpolator{T1},
+  p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
+
   iy, back = ChainRulesCore.rrule(ci.interpolator, p)
   mul!(ci.v, ci.DΦ, iy)
 
@@ -400,4 +420,46 @@ function _interpolator_tangent(single=true)
       paramidx_ranges=NoTangent()
     )
   end
+end
+
+
+# Override some copy functions in Zygote, for performance reasons.
+function copy!(ps::Zygote.Params, x::AbstractVector)
+  # @assert length(x) == sum(length, ps)
+  i = 1
+  for p in ps
+    copyto!(p, 1, x, i, length(p))
+    i += length(p)
+  end
+  ps
+end
+
+function copy!(x::AbstractVector, ps::Zygote.Params)
+  # @assert length(x) == sum(length, ps)
+  i = 1
+  for p in ps
+    copyto!(x, i, p, 1, length(p))
+    i += length(p)
+  end
+  x
+end
+
+function copy!(gs::Zygote.Grads, x::AbstractVector)
+  # @assert length(x) == sum(length, gs.params)
+  i = 1
+  for p in gs.params
+    copyto!(gs[p], 1, x, i, length(p))
+    i += length(p)
+  end
+  gs
+end
+
+function copy!(x::AbstractVector, gs::Zygote.Grads)
+  # @assert length(x) == sum(length, gs.params)
+  i = 1
+  for p in gs.params
+    copyto!(x, i, gs[p], 1, length(p))
+    i += length(p)
+  end
+  x
 end

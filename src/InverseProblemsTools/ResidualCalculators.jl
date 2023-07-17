@@ -39,10 +39,8 @@ struct ResidualCalculator{
     residual_form,
     grad_forms::Tuple,
     cache) where {T<:ResidualCalculatorType}
-    A = typeof(assembly_space)
-    B = typeof(interpolation_spaces)
-    C = typeof(residual_form)
-    D = typeof(grad_forms)
+    A, B = typeof(assembly_space), typeof(interpolation_spaces)
+    C, D = typeof(residual_form), typeof(grad_forms)
     new{T,A,B,C,D}(assembly_space,
       interpolation_spaces,
       residual_form,
@@ -101,7 +99,7 @@ Compute the PDE residual vector.
 function (cal::ResidualCalculator)(ps...)
   phs, r, _ = cal.cache
   for i in eachindex(phs)
-    phs[i].free_values .= ps[i]
+    get_free_dof_values(phs[i]) .= ps[i]
   end
   rh = cal.residual_form(phs, get_fe_basis(cal.assembly_space))
   assemble_vector!(rh, r, cal.assembly_space)
@@ -112,9 +110,12 @@ function ChainRulesCore.rrule(cal::ResidualCalculator, ps...)
   cal(ps...)  # phs and r are updated here
 
   function ps_to_r_pullback(r̄)
-    r̄h.free_values .= r̄
+    get_free_dof_values(r̄h) .= r̄
     for i in eachindex(phs)
-      assemble_vector!(cal.grad_forms[i](phs, get_fe_basis(spaces[i]), r̄h), p̄s[i], spaces[i])
+      assemble_vector!(
+        cal.grad_forms[i](phs, get_fe_basis(spaces[i]), r̄h),
+        p̄s[i],
+        spaces[i])
     end
     _calculator_tangent(), p̄s...
   end
@@ -145,11 +146,10 @@ end
 
 
 function _build_cache(assem_space, interpol_spaces)
-  T = eltype(get_vector_type(assem_space))
-  phs = Tuple([FEFunction(space, zeros(T, num_free_dofs(space))) for space in interpol_spaces])
-  r̄h = FEFunction(assem_space, zeros(T, num_free_dofs(assem_space)))
-  r = zeros(T, num_free_dofs(assem_space))
-  p̄s = [zeros(T, num_free_dofs(space)) for space in interpol_spaces]
+  phs = Tuple(zero(space) for space in interpol_spaces)
+  r̄h = zero(assem_space)
+  r = zero_free_values(assem_space)
+  p̄s = Tuple(zero_free_values(space) for space in interpol_spaces)
   (phs, r, r̄h, p̄s)
 end
 
