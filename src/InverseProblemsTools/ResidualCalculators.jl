@@ -99,7 +99,7 @@ Compute the PDE residual vector.
 function (cal::ResidualCalculator)(ps...)
   phs, r, _ = cal.cache
   for i in eachindex(phs)
-    get_free_dof_values(phs[i]) .= ps[i]
+    update_free_dof_values!(phs[i], ps[i])
   end
   rh = cal.residual_form(phs, get_fe_basis(cal.assembly_space))
   assemble_vector!(rh, r, cal.assembly_space)
@@ -110,7 +110,7 @@ function ChainRulesCore.rrule(cal::ResidualCalculator, ps...)
   cal(ps...)  # phs and r are updated here
 
   function ps_to_r_pullback(r̄)
-    get_free_dof_values(r̄h) .= r̄
+    update_free_dof_values!(r̄h, r̄, phs[end])  # uh must be the last element of phs
     for (i, space) in enumerate(spaces)
       p̄hi = cal.grad_forms[i](phs, get_fe_basis(space), r̄h)
       if isdefined(p̄s, i)
@@ -146,6 +146,9 @@ function ChainRulesCore.rrule(cal::ResidualCalculator{ForwardAffineResidualCalcu
   r, u_to_r_pullback
 end
 
+function update_free_dof_values!(v̄h::FEFunction, v̄::AbstractVector, vh=nothing)
+  copy!(get_free_dof_values(v̄h), v̄)
+end
 
 function _build_cache(res_form, assem_space, interpol_spaces)
   phs = Tuple(zero(space) for space in interpol_spaces)

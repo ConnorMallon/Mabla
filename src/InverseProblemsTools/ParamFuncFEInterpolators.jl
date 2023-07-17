@@ -424,7 +424,7 @@ end
 
 
 # Override some copy functions in Zygote, for performance reasons.
-function copy!(ps::Zygote.Params, x::AbstractVector)
+function Base.copy!(ps::Zygote.Params, x::AbstractVector)
   # @assert length(x) == sum(length, ps)
   i = 1
   for p in ps
@@ -434,7 +434,7 @@ function copy!(ps::Zygote.Params, x::AbstractVector)
   ps
 end
 
-function copy!(x::AbstractVector, ps::Zygote.Params)
+function Base.copy!(x::AbstractVector, ps::Zygote.Params)
   # @assert length(x) == sum(length, ps)
   i = 1
   for p in ps
@@ -444,7 +444,7 @@ function copy!(x::AbstractVector, ps::Zygote.Params)
   x
 end
 
-function copy!(gs::Zygote.Grads, x::AbstractVector)
+function Base.copy!(gs::Zygote.Grads, x::AbstractVector)
   # @assert length(x) == sum(length, gs.params)
   i = 1
   for p in gs.params
@@ -454,7 +454,7 @@ function copy!(gs::Zygote.Grads, x::AbstractVector)
   gs
 end
 
-function copy!(x::AbstractVector, gs::Zygote.Grads)
+function Base.copy!(x::AbstractVector, gs::Zygote.Grads)
   # @assert length(x) == sum(length, gs.params)
   i = 1
   for p in gs.params
