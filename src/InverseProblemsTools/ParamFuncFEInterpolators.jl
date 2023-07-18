@@ -4,16 +4,18 @@ A cache that stores ingredients for computing the adjoint.
 # Fields
 - p̄: the gradient of the loss `j` with respect to the parameters `p`.
 - p: the parameters `p`, for neural networks, `p` is a `Zygote.Params` object.
-- f: call `f()` to evaluate the forward computation.
+- f: the function to compute the DoF values.
 - ȳ: the adjoint from previous chain, for neural network, this is a `Matrix`.
-- D: the transformation matrix that converts local DoFs to own DoFs.
+- y: the preallocated vector for storing the DoF values.
+- d: the indices for own DoF and ghost DoF values.
 """
 struct AdjointCache{T}
   p̄::Vector{T}
   p::Union{Zygote.Params,Vector{T}}
-  f::Function
+  f
   ȳ::Matrix{T}
-  D::AbstractMatrix{Bool}
+  y::Vector{T}
+  d
 end
 
 
@@ -32,7 +34,7 @@ FE function.
               the second argument being the spatial variable.
 - node_coords: Node coordinates of the interpolation space.
 - moments: Moment matrix stored in a sparse matrix (does not apply to Lagrangian elements).
-- adjoint_cache: Preallocated cache for computing the adjoint.
+- cache: Preallocated cache for computing the adjoint.
 """
 struct SingleFieldParamFuncFEInterpolator{R<:ReferenceFEName,T<:Real} <: ParamFuncFEInterpolator
   interpolation_space::FESpace
@@ -40,7 +42,7 @@ struct SingleFieldParamFuncFEInterpolator{R<:ReferenceFEName,T<:Real} <: ParamFu
   p_x_to_val::Union{Restructure,Function}
   node_coords::Matrix{T}
   moments::SparseMatrixCSC{T,Int32}
-  adjoint_cache::Union{AdjointCache{T},Nothing}
+  cache::AdjointCache{T}
 end
 
 function SingleFieldParamFuncFEInterpolator(
@@ -148,7 +150,7 @@ function MultiFieldParamFuncFEInterpolator(fe_space::MultiFieldFESpace,
     dofidx += ndof
     dofs_cache[i] = Vector{PT}(undef, ndof)
 
-    nparam = length(interpolators[i].adjoint_cache.p̄)
+    nparam = length(interpolators[i].cache.p̄)
     paramidx_ranges[i] = Int32(paramidx):Int32(paramidx + nparam - 1)
     paramidx += nparam
     params_cache[i] = Vector{PT}(undef, nparam)
@@ -351,45 +353,45 @@ end
 function _whole_mode_eval(interpolator, p)
   p_x_to_val = interpolator.p_x_to_val
   if isa(p_x_to_val, Restructure)
-    copy!(interpolator.adjoint_cache.p, p)
-    y = interpolator.adjoint_cache.f()
+    copy!(interpolator.cache.p, p)
+    y = interpolator.cache.f()
   else
     X = interpolator.node_coords
     x_to_val(x) = interpolator.p_x_to_val(p, x)
-    y = interpolator.adjoint_cache.f(map(x_to_val, eachslice(X, dims=2)))
+    y = interpolator.cache.f(map(x_to_val, eachslice(X, dims=2)))
   end
   vec(y)
 end
 
 function _init_adjoint_cache(X, p_x_to_val, p0)
-  T = eltype(p0)
+  T = eltype(X)
   if isa(p_x_to_val, Restructure)
     nn = p_x_to_val(p0)
     p = Flux.params(nn)
     f() = nn(X)
-    return AdjointCache{T}(similar(p0), p, f, f(), zeros(Bool, (0, 0)))
+    return AdjointCache{T}(similar(p0), p, f, f(), T[], nothing)
   end
   x = X[:, 1]
   y = p_x_to_val(p0, x)
   change(v) = length(y) == 1 ? adjoint(v) : reduce(hcat, v)
-  AdjointCache{T}(similar(p0), T[], change, zeros(T, (0, 0)), zeros(Bool, (0, 0)))
+  AdjointCache{T}(similar(p0), similar(p0), change, zeros(T, (0, 0)), T[], nothing)
 end
 
 function _compute_neural_network_pullback(interpolator, p)
-  copy!(interpolator.adjoint_cache.p, p)
-  y, back = Zygote.pullback(interpolator.adjoint_cache.f, interpolator.adjoint_cache.p)
+  copy!(interpolator.cache.p, p)
+  y, back = Zygote.pullback(interpolator.cache.f, interpolator.cache.p)
 
   function p_to_y_pullback(ȳ)
-    copyto!(interpolator.adjoint_cache.ȳ, ȳ)
-    copy!(interpolator.adjoint_cache.p̄, back(interpolator.adjoint_cache.ȳ))
-    _interpolator_tangent(), interpolator.adjoint_cache.p̄
+    copyto!(interpolator.cache.ȳ, ȳ)
+    copy!(interpolator.cache.p̄, back(interpolator.cache.ȳ))
+    _interpolator_tangent(), interpolator.cache.p̄
   end
 
   vec(y), p_to_y_pullback
 end
 
 function _compute_function_pullback(interpolator, p)
-  cache, X = interpolator.adjoint_cache, interpolator.node_coords
+  cache, X = interpolator.cache, interpolator.node_coords
 
   function p_to_y_pullback(ȳ)
     function p_to_j(p)
@@ -411,7 +413,7 @@ function _interpolator_tangent(single=true)
       p_x_to_val=NoTangent(),
       node_coords=NoTangent(),
       moments=NoTangent(),
-      adjoint_cache=NoTangent())
+      cache=NoTangent())
   else
     Tangent{MultiFieldParamFuncFEInterpolator}(;
       interpolation_space=NoTangent(),
