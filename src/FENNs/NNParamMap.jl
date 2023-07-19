@@ -1,44 +1,48 @@
 using Gridap.Arrays
 # using Mabla.FluxNNUtils
 
-abstract type NNParamMap{T,V} <: Gridap.Arrays.Map end
+"""
+Signifies the model that has parameters which are trainable, and
+when particular parameters are passed returns a field i.e. something that
+is evaluatable at the data objects (points)
 
-struct FluxNNParamMap{T,V,D<:Optimisers.Restructure} <: NNParamMap{T,V}
-  dsnn::D
+MTS ((Mutating Trainable State))- Boolean to signify if the trainable state is
+mutating, this can happen, for example if the network network has some dropout
+layers
+"""
+abstract type TrainableModel{MTS,M,P,T} <: Gridap.Arrays.Map end
+
+"""
+  NNParamMap denotes a TrainableModel based on neural network
+
+  MTS (Mutating Trainable State) - a Bool which signifies if the Trainable
+    State is mutating, ex. dropout
+  T - is the floating point type of the values in the parameter array
+  V - type of the parameter array (usually a subtype of AbstractArray)
+"""
+abstract type NNParamMap{MTS,M,P,T} <: TrainableModel{MTS,M,P,T} end
+
+struct FluxNNParamMap{MTS,M<:Union{Flux.Chain,Flux.Parallel},P,T
+  } <: NNParamMap{MTS,M,P,T}
+
+  model::Optimisers.Restructure{M}
   in_dim::Int
   out_dim::Int
   nfree::Int
-end
 
-"""
-  nn should be a Flux Dense Chain i.e. fully connected MLP neural network
-"""
-function FluxNNParamMap(nn::F) where F<:Flux.Chain
-  pair = FluxNNBuildingBlocks(nn)
-  T = eltype(pair.ps) # origin ftype of the nn
-  V = typeof(pair.ps)
-  D = typeof(pair.model)
-  nfree = length(pair.ps)
-
-  if nn.layers[1] isa PolynomialFeatures
-    in_dim = nn.layers[1].n
-  else
-    in_dim = size(nn.layers[1].weight,2)
+  function FluxNNParamMap(b::FluxNNBuildingBlocks{MTS,M,P,T}) where {MTS,M,P,T}
+    new{MTS,M,P,T}(b.model, b.in_dim, b.out_dim, b.model.length)
   end
-  out_dim = size(nn.layers[end].bias,1)
-
-  FluxNNParamMap{T,V,D}(pair.model,in_dim,out_dim,nfree)
 end
 
-NNParamMap(nn::F) where F<:Flux.Chain = FluxNNParamMap(nn)
-
-function NNParamMap(pair::FluxNNBuildingBlocks)
-  T = eltype(pair.ps) # origin ftype of the nn
-  V = typeof(pair.ps)
-  D = typeof(pair.model)
-  nfree = num_free_dofs(pair.model)
-  FluxNNParamMap{T,V,D}(pair.model,pair.in_dim,pair.out_dim,nfree)
+function FluxNNParamMap(nn::F) where F<:Union{Flux.Chain, Flux.Parallel}
+  blocks = FluxNNBuildingBlocks(nn)
+  FluxNNParamMap(blocks)
 end
+
+NNParamMap(nn::F) where F<:Union{Flux.Chain,Flux.Parallel} = FluxNNParamMap(nn)
+
+NNParamMap(b::FluxNNBuildingBlocks) = FluxNNParamMap(b)
 
 Gridap.FESpaces.num_free_dofs(model::Optimisers.Restructure) = model.length
 
@@ -57,8 +61,9 @@ function (a::FluxNNParamMap)(θ::AbstractVector{T}) where {T<:Number}
   nnfield
 end
 
+# Flux has automatic state update inside the Flux NN
 function (a::FluxNNParamMap)(θ::AbstractVector{T}, x::Point) where T<:Number
-  nn = a.dsnn(θ)
+  nn = a.model(θ)
   nn(get_array(x))
 end
 
@@ -69,24 +74,32 @@ As a first implementation, we assume that the state of the NN is fixed,
 for example, there are no dropouts which alter the state.
 """
 struct LuxNNParamMap{
-  T,V,M<:Lux.LuxCore.AbstractExplicitLayer,S,A} <: NNParamMap{T,V}
+  MTS,T,P,M<:Lux.LuxCore.AbstractExplicitLayer,S,A} <: NNParamMap{MTS,M,T,P}
 
-  nnmodel::M
+  model::M
   st::S
-  ax::A
+  ax::A # structure information of `ps` to reshape a flat vector
   in_dim::Int
   out_dim::Int
   nfree::Int
 end
 
-function LuxNNParamMap(m::LuxNNBuildingBlocks)
-  T = eltype(m.ps)
-  V = typeof(m.ps)
-  M = typeof(m.model)
-  S = typeof(m.st)
-  A = typeof(m.ax)
-  nfree = length(m.ps) # Lux.parameterlength(m.model)
-  LuxNNParamMap{T,V,M,S,A}(m.model, m.st, m.ax, m.in_dim, m.out_dim, nfree)
+function LuxNNParamMap(m::LuxNNBuildingBlocks{MTS,M,P,S,T}) where {MTS,M,P,S,T}
+  if MTS isa Val{true}()
+    st_ = Ref(m.st)
+    S_ = typeof(st_)
+  elseif MTS isa Val{false}()
+    st_ = st
+    S_ = typeof(st)
+  else
+    throw(error("`MTS` type parameter should be either `Val{true}()` or `Val{false}()`"))
+  end
+
+  ax = getaxes(ps)
+  A = typeof(ax)
+
+  nfree = Lux.parameterlength(m.model) # length(m.ps)
+  LuxNNParamMap{MTS,T,P,M,S_,A}(m.model, st_, m.ax, m.in_dim, m.out_dim, nfree)
 end
 
 NNParamMap(m::LuxNNBuildingBlocks) = LuxNNParamMap(m)
@@ -94,8 +107,8 @@ NNParamMap(m::LuxNNBuildingBlocks) = LuxNNParamMap(m)
 function LuxNNParamMap(
   nnmodel::Lux.LuxCore.AbstractExplicitLayer,args...;kwargs...)
 
-  m = LuxNNBuildingBlocks(nnmodel,args...;kwargs...)
-  LuxNNParamMap(m)
+  blocks = LuxNNBuildingBlocks(nnmodel,args...;kwargs...)
+  LuxNNParamMap(blocks)
 end
 
 function NNParamMap(
@@ -113,25 +126,88 @@ function Gridap.Arrays.evaluate!(cache, a::LuxNNParamMap, θ::AbstractVector)
 end
 
 function (a::LuxNNParamMap)(θ::ComponentArray{T}) where {T<:Number}
-  nnfield = LuxNNField(a,θ)
+  nnfield = LuxNNField(a, θ)
   nnfield
 end
 
 # no check on θ compatibility with ps is done
 function (a::LuxNNParamMap)(θ::AbstractVector{T}) where {T<:Number}
-  θ_ = ComponentArray(θ,a.ax)
-  nnfield = LuxNNField(a,θ_)
+  θ_ = ComponentArray(θ, a.ax)
+  nnfield = LuxNNField(a, θ_)
   nnfield
 end
 
-function (a::LuxNNParamMap)(θ::ComponentArray{T}, x::Point) where T<:Number
-  y,_ = Lux.apply(a.nnmodel,get_array(x),θ,a.st)
+function (a::LuxNNParamMap)(θ::NamedTuple)
+  θ_ = ComponentArray(θ)
+  nnfield = LuxNNField(a, θ_)
+  nnfield
+end
+
+function (a::LuxNNParamMap{Val{false}()})(θ::ComponentArray{T}, x::Point) where T<:Number
+  y,_ = Lux.apply(a.model, get_array(x), θ, a.st) # state remains fixed
+  y
+end
+
+function (a::LuxNNParamMap{Val{true}()})(θ::ComponentArray{T}, x::Point) where T<:Number
+  y,st_ = Lux.apply(a.model, get_array(x), θ, a.st[])
+  a.st[] = st_ # updating the state, AD needs to ignore it
+  # possibly, ChainRulesCore.@ignore_derivatives a.st[] = st_
+  # which has to be acknowledged by ForwardDiff and ReverseDiff
   y
 end
 
 # no check on θ compatibility with ps is done
 function (a::LuxNNParamMap)(θ::AbstractVector{T}, x::Point) where T<:Number
   θ_ = ComponentArray(θ,a.ax)
-  y,_ = Lux.apply(a.nnmodel,get_array(x),θ_,a.st)
-  y
+  a(θ_,x)
+end
+
+# strategy is to recursively check if any key (haskey) is :training
+# and if it's value set to Val{true}, if yes, return true or else false.
+# have to check if a mutable state based NN evaluation can be handled
+# by a ReverseDiff with compilation.
+function _isluxstatemutating(st)
+  if haskey(st,:training) && (st[:training] isa Val{true})
+    return true
+  else
+    for value in values(st)
+      if hasmethod(keys, (typeof(value),)) && _isluxstatemutating(value)
+        return true
+      end
+    end
+  end
+  return false
+end
+
+function _isfluxstatemutating(nn)
+  for layer in Flux.trainable(nn)
+    if _isfluxstatemutating(layer)
+      return true
+    end
+  end
+  return false
+end
+
+function _isfluxstatemutating(layer::Tuple)
+  for sub_layer in layer
+    if sub_layer isa Flux.Dropout && sub_layer.active == true
+      return true
+    elseif _isfluxstatemutating(sub_layer)
+      return true
+    end
+  end
+  return false
+end
+
+# The functions below should be ignored by AD tools
+# probably a good way is to be ignored by ChainRulesCore and indicate to other
+# ADs that rules from ChainRulesCore has to be respected.
+# this anyways needs to be done to accommodate Wei's custom rrules 
+function update_state!(m::LuxNNParamMap{Val{true}()}, st::NamedTuple)
+  m.st[] = st
+end
+
+# since it is a Ref LuxNNParamMap st is also updated.
+function update_state!(m::LuxNNField{Val{true}()}, st::NamedTuple)
+  m.st[] = st
 end
