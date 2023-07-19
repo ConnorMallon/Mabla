@@ -7,13 +7,13 @@ A cache that stores ingredients for computing the adjoint.
 - f: the function to compute the DoF values.
 - ȳ: the adjoint from previous chain, for neural network, this is a `Matrix`.
 - y: the preallocated vector for storing the DoF values.
-- d: the indices for own DoF and ghost DoF values.
+- d: the indices for own and ghost DoFs.
 """
 struct AdjointCache{T}
   p̄::Vector{T}
   p::Union{Zygote.Params,Vector{T}}
   f
-  ȳ::Matrix{T}
+  ȳ::Array{T}
   y::Vector{T}
   d
 end
