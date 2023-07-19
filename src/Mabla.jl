@@ -31,6 +31,9 @@ include("FENNs/MonteCarloQuadratures.jl")
 export MonteCarloQuadrature
 export montecarlo
 
+include("FENNs/NNUtils.jl")
+export NNBuildingBlocks
+
 include("FENNs/FluxNNUtils.jl")
 export PolynomialFeatures
 export buildFFNN
@@ -51,7 +54,7 @@ export NNParamMap
 export FluxNNParamMap
 
 include("FENNs/GlobalNNSpaces.jl")
-export GenericGlobalRefNN
+export GenericGlobalRefNNModel
 export SingleFieldGlobalNNSpace
 
 include("FENNs/ReferenceNNEs.jl")
