@@ -26,59 +26,75 @@ const LuxELM = LuxJLELM()
 """
 In Lux `model` only holds the architecture information. Trainable parameters of
 the NN are in `ps` and the state of NN is reflected by `st`.
+
+MST is a Bool which signifies if the NN has a mutating trainable state
+
+Haven't tested Lux.jl with Polynomial features and hence doesn't work with
+PolynomialFeatures that we have, probably might not work out of the box.
+
+TODO: test and support with PolynomialFeatures
+
+Additionally to start with we do not worry about the state - `st`, i.e., we
+assume it remains fixed when the model is used using `Lux.apply`.
+
+This function is the way to initialize a Lux neural network!
+
+`AbstractExplicitLayer` includes `Parallel`
 """
 struct LuxNNBuildingBlocks{
+  MST,
   M<:Lux.LuxCore.AbstractExplicitLayer,
   P<:ComponentArray,
-  S,
-  A} <: NNBuildingBlocks
+  S, # currently can be NamedTuple or its Ref 
+  T} <: NNBuildingBlocks{MST,M,P,T}
 
   model::M # this contains only architecture information
   ps::P # parameters stored as ComponentArray
   st::S # state of the NN
-  ax::A # structure information of `ps` to reshape a flat vector
   in_dim::Integer
   out_dim::Integer
 
-  """
-  Haven't tested Lux.jl with Polynomial features and hence doesn't work with
-  PolynomialFeatures that we have, probably might not work out of the box.
+  function LuxnNNBuildingBlocks(
+    nnmodel::M, ps::ComponentArray{T}, st::NamedTuple
+    ) where {M<:Lux.LuxCore.AbstractExplicitLayer,T}
 
-  TODO: test and support with PolynomialFeatures
-
-  Additionally to start with we do not worry about the state - `st`, i.e., we
-  assume it remains fixed when the model is used using `Lux.apply`.
-
-  This function is the way to initialize a Lux neural network!
-
-  `AbstractExplicitLayer` includes `Parallel`
-  """
-  function LuxNNBuildingBlocks(
-    nnmodel::Lux.LuxCore.AbstractExplicitLayer;
-    rng::Random.AbstractRNG = Random.default_rng(),
-    random_seed::Int = -1,
-    T::Type{<:AbstractFloat} = Float32)
-
-    if !(T == Float32 || T == Float64 || T == Float16) # could use Union above!
-      throw("Accepts only Float32, Float64 or Float16!")
-    end
-
-    if random_seed != -1
-      rng = Random.seed!(rng, random_seed)
-    end
-
-    _ps, st = Lux.setup(rng, nnmodel)
-    ps = T.(ComponentArray(_ps))
-    ax = getaxes(ps)
-    in_dim = nnmodel.layers[1].in_dims
-    out_dim = nnmodel.layers[end].out_dims
-
-    M = typeof(nnmodel)
     P = typeof(ps)
+
+    if _isluxstatemutating(st)
+      MTS = Val(true)
+    else
+      MTS = Val(false)
+    end
+
     S = typeof(st)
-    A = typeof(ax)
-    new{M,P,S,A}(nnmodel, ps, st, ax, in_dim, out_dim)
+
+    new{MTS,M,P,T,S}(nnmodel, ps, st, in_dim, out_dim)
   end
+end
+
+function LuxNNBuildingBlocks(
+  nnmodel, ps::NamedTuple, st, T::Type{<:AbstractFloat} = Float32)
+
+  if !(T == Float32 || T == Float64 || T == Float16) # could use Union above!
+    throw("Accepts only Float32, Float64 or Float16!")
+  end
+
+  ps_ = T.(ComponentArray(ps))
+  LuxNNBuildingBlocks(nnmodel, ps_, st)
+end
+
+function LuxNNBuildingBlocks(
+  nnmodel::Lux.LuxCore.AbstractExplicitLayer;
+  rng::Random.AbstractRNG = Random.default_rng(),
+  random_seed::Int = -1,
+  T::Type{<:AbstractFloat} = Float32)
+
+  if random_seed != -1
+    rng = Random.seed!(rng, random_seed)
+  end
+
+  ps, st = Lux.setup(rng, nnmodel)
+  LuxNNBuildingBlocks(nnmodel, ps, st, T = T)
 end
 
 function NNBuildingBlocks(
@@ -89,7 +105,7 @@ function NNBuildingBlocks(
   LuxNNBuildingBlocks(nnmodel, args...; kwargs...)
 end
 
-function get_params(nn::LuxNNBuildingBlocks{M,P})::P where {M,P}
+function get_params(nn::LuxNNBuildingBlocks{MTS,M,P})::P where {MTS,M,P}
   nn.ps
 end
 
