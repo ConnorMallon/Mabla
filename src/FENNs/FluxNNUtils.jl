@@ -4,6 +4,8 @@ using Gridap
 using Gridap.Helpers: @check
 using Flux
 using Random
+using NNlib
+using Optimisers
 # using Mabla.Helpers
 
 abstract type FluxJLNN <: MablaType end
@@ -20,20 +22,7 @@ Extreme Learning Machine or Random Neural Network constructed using Flux.jl
 struct FluxJLELM <: FluxJLNN end
 const FluxELM = FluxJLELM()
 
-# This is to have reproducible results with random seed
-# we need a constructor for initialization based on the RNG seed
-# this probably requires like an argument in buildMLP and _buildFluxNN
-# the task is to propagate these inside the Flux construction
-# There are 2 cases here:
-#   1. we have an arg/kwarg for init = glorot_uniform etc and rng of choice
-#   2. we need to have an option to create a these rng params separated from
-#      the construction of the NN, possibly by getting architecture info from
-#      Flux.params of the reference neural network. Although for experiments
-#      this is not the way to go as we need to store the whole NNSpace info.
-# option 2 is definitely more involved than option 1 to implement.
-
 # we also need to have similar methods for ELMs or Random Neural Network
-
 
 """
   Wrapper around the neural network to evaluate at a Gridap Point and
@@ -50,62 +39,40 @@ end
 
 export ScalarValuedNNFunction
 
-"""
-  We want this to construct the priors - parameters and and an alias for a NN
-  architecture, which when given parameters returns a NN. (the basis of an
-  instance of a NN)
+# Could probably have a method that reinitializes the Flux NN given rng, seed
+# for this we can have a method dsnn(rng,seed), but Flux NN doesn't store
+# the init information of weights, but Lux NN does
 
-  Currently we use flattened params, which is required for easy communication
-  with Optim.jl, ReverseDiff.jl and ForwardDiff.jl.
+# or we can have a Flux NN structure and when provided with params its
+# constructs the FluxNN and destructures, but its hard to support other layers
 
-  This we want to this to be generic for a NN from any package, as thinking in
-  terms of changing parameters over training, our architecture is most cases
-  remains constant, so these two are separate entities which when together
-  represent a particular instance of MLP with the given parameters.
-
-  Probably we need to have an option of how to give us the params - in a native
-  fashion or flattened form or any other required form - a kwarg, for now we
-  have only flattened params.
-
-  This has to be moved to NNUtils.jl, once we also LuxNNUtils.jl
-"""
-
-abstract type NNBuildingBlocks <: MablaType end
-
-struct FluxNNBuildingBlocks{D,V} <: NNBuildingBlocks
-  model::D # the dsnn
-  ps::V # the flattened params
+struct FluxNNBuildingBlocks{MST,M,P,T} <: NNBuildingBlocks{MST,M,P,T}
+  model::Optimisers.Restructure{M} # the dsnn
+  ps::P # the flattened params
   in_dim::Integer
   out_dim::Integer
-end
 
-function FluxNNBuildingBlocks(nn::F) where {F<:Union{Flux.Chain,Flux.Parallel}}
-  θ, dsnn = Flux.destructure(nn)
-  if nn.layers[1] isa PolynomialFeatures
-    in_dim = nn.layers[1].n
-  else
-    in_dim = size(nn.layers[1].weight, 2)
+  function FluxNNBuildingBlocks(nn::M) where M<:Union{Flux.Chain,Flux.Parallel}
+    ps, dsnn = Flux.destructure(nn)
+    nn = dsnn.model
+    P = typeof(ps)
+    T = eltype(ps)
+
+    if nn.layers[1] isa PolynomialFeatures
+      in_dim = nn.layers[1].n
+    else
+      in_dim = size(nn.layers[1].weight, 2)
+    end
+    out_dim = size(nn.layers[end].bias, 1)
+
+    if _isfluxstatemutating(nn)
+      MTS = Val(true)
+    else
+      MTS = Val(false)
+    end
+
+    new{MTS,M,P,T}(dsnn, ps, in_dim, out_dim)
   end
-  out_dim = size(nn.layers[end].bias, 1)
-  FluxNNBuildingBlocks(dsnn, θ, in_dim, out_dim)
-end
-
-function FluxNNBuildingBlocks(
-  nn::F, θ::AbstractArray) where {F<:Union{Flux.Chain,Flux.Parallel}}
-  _, dsnn = Flux.destructure(nn)
-  if nn.layers[1] isa PolynomialFeatures
-    in_dim = nn.layers[1].n
-  else
-    in_dim = size(nn.layers[1].weight, 2)
-  end
-  out_dim = size(nn.layers[end].bias, 1)
-  FluxNNBuildingBlocks(dsnn, θ, in_dim, out_dim)
-end
-
-
-function NNBuildingBlocks(
-  nn::F, args...; kwargs...) where {F<:Union{Flux.Chain,Flux.Parallel}}
-  FluxNNBuildingBlocks(nn, args...; kwargs...)
 end
 
 """
@@ -113,17 +80,11 @@ The get_params returns the parameters of the pair. This has the safety
 issue of modifying the parameter, but can be seen as flexibility as well.
 use deep_copy over this function to ensure safety!
 """
-function get_params(nn::FluxNNBuildingBlocks{D,V})::V where {D,V}
+function get_params(nn::FluxNNBuildingBlocks{MST,M,P})::P where {MST,M,P}
   nn.ps
 end
 
-function NNBuildingBlocks(args...; kwargs...)
-  nn = buildFFNN(args...; kwargs...)
-  NNBuildingBlocks(nn)
-end
-
 export FluxNNBuildingBlocks
-export NNBuildingBlocks
 
 function buildFFNN(
   model::Gridap.Geometry.DiscreteModel,
@@ -184,10 +145,24 @@ function _buildFluxFFNN(
   out_dim::Int,
   σ_per_layer::AbstractVector{<:Function} = Fill(Flux.tanh, length(nodes_per_hidden_layer));
   layer_wise_init_weights::AbstractVector{<:Function} = Fill(Flux.glorot_uniform, length(nodes_per_hidden_layer) + 1),
+  layer_wise_init_bias = nothing,
   layer_wise_use_bias::AbstractVector{Bool} = Fill(true, length(nodes_per_hidden_layer) + 1),
+  fast_act::Bool=true, # applies to all layers
+  # even if set to false, Flux.jl internally replaces tanh with tanh_fast
+  # beyond the control of user!
   rng::Random.AbstractRNG = Flux.default_rng_value(),
   random_seed::Int = -1,
   T::Type{<:AbstractFloat} = Float32)
+
+  if !isnothing(layer_wise_init_bias)
+    throw(ArgumentError("Flux.jl `Dense` doesn't have an option to choose bias
+          initializer, it is hard coded to `zeros32`. So please re-run by
+          skipping the `layer_wise_init_bias` keyword argument!"))
+  end
+
+  if fast_act
+    σ_per_layer = NNlib.fast_act.(σ_per_layer)
+  end
 
   if T == Float32
     ft = Flux.f32
@@ -366,9 +341,16 @@ function _buildFluxFFNN(
   σ_per_layer::AbstractVector{<:Function} = Fill(Flux.tanh, length(nodes_per_hidden_layer));
   layer_wise_init_weights::AbstractVector{<:Function} = Fill(Flux.glorot_uniform, length(nodes_per_hidden_layer) + 1),
   layer_wise_use_bias::AbstractVector{Bool} = Fill(true, length(nodes_per_hidden_layer) + 1),
+  fast_act::Bool=true, # applies to all layers
+  # even if set to false, Flux.jl internally replaces tanh with tanh_fast
+  # beyond the control of user!
   rng::Random.AbstractRNG=Flux.default_rng_value(),
   random_seed::Int = -1,
   T::Type{<:AbstractFloat} = Float32)
+
+  if fast_act
+    σ_per_layer = NNlib.fast_act.(σ_per_layer)
+  end
 
   if T == Float32
     ft = Flux.f32
