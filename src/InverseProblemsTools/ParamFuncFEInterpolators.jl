@@ -356,9 +356,7 @@ function _whole_mode_eval(interpolator, p)
     copy!(interpolator.cache.p, p)
     y = interpolator.cache.f()
   else
-    X = interpolator.node_coords
-    x_to_val(x) = interpolator.p_x_to_val(p, x)
-    y = interpolator.cache.f(map(x_to_val, eachslice(X, dims=2)))
+    y = interpolator.cache.f(p)
   end
   vec(y)
 end
@@ -373,8 +371,9 @@ function _init_adjoint_cache(X, p_x_to_val, p0)
   end
   x = X[:, 1]
   y = p_x_to_val(p0, x)
-  change(v) = length(y) == 1 ? adjoint(v) : reduce(hcat, v)
-  AdjointCache{T}(similar(p0), similar(p0), change, T[], T[], nothing)
+  fmt(v) = length(y) == 1 ? identity(v) : reduce(hcat, v)
+  p_to_y(p) = fmt(map(x -> p_x_to_val(p, x), eachslice(X, dims=2)))
+  AdjointCache{T}(similar(p0), similar(p0), p_to_y, T[], T[], nothing)
 end
 
 function _compute_neural_network_pullback(interpolator, p)
@@ -391,16 +390,9 @@ function _compute_neural_network_pullback(interpolator, p)
 end
 
 function _compute_function_pullback(interpolator, p)
-  cache, X = interpolator.cache, interpolator.node_coords
-
   function p_to_y_pullback(ȳ)
-    function p_to_j(p)
-      x_to_val(x) = interpolator.p_x_to_val(p, x)
-      y = cache.f(map(x_to_val, eachslice(X, dims=2)))
-      y ⋅ ȳ
-    end
-
-    _interpolator_tangent(), ForwardDiff.gradient(p_to_j, p)
+    p_to_j̄(p) = ȳ ⋅ interpolator.cache.f(p)
+    _interpolator_tangent(), ForwardDiff.gradient(p_to_j̄, p)
   end
   interpolator(p), p_to_y_pullback
 end
