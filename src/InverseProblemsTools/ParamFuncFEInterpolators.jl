@@ -374,7 +374,7 @@ function _init_adjoint_cache(X, p_x_to_val, p0)
   x = X[:, 1]
   y = p_x_to_val(p0, x)
   change(v) = length(y) == 1 ? adjoint(v) : reduce(hcat, v)
-  AdjointCache{T}(similar(p0), similar(p0), change, zeros(T, (0, 0)), T[], nothing)
+  AdjointCache{T}(similar(p0), similar(p0), change, T[], T[], nothing)
 end
 
 function _compute_neural_network_pullback(interpolator, p)
