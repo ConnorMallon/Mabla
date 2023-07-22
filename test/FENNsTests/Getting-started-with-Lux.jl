@@ -228,4 +228,16 @@ ax = getaxes(p)
 cx = ComponentArray(x,ax)
 x .= ones(Float64, length(p)) # modifies cx as well as view is used
 
+# handling the state with flexibility
 
+y, st_ = Lux.apply(nnmodel, x, ps, st)
+st_ === st
+typeof(st_)
+
+# Try using Ref to automatically update the state - `st` in the structs we have 
+
+# when a state is updated (although probably we won't be using it)
+# it would be hard to accommodate inside a struct, the struct has to be
+# mutable to handle a changing st
+
+# passing the weights init function in Lux

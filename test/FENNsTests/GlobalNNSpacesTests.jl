@@ -22,7 +22,7 @@ nnpair = NNBuildingBlocks(model,FluxFFNN,[10,10],Fill(tanh,2),1,Float64,random_s
 Gridap.Arrays.test_array(nnpair.ps,θ_init)
 
 nnparammap = NNParamMap(refnn)
-globalrefnn = GenericGlobalRefNN(nnparammap, PhysicalDomain())
+globalrefnn = GenericGlobalRefNNModel(nnparammap, PhysicalDomain())
 
 𝓝 = SingleFieldGlobalNNSpace(globalrefnn, Ω)
 nncf_rand = 𝓝(rand(num_free_dofs(𝓝)))

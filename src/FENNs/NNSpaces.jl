@@ -157,7 +157,7 @@ end
 function Gridap.CellData.CellField(V::SingleFieldPiecewiseNNSpace,cell_vals::AbstractVector)
   cell_refnne = V.cell_wise_refnne
   cell_wise_nn = map(evaluate,cell_refnne,cell_vals) # lazy_map would help?
-  cell_field = GenericCellNNField(cell_wise_nn,V.trian,V.refnne_domain_style)
+  cell_field = GenericNNCellField(cell_wise_nn,V.trian,V.refnne_domain_style)
   # by default the domain style is ReferenceDomain()
   # but better to take it from the NNParamMap like it is taken from FEBasis
   cell_field

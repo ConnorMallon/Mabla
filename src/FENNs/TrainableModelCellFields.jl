@@ -1,10 +1,15 @@
 # The structure of GenericCellNNField has been taken from GenericCellField
 
-abstract type TrainableModelCellField{DS<:Gridap.CellData.DomainStyle,M<:TrainableModelField} <: CellField end
+abstract type TrainableModelCellField{DS<:Gridap.CellData.DomainStyle,T<:Number,M<:TrainableModelField} <: CellField end
 
-abstract type CellNNField{DS,M} <: TrainableModelCellField{DS,M} end
+"""
+Here NN is a meant in broad sense, i.e. it can be either a MLP or
+even a ResNet, or a NN with a parallel connections, with or without polynomial
+features
+"""
+abstract type NNCellField{DS,T,M} <: TrainableModelCellField{DS,T,M} end
 
-struct GenericCellNNField{DS,M<:NNField,T} <: CellNNField{DS,M}
+struct GenericNNCellField{DS,T,M<:NNField} <: NNCellField{DS,T,M}
 
   # We decided to have a Vector (instead of AbstractVector)
   # here for safety reasons. Namely, the user might be able
@@ -18,7 +23,7 @@ struct GenericCellNNField{DS,M<:NNField,T} <: CellNNField{DS,M}
   trian::Triangulation
   domain_style::DS
 
-  function GenericCellNNField(cell_wise_nnfields::Vector{<:NNField{T}},
+  function GenericNNCellField(cell_wise_nnfields::Vector{<:NNField{T}},
     trian::Triangulation,
     domain_style::Gridap.CellData.DomainStyle=Gridap.CellData.ReferenceDomain()) where T
 
@@ -75,7 +80,7 @@ function update_cellfield!(
 end
 
 function update_cellfield!(
-  uh::Gridap.FESpaces.SingleFieldFEFunction{<:GenericCellNNField},
+  uh::Gridap.FESpaces.SingleFieldFEFunction{<:GenericNNCellField},
   θ::AbstractVector)
 
   uh.free_values .= θ

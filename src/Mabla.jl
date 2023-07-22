@@ -8,11 +8,9 @@ using ParameterSchedulers
 using FillArrays
 using Optimisers
 using Distributions
-using Plots
 using ForwardDiff, ReverseDiff
 using ChainRules, ChainRulesCore
 using DiffResults
-using UnicodePlots
 using Combinatorics
 using FiniteDifferences
 using LinearAlgebra
@@ -61,9 +59,18 @@ include("FENNs/ReferenceNNEs.jl")
 export ReferenceNNE
 
 include("FENNs/TrainableModels.jl")
-export FluxModel
-export GradientFluxModel
-export HessianFluxNNField
+export NNField
+export GradientNNField
+export HessianNNField
+export num_params
+export get_params
+export update_field!
+
+include("FENNs/LuxNNField.jl")
+export LuxNNField
+
+include("FENNs/FluxNNField.jl")
+export FluxNNField
 
 include("FENNs/NNSpaces.jl")
 export NNSpace

@@ -46,7 +46,7 @@ export ScalarValuedNNFunction
 # or we can have a Flux NN structure and when provided with params its
 # constructs the FluxNN and destructures, but its hard to support other layers
 
-struct FluxNNBuildingBlocks{MST,M,P,T} <: NNBuildingBlocks{MST,M,P,T}
+struct FluxNNBuildingBlocks{NTS,M,P,T} <: NNBuildingBlocks{NTS,M,P,T}
   model::Optimisers.Restructure{M} # the dsnn
   ps::P # the flattened params
   in_dim::Integer
@@ -66,12 +66,14 @@ struct FluxNNBuildingBlocks{MST,M,P,T} <: NNBuildingBlocks{MST,M,P,T}
     out_dim = size(nn.layers[end].bias, 1)
 
     if _isfluxstatemutating(nn)
-      MTS = Val(true)
+      nts = _mutatingTrainableState
     else
-      MTS = Val(false)
+      nts = _constantTrainableState
     end
 
-    new{MTS,M,P,T}(dsnn, ps, in_dim, out_dim)
+    NTS = typeof(nts)
+
+    new{NTS,M,P,T}(dsnn, ps, in_dim, out_dim)
   end
 end
 

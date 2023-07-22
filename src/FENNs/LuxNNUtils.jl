@@ -42,10 +42,10 @@ This function is the way to initialize a Lux neural network!
 `AbstractExplicitLayer` includes `Parallel`
 """
 struct LuxNNBuildingBlocks{
-  MST,
+  NTS<:NatureOfTrainableState,
   M<:Lux.LuxCore.AbstractExplicitLayer,
   P<:ComponentArray,
-  S, # currently can be NamedTuple or its Ref 
+  S, # currently can be NamedTuple or its Ref
   T} <: NNBuildingBlocks{MST,M,P,T}
 
   model::M # this contains only architecture information
@@ -61,14 +61,15 @@ struct LuxNNBuildingBlocks{
     P = typeof(ps)
 
     if _isluxstatemutating(st)
-      MTS = Val(true)
+      nts = _mutatingTrainableState
     else
-      MTS = Val(false)
+      nts = _constantTrainableState
     end
-
+    
+    NTS = typeof(nts)
     S = typeof(st)
 
-    new{MTS,M,P,T,S}(nnmodel, ps, st, in_dim, out_dim)
+    new{NTS,M,P,T,S}(nnmodel, ps, st, in_dim, out_dim)
   end
 end
 
@@ -105,7 +106,7 @@ function NNBuildingBlocks(
   LuxNNBuildingBlocks(nnmodel, args...; kwargs...)
 end
 
-function get_params(nn::LuxNNBuildingBlocks{MTS,M,P})::P where {MTS,M,P}
+function get_params(nn::LuxNNBuildingBlocks{NTS,M,P})::P where {NTS,M,P}
   nn.ps
 end
 

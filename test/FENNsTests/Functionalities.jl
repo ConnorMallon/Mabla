@@ -26,7 +26,7 @@ function DeepNitsche(
   dΓ = Measure(Γ,degree)
   n̂ = get_normal_vector(Γ)
 
-  refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),Fill(tanh,depth),1,Float64,random_seed=seed)
+  refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),1,Fill(tanh,depth),T=Float64,random_seed=seed)
 
   nnpair = NNBuildingBlocks(refnn)
   θ = deepcopy(get_params(nnpair))
@@ -36,11 +36,13 @@ function DeepNitsche(
   f(x) = 2*π*π*sin(π*x[1])*sin(π*x[2])
   g(x) = sin(π*x[1])*sin(π*x[2])
 
+  h(x) = x^2
   function energy(u)
-    res_Ω = 0.5*∇(u)⋅∇(u) - f*u
-    res_F = (g - u)*∇(u)⋅n̂
+    ∇u = ∇(u)
+    res_Ω = 0.5*∇u⋅∇u - f*u
+    res_F = (g - u)*∇u⋅n̂
     res_Γ = g - u
-    sum(∫(res_Ω)*dΩ) + sum(∫(β*res_Γ*res_Γ + s*res_F)*dΓ)
+    h(sum(∫(res_Ω)*dΩ) + sum(∫(β*res_Γ*res_Γ + s*res_F)*dΓ))
   end
 
   opt = GenericOptimizer(opt)
@@ -70,7 +72,7 @@ function PINN(
   Γ = BoundaryTriangulation(model)
   dΓ = Measure(Γ,degree)
 
-  refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),Fill(tanh,depth),1,Float64,random_seed=seed)
+  refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),1,Fill(tanh,depth),T=Float64,random_seed=seed)
 
   nnpair = NNBuildingBlocks(refnn)
   θ = deepcopy(get_params(nnpair))
@@ -117,7 +119,7 @@ function VPINN_weak(
   dΓ = Measure(Γ,degree)
   n̂ = get_normal_vector(Γ)
 
-  refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),Fill(tanh,depth),1,Float64,random_seed=seed)
+  refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),1,Fill(tanh,depth),T=Float64,random_seed=seed)
 
   nnpair = NNBuildingBlocks(refnn)
   θ = deepcopy(get_params(nnpair))
@@ -130,6 +132,9 @@ function VPINN_weak(
   reffe = ReferenceFE(lagrangian,Float64,order)
   V = TestFESpace(model,reffe,conformity=:H1)
 
+
+
+
   function weak_res(uh, vh)
     wres_Ω = ∫(∇(uh)⋅∇(vh))*dΩ - ∫(f*vh)*dΩ
     wres_F = ∫(vh*∇(uh)⋅n̂)*dΓ + ∫(s*(uh - g)*∇(vh)⋅n̂)*dΓ
@@ -138,7 +143,12 @@ function VPINN_weak(
     wres
   end
 
-  op = WeakResidualOperator(weak_res,𝓝,V)
+  function loss(uh)
+    op = WeakResidualOperator(weak_res,𝓝,V)
+    
+  end
+
+
   opt = GenericOptimizer(opt)
   prob = OptimizationProblem(op,p)
   grad = GradientFunction(prob,θ,ReverseDiffJL(compile=true))
@@ -167,7 +177,7 @@ function VPINN_soft(
   dΓ = Measure(Γ,degree)
   n̂ = get_normal_vector(Γ)
 
-  refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),Fill(tanh,depth),1,Float64,random_seed=seed)
+  refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),1,Fill(tanh,depth),T=Float64,random_seed=seed)
 
   nnpair = NNBuildingBlocks(refnn)
   θ = deepcopy(get_params(nnpair))
@@ -225,7 +235,7 @@ function hpVPINNs(
   dΓ = Measure(Γ,degree)
   n̂ = get_normal_vector(Γ)
 
-  refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),Fill(tanh,depth),1,Float64,random_seed=seed)
+  refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),1,Fill(tanh,depth),T=Float64,random_seed=seed)
 
   nnpair = NNBuildingBlocks(refnn)
   θ = deepcopy(get_params(nnpair))
@@ -255,13 +265,37 @@ function hpVPINNs(
   res,𝓝,Ω
 end
 
-res = PINN(3,5,10,2,123,200,10.0,LBFGS())
-res = PINN(3,5,10,2,123,200,10.0,BFGS())
-res = PINN(3,5,10,2,123,200,10.0,ADAM(0.01))
+# res = PINN(3,5,10,2,123,200,10.0,LBFGS())
+# res = PINN(3,5,10,2,123,200,10.0,BFGS())
+# res = PINN(3,5,10,2,123,200,10.0,ADAM(0.01))
 
 # res = VPINN_weak(5,1,5,10,2,123,3000,100.0,1.0,2.0,BFGS())
 
-res = DeepNitsche(3,7,10,2,123,200,100.0,1.0,BFGS())
+res_dr = DeepNitsche(5,6,10,2,123,2000,100.0,0.0,BFGS())
+res_dn = DeepNitsche(5,6,10,2,123,2000,100.0,1.0,BFGS())
+
+res1 = res_dr[1]
+res2 = res_dn[1]
+
+function symlog(y, C)
+  return sign.(y) .* (log10.(1 .+ abs.(y) / (10^C)))
+end
+
+function invsymlog(y, C)
+  return sign.(y) .* 10^C .* (-1 .+ 10 .^ (abs.(y)))
+end
+
+# C = ceil(minimum(log10.(abs.(y))))
+C = 0.3
+y1 = symlog(res1.history_f, C)
+y2 = symlog(res2.history_f, C)
+x1 = log10.(res1.history_iter)
+x2 = log10.(res2.history_iter)
+
+plot(x1, y1, label="DR")
+plot!(x2, y2, label="DN")
+
+# does restarting BFGS have any effect?
 
 # verify if things are working as expected using Optim or Flux directly
 # also have function approximation with and without test basis driver

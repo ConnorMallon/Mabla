@@ -6,32 +6,33 @@ Signifies the model that has parameters which are trainable, and
 when particular parameters are passed returns a field i.e. something that
 is evaluatable at the data objects (points)
 
-MTS ((Mutating Trainable State))- Boolean to signify if the trainable state is
+NTS ((Mutating Trainable State))- Boolean to signify if the trainable state is
 mutating, this can happen, for example if the network network has some dropout
 layers
 """
-abstract type TrainableModel{MTS,M,P,T} <: Gridap.Arrays.Map end
+abstract type TrainableModel{
+  NTS<:NatureOfTrainableState,M,P,T} <: Gridap.Arrays.Map end
 
 """
   NNParamMap denotes a TrainableModel based on neural network
 
-  MTS (Mutating Trainable State) - a Bool which signifies if the Trainable
+  NTS (Mutating Trainable State) - a Bool which signifies if the Trainable
     State is mutating, ex. dropout
   T - is the floating point type of the values in the parameter array
   V - type of the parameter array (usually a subtype of AbstractArray)
 """
-abstract type NNParamMap{MTS,M,P,T} <: TrainableModel{MTS,M,P,T} end
+abstract type NNParamMap{NTS,M,P,T} <: TrainableModel{NTS,M,P,T} end
 
-struct FluxNNParamMap{MTS,M<:Union{Flux.Chain,Flux.Parallel},P,T
-  } <: NNParamMap{MTS,M,P,T}
+struct FluxNNParamMap{NTS,M<:Union{Flux.Chain,Flux.Parallel},P,T
+  } <: NNParamMap{NTS,M,P,T}
 
   model::Optimisers.Restructure{M}
   in_dim::Int
   out_dim::Int
   nfree::Int
 
-  function FluxNNParamMap(b::FluxNNBuildingBlocks{MTS,M,P,T}) where {MTS,M,P,T}
-    new{MTS,M,P,T}(b.model, b.in_dim, b.out_dim, b.model.length)
+  function FluxNNParamMap(b::FluxNNBuildingBlocks{NTS,M,P,T}) where {NTS,M,P,T}
+    new{NTS,M,P,T}(b.model, b.in_dim, b.out_dim, b.model.length)
   end
 end
 
@@ -74,7 +75,7 @@ As a first implementation, we assume that the state of the NN is fixed,
 for example, there are no dropouts which alter the state.
 """
 struct LuxNNParamMap{
-  MTS,T,P,M<:Lux.LuxCore.AbstractExplicitLayer,S,A} <: NNParamMap{MTS,M,T,P}
+  NTS,T,P,M<:Lux.LuxCore.AbstractExplicitLayer,S,A} <: NNParamMap{NTS,M,T,P}
 
   model::M
   st::S
@@ -84,22 +85,22 @@ struct LuxNNParamMap{
   nfree::Int
 end
 
-function LuxNNParamMap(m::LuxNNBuildingBlocks{MTS,M,P,S,T}) where {MTS,M,P,S,T}
-  if MTS isa Val{true}()
+function LuxNNParamMap(m::LuxNNBuildingBlocks{NTS,M,P,S,T}) where {NTS,M,P,S,T}
+  if NTS isa MutatingTrainableState
     st_ = Ref(m.st)
     S_ = typeof(st_)
-  elseif MTS isa Val{false}()
+  elseif NTS isa ConstantTrainableState
     st_ = st
     S_ = typeof(st)
   else
-    throw(error("`MTS` type parameter should be either `Val{true}()` or `Val{false}()`"))
+    throw(error("`NTS` type parameter should be either `MutatingTrainableState` or `ConstantTrainableState`"))
   end
 
   ax = getaxes(ps)
   A = typeof(ax)
 
   nfree = Lux.parameterlength(m.model) # length(m.ps)
-  LuxNNParamMap{MTS,T,P,M,S_,A}(m.model, st_, m.ax, m.in_dim, m.out_dim, nfree)
+  LuxNNParamMap{NTS,T,P,M,S_,A}(m.model, st_, m.ax, m.in_dim, m.out_dim, nfree)
 end
 
 NNParamMap(m::LuxNNBuildingBlocks) = LuxNNParamMap(m)
@@ -143,14 +144,18 @@ function (a::LuxNNParamMap)(θ::NamedTuple)
   nnfield
 end
 
-function (a::LuxNNParamMap{Val{false}()})(θ::ComponentArray{T}, x::Point) where T<:Number
+function (a::LuxNNParamMap{ConstantTrainableState})(
+  θ::ComponentArray{T}, x::Point) where T<:Number
+
   y,_ = Lux.apply(a.model, get_array(x), θ, a.st) # state remains fixed
   y
 end
 
-function (a::LuxNNParamMap{Val{true}()})(θ::ComponentArray{T}, x::Point) where T<:Number
-  y,st_ = Lux.apply(a.model, get_array(x), θ, a.st[])
-  a.st[] = st_ # updating the state, AD needs to ignore it
+function (a::LuxNNParamMap{MutatingTrainableState})(
+  θ::ComponentArray{T}, x::Point) where T<:Number
+
+  y,st = Lux.apply(a.model, get_array(x), θ, a.st[])
+  a.st[] = st # updating the state, AD needs to ignore it
   # possibly, ChainRulesCore.@ignore_derivatives a.st[] = st_
   # which has to be acknowledged by ForwardDiff and ReverseDiff
   y
@@ -202,12 +207,16 @@ end
 # The functions below should be ignored by AD tools
 # probably a good way is to be ignored by ChainRulesCore and indicate to other
 # ADs that rules from ChainRulesCore has to be respected.
-# this anyways needs to be done to accommodate Wei's custom rrules 
-function update_state!(m::LuxNNParamMap{Val{true}()}, st::NamedTuple)
+# this anyways needs to be done to accommodate Wei's custom rrules
+function update_state!(
+  m::LuxNNParamMap{MutatingTrainableState}, st::NamedTuple)
+
   m.st[] = st
 end
 
 # since it is a Ref LuxNNParamMap st is also updated.
-function update_state!(m::LuxNNField{Val{true}()}, st::NamedTuple)
+function update_state!(
+  m::LuxNNField{MutatingTrainableState}, st::NamedTuple)
+
   m.st[] = st
 end

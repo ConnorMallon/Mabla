@@ -1,4 +1,14 @@
 """
+Conveys the mutability of trainable state of a neural network
+"""
+abstract type NatureOfTrainableState <: MablaType end
+struct MutatingTrainableState <: NatureOfTrainableState end
+struct ConstantTrainableState <: NatureOfTrainableState end
+
+const _mutatingTrainableState = MutatingTrainableState()
+const _constantTrainableState = ConstantTrainableState()
+
+"""
   We want this to construct the priors - parameters and and an alias for a NN
   architecture, which when given parameters returns a NN. (the basis of an
   instance of a NN)
@@ -15,7 +25,8 @@
   fashion or flattened form or any other required form - a kwarg, for now we
   have only flattened params.
 """
-abstract type NNBuildingBlocks{MST,M,P,T} <: Mabla.MablaType end
+abstract type NNBuildingBlocks{
+  NTS<:NatureOfTrainableState,M,P,T} <: Mabla.MablaType end
 
 function NNBuildingBlocks(args...; kwargs...)
   nn = buildFFNN(args...; kwargs...)
@@ -27,3 +38,8 @@ function NNBuildingBlocks(nn::M) where M<:Union{Flux.Chain,Flux.Parallel}
 end
 
 export NNBuildingBlocks
+export NatureOfTrainableState
+export MutatingTrainableState
+export ConstantTrainableState
+export _mutatingTrainableState
+export _constantTrainableState
