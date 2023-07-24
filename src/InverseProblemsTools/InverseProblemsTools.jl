@@ -15,7 +15,7 @@ import Gridap.CellData: KDTreeSearch, Broadcasting, DomainContribution, Reindex
 import Gridap.CellData: GenericCellField, CellField
 import Gridap.FESpaces: SparseMatrixAssembler, assemble_matrix_and_vector
 import Gridap.FESpaces: assemble_vector!, collect_cell_matrix_and_vector
-import Gridap.FESpaces: zero_free_values, get_free_dof_values
+import Gridap.FESpaces: zero_free_values, get_free_dof_values, get_dirichlet_dof_values
 import Gridap.FESpaces: get_fe_basis, get_trial_fe_basis
 import Gridap.FESpaces: get_fe_dof_basis, get_vector_type
 import Gridap.Fields: inverse_map
@@ -40,6 +40,7 @@ import Random: rand!
 
 include("FEObservationOperators.jl")
 export FEObservationOperator
+export filter_observation_values
 
 include("ParamFuncFEInterpolators.jl")
 export ParamFuncFEInterpolator

@@ -45,7 +45,7 @@ end
   ∂V0 = DirichletFESpace(V0)
   Ph = TestFESpace(model, ReferenceFE(lagrangian, Float64, 1))
 
-  obs_points = [[Point(x, y) for x in 0:0.2:1.0, y in 0:0.2:1.0]...]
+  obs_points = [[Point(x, y) for x in 0:0.2:1.0, y in 0:0.2:1.0]..., Point(2e5,1.0)]
   obs_values = [û(x) for x in obs_points]
 
   p0 = Fill(0.0, 3)
@@ -56,13 +56,17 @@ end
   residual_cal = ResidualCalculator(V0, (Ph, Ph, Ph, ∂V0, V0), residual_form)
   obs_operator = FEObservationOperator(obs_points, V0)
 
+  obs_values = filter_observation_values(obs_operator, obs_values)
+  @test length(obs_points) == length(obs_values) + 1
+  obs_points = obs_points[obs_operator.filtered_indices]
+
   function J(p⃗_visc, p⃗_neum, p⃗_force, p⃗_diri, u⃗_free)
     u⃗_visc = visc_interpolator(p⃗_visc)
     u⃗_neum = neum_interpolator(p⃗_neum)
     u⃗_force = force_interpolator(p⃗_force)
     u⃗_diri = diri_interpolator(p⃗_diri)
     r⃗ = residual_cal(u⃗_visc, u⃗_neum, u⃗_force, u⃗_diri, u⃗_free)
-    e⃗ = obs_operator(u⃗_diri, u⃗_free) - obs_values
+    e⃗ = obs_operator(u⃗_free, u⃗_diri) - obs_values
     0.5(r⃗ ⋅ r⃗ + e⃗ ⋅ e⃗)
   end
 
@@ -383,7 +387,7 @@ end
   obs_operator = FEObservationOperator(obs_points, U0)
 
   function total_loss(ps, u)
-    e = obs_values - obs_operator(ps[4], u)
+    e = obs_values - obs_operator(u, ps[4])
     norm(e) + 1e-1*norm(ps[1], 1) + 1e-2*norm(ps[2], 2) + 1e-3norm(ps[3], 3)
   end
 
@@ -437,7 +441,7 @@ end
   # wrt the Neumann value using the residual form. So, we remove the Neumann value.
   linear_form2(ps, v) = l(ps[1], ps[2], γh, ps[3], v)
   function total_loss2((μ, f, ∂u), u)
-    e = obs_values - obs_operator(∂u, u)
+    e = obs_values - obs_operator(u, ∂u)
     norm(e) + 1e-1*norm(μ, 1) + 1e-2*norm(f, 2) + 1e-3norm(γh.free_values, 3)
   end
   interpolation_spaces = (Ph, Ph, ∂V0)

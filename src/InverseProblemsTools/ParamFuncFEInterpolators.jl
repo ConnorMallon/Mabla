@@ -4,17 +4,17 @@ A cache that stores ingredients for computing the adjoint.
 # Fields
 - p̄: the gradient of the loss `j` with respect to the parameters `p`.
 - p: the parameters `p`, for neural networks, `p` is a `Zygote.Params` object.
-- f: the function to compute the DoF values.
 - ȳ: the adjoint from previous chain, for neural network, this is a `Matrix`.
 - y: the preallocated vector for storing the DoF values.
+- f: the function to compute the DoF values.
 - d: the indices for own and ghost DoFs.
 """
 struct AdjointCache{T}
   p̄::Vector{T}
   p::Union{Zygote.Params,Vector{T}}
-  f
   ȳ::Array{T}
   y::Vector{T}
+  f
   d
 end
 
@@ -367,13 +367,13 @@ function _init_adjoint_cache(X, p_x_to_val, p0)
     nn = p_x_to_val(p0)
     p = Flux.params(nn)
     f() = nn(X)
-    return AdjointCache{T}(similar(p0), p, f, f(), T[], nothing)
+    return AdjointCache{T}(similar(p0), p, f(), T[], f, nothing)
   end
   x = X[:, 1]
   y = p_x_to_val(p0, x)
   fmt(v) = length(y) == 1 ? identity(v) : reduce(hcat, v)
   p_to_y(p) = fmt(map(x -> p_x_to_val(p, x), eachslice(X, dims=2)))
-  AdjointCache{T}(similar(p0), similar(p0), p_to_y, T[], T[], nothing)
+  AdjointCache{T}(similar(p0), similar(p0), T[], T[], p_to_y, nothing)
 end
 
 function _compute_neural_network_pullback(interpolator, p)
