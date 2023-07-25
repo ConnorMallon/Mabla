@@ -58,18 +58,20 @@ struct LuxNNBuildingBlocks{
     nnmodel::M, ps::ComponentArray{T}, st::NamedTuple
     ) where {M<:Lux.LuxCore.AbstractExplicitLayer,T}
 
+    st_ = Lux.trainmode(st)
     P = typeof(ps)
 
-    if _isluxstatemutating(st)
+    if _isluxstatemutating(st_)
       nts = _mutatingTrainableState
+      throw(DomainError("Suport for mutating trainable states is unavailable, but work-in-progress!"))
     else
       nts = _constantTrainableState
     end
-    
-    NTS = typeof(nts)
-    S = typeof(st)
 
-    new{NTS,M,P,T,S}(nnmodel, ps, st, in_dim, out_dim)
+    NTS = typeof(nts)
+    S = typeof(st_)
+
+    new{NTS,M,P,T,S}(nnmodel, ps, st_, in_dim, out_dim)
   end
 end
 

@@ -1,3 +1,25 @@
+module NNUtils
+
+using Gridap
+using Gridap.Helpers: @check
+using Flux
+using Lux
+using Random
+using NNlib
+using Optimisers
+using Gridap.Helpers
+
+abstract type AbstractJLNN <: MablaType end
+
+function buildFFNN(
+  model::Gridap.Geometry.DiscreteModel,
+  ::AbstractJLNN,
+  args...;
+  kwargs...)
+
+  Gridap.Helpers.@abstractmethod
+end
+
 """
 Conveys the mutability of trainable state of a neural network
 """
@@ -37,9 +59,25 @@ function NNBuildingBlocks(nn::M) where M<:Union{Flux.Chain,Flux.Parallel}
   FluxNNBuildingBlocks(nn)
 end
 
+export buildFFNN
+export AbstractJLNN
 export NNBuildingBlocks
 export NatureOfTrainableState
 export MutatingTrainableState
 export ConstantTrainableState
 export _mutatingTrainableState
 export _constantTrainableState
+
+export FluxNNBuildingBlocks
+export FluxJLNN
+export FluxJLFFNN
+export FluxFFNN
+
+export LuxNNBuildingBlocks
+export LuxJLNN
+export LuxJLFFNN
+export LuxFFNN
+
+export PolynomialFeatures
+
+end # module

@@ -11,7 +11,6 @@ using Distributions
 using ForwardDiff, ReverseDiff
 using ChainRules, ChainRulesCore
 using DiffResults
-using Combinatorics
 using FiniteDifferences
 using LinearAlgebra
 using StaticArrays

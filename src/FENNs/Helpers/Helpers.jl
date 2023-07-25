@@ -1,7 +1,7 @@
-# module Helpers
+module Helpers
 
 """
-Supertype of Mabla owned types, to replicate what Gridap.jl does.
+Supertype of all Mabla.jl owned types.
 """
 abstract type MablaType end
 
@@ -11,4 +11,4 @@ end
 
 export MablaType
 
-# end # module
+end # module
