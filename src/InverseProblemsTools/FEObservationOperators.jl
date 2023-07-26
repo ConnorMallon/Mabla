@@ -43,7 +43,7 @@ struct FEObservationOperator{T}
     cell_to_points, _ = make_inverse_table(point_to_cell, num_cells(Ω))
     cells_w_points = findall(i -> (cell_to_points.ptrs[i+1] - cell_to_points.ptrs[i]) != 0,
       1:length(cell_to_points.ptrs)-1)
-    cell_to_xs = lazy_map(Broadcasting(Reindex(points)), cell_to_points)
+    cell_to_xs = lazy_map(Broadcasting(Reindex(points[fidx])), cell_to_points)
     cell_map = get_cell_map(Ω)
     inv_map = lazy_map(inverse_map, cell_map)
     cell_xs_at_ref_space = lazy_map(evaluate, inv_map, cell_to_xs)
@@ -70,28 +70,28 @@ FE function at the observation points.
 # Arguments
 - free_vals: A vector of free DoF values.
 """
-function (operator::FEObservationOperator)(free_vals)
-  obs_vals, uh, _ = operator.cache
+function (obsop::FEObservationOperator)(free_vals)
+  obs_vals, uh, _ = obsop.cache
   update_free_dof_values!(uh, free_vals)
   evaluate_obs_vals!(
     obs_vals,
-    operator.cell_to_points,
-    operator.cells_w_points,
-    operator.cell_to_weights,
+    obsop.cell_to_points,
+    obsop.cells_w_points,
+    obsop.cell_to_weights,
     get_cell_dof_values(uh))
   obs_vals
 end
 
-function ChainRulesCore.rrule(operator::FEObservationOperator, free_vals)
-  obs_vals = operator(free_vals)
+function ChainRulesCore.rrule(obsop::FEObservationOperator, free_vals)
+  obs_vals = obsop(free_vals)
 
   function free_vals_to_obs_vals_pullback(adjoint_parent)
-    free_v̄als = operator.cache[end-1]
+    free_v̄als = obsop.cache[end-1]
     compute_adjoints!(
-      operator.cell_to_weights,
-      get_cell_dof_ids(operator.fe_space),
-      operator.cell_to_points,
-      operator.cells_w_points,
+      obsop.cell_to_weights,
+      get_cell_dof_ids(obsop.fe_space),
+      obsop.cell_to_points,
+      obsop.cells_w_points,
       adjoint_parent,
       free_v̄als)
     return _obs_op_tangent(), free_v̄als
@@ -108,29 +108,29 @@ corresponding FE function at the observation points.
 - free_vals: A vector of the DoF values.
 - diri_vals: A vector of the Dirichlet values.
 """
-function (operator::FEObservationOperator)(free_vals, diri_vals)
-  obs_vals, uh, _ = operator.cache
+function (op::FEObservationOperator)(free_vals, diri_vals)
+  obs_vals, uh, _ = op.cache
   update_free_dof_values!(uh, free_vals)
   uh.dirichlet_values .= diri_vals
   evaluate_obs_vals!(
     obs_vals,
-    operator.cell_to_points,
-    operator.cells_w_points,
-    operator.cell_to_weights,
+    op.cell_to_points,
+    op.cells_w_points,
+    op.cell_to_weights,
     get_cell_dof_values(uh))
   obs_vals
 end
 
-function ChainRulesCore.rrule(op::FEObservationOperator, free_vals, diri_vals)
-  obs_vals = op(free_vals, diri_vals)
+function ChainRulesCore.rrule(obsop::FEObservationOperator, free_vals, diri_vals)
+  obs_vals = obsop(free_vals, diri_vals)
 
   function free_and_diri_vals_to_obs_vals_pullback(adjoint_parent)
-    free_v̄als, diri_v̄als = op.cache[end-1], op.cache[end]
+    free_v̄als, diri_v̄als = obsop.cache[end-1], obsop.cache[end]
     compute_adjoints!(
-      op.cell_to_weights,
-      get_cell_dof_ids(op.fe_space),
-      op.cell_to_points,
-      op.cells_w_points,
+      obsop.cell_to_weights,
+      get_cell_dof_ids(obsop.fe_space),
+      obsop.cell_to_points,
+      obsop.cells_w_points,
       adjoint_parent,
       free_v̄als,
       diri_v̄als)

@@ -46,6 +46,8 @@ end
   Ph = TestFESpace(model, ReferenceFE(lagrangian, Float64, 1))
 
   obs_points = [[Point(x, y) for x in 0:0.2:1.0, y in 0:0.2:1.0]..., Point(2e5,1.0)]
+  Random.seed!(100)
+  Random.shuffle!(obs_points)
   obs_values = [û(x) for x in obs_points]
 
   p0 = Fill(0.0, 3)
