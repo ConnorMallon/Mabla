@@ -51,10 +51,10 @@ end
   obs_values = [û(x) for x in obs_points]
 
   p0 = Fill(0.0, 3)
-  diri_interpolator = SingleFieldParamFuncFEInterpolator(∂V0, lagrangian, p_x_to_u, p0)
-  visc_interpolator = SingleFieldParamFuncFEInterpolator(Ph, lagrangian, p_x_to_μ, p0)
-  neum_interpolator = SingleFieldParamFuncFEInterpolator(Ph, lagrangian, p_x_to_γ, p0)
-  force_interpolator = SingleFieldParamFuncFEInterpolator(Ph, lagrangian, p_x_to_f, p0)
+  diri_interpolator = ParamFuncFEInterpolator(∂V0, p_x_to_u, p0)
+  visc_interpolator = ParamFuncFEInterpolator(Ph, p_x_to_μ, p0)
+  neum_interpolator = ParamFuncFEInterpolator(Ph, p_x_to_γ, p0)
+  force_interpolator = ParamFuncFEInterpolator(Ph, p_x_to_f, p0)
   residual_cal = ResidualCalculator(V0, (Ph, Ph, Ph, ∂V0, V0), residual_form)
   obs_operator = FEObservationOperator(obs_points, V0)
 
@@ -159,7 +159,7 @@ end
 
   generic_residual_cal      = ResidualCalculator(V0, (Ug,), res_form)
   generic_residual_cal_opt  = ResidualCalculator(V0, (Ug,), res_form, (grad_form,))
-  fwd_affine_residual_cal   = ForwardAffineResidualCalculator(V0, Ug, a, l)
+  fwd_affine_residual_cal   = ResidualCalculator(V0, Ug, a, l)
 
   function f_generic(u)
      r=generic_residual_cal(u)
@@ -233,7 +233,7 @@ end
 @testset "it should be able to take gradient wrt neural network parameters" begin
   θ0, u_nn = destructure(f64(Chain(Dense(2, 2, tanh), Dense(2, 1))))
 
-  interpolator = SingleFieldParamFuncFEInterpolator(V0, lagrangian, u_nn, θ0)
+  interpolator = ParamFuncFEInterpolator(V0, u_nn, θ0)
 
   j(θ) = l2_norm(interpolator(θ))
 
@@ -262,7 +262,7 @@ end
   j1(u) = l2_norm(rt_observer(u))
   test_gradient(j1, u0)
 
-  rt_interpolator = SingleFieldParamFuncFEInterpolator(rtV, raviart_thomas, u_nn, θ0)
+  rt_interpolator = ParamFuncFEInterpolator(rtV, u_nn, θ0)
   @test interpolate(x_to_val, rtV).free_values ≈ rt_interpolator(θ0)
 
   j2(θ) = l2_norm(rt_interpolator(θ))
@@ -279,7 +279,7 @@ end
   j3(u) = l2_norm(nc_observer(u))
   test_gradient(j3, u0)
 
-  nc_interpolator = SingleFieldParamFuncFEInterpolator(ncV, nedelec, u_nn, θ0)
+  nc_interpolator = ParamFuncFEInterpolator(ncV, u_nn, θ0)
   @test interpolate(x_to_val, ncV).free_values ≈ nc_interpolator(θ0)
 
   j4(θ) = l2_norm(nc_interpolator(θ))
@@ -290,7 +290,7 @@ end
   vlV = TestFESpace(model, vl_reffe, dirichlet_tags=["dirichlet_points", "dirichlet_surfaces"])
   vlU = TrialFESpace(vlV, VectorValue(1.0, 2.0))
 
-  vl_interpolator = SingleFieldParamFuncFEInterpolator(vlU, lagrangian, u_nn, θ0)
+  vl_interpolator = ParamFuncFEInterpolator(vlU, u_nn, θ0)
   @test interpolate(x_to_val, vlU).free_values ≈ vl_interpolator(θ0)
 
   u0 = rand(num_free_dofs(vlU))
@@ -316,8 +316,8 @@ end
   uθ0, unn = destructure(f64(Chain(Dense(2, 2, tanh), Dense(2, 2))))
   pθ0, pnn = destructure(f64(Chain(Dense(2, 2, tanh), Dense(2, 1))))
   xθ0 = vcat(uθ0, pθ0)
-  u_interpolator = SingleFieldParamFuncFEInterpolator(rtU, raviart_thomas, unn, uθ0)
-  p_interpolator = SingleFieldParamFuncFEInterpolator(lgP, lagrangian, pnn, pθ0)
+  u_interpolator = ParamFuncFEInterpolator(rtU, unn, uθ0)
+  p_interpolator = ParamFuncFEInterpolator(lgP, pnn, pθ0)
   x_interpolator = MultiFieldParamFuncFEInterpolator(X, [u_interpolator, p_interpolator])
 
   lgM = FESpace(model, ReferenceFE(lagrangian, VectorValue{2,Float64}, 1))
@@ -326,8 +326,8 @@ end
   mθ0, mnn = destructure(f64(Chain(Dense(2, 2, tanh), Dense(2, 2))))
   nθ0, nnn = destructure(f64(Chain(Dense(2, 2, tanh), Dense(2, 1))))
   kθ0 = vcat(mθ0, nθ0)
-  m_interpolator = SingleFieldParamFuncFEInterpolator(lgM, lagrangian, mnn, mθ0)
-  n_interpolator = SingleFieldParamFuncFEInterpolator(lgN, lagrangian, nnn, nθ0)
+  m_interpolator = ParamFuncFEInterpolator(lgM, mnn, mθ0)
+  n_interpolator = ParamFuncFEInterpolator(lgN, nnn, nθ0)
   k_interpolator = MultiFieldParamFuncFEInterpolator(K, [m_interpolator, n_interpolator])
 
   invκ = TensorValue(0.0, 1.0, 1.0, 0.0)
@@ -362,7 +362,7 @@ end
 @testset "composite interpolator should work as expected" begin
   θ0, u_nn = destructure(f64(Chain(Dense(2, 4, tanh), Dense(4, 1))))
 
-  interpolator = SingleFieldParamFuncFEInterpolator(V0, lagrangian, u_nn, θ0)
+  interpolator = ParamFuncFEInterpolator(V0, u_nn, θ0)
   Φ(x) = x[1]*(1 - x[1])*x[2]^2
   cmpi = CompositeParamFuncFEInterpolator(interpolator, Φ)
   j1(θ) = l2_norm(cmpi(θ))

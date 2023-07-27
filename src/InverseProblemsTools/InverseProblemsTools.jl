@@ -13,6 +13,7 @@ import Gridap.CellData: _point_to_cell!, get_cell_points
 import Gridap.CellData: make_inverse_table, _point_to_cell_cache, get_data
 import Gridap.CellData: KDTreeSearch, Broadcasting, DomainContribution, Reindex
 import Gridap.CellData: GenericCellField, CellField
+import Gridap.FESpaces: SingleFieldFESpace
 import Gridap.FESpaces: SparseMatrixAssembler, assemble_matrix_and_vector
 import Gridap.FESpaces: assemble_vector!, collect_cell_matrix_and_vector
 import Gridap.FESpaces: zero_free_values, get_free_dof_values, get_dirichlet_dof_values
@@ -21,7 +22,7 @@ import Gridap.FESpaces: get_fe_dof_basis, get_vector_type
 import Gridap.Fields: inverse_map
 import Gridap.Geometry: get_cell_map
 import Gridap.Helpers: @notimplemented
-import Gridap.ReferenceFEs: ReferenceFEName, Lagrangian, RaviartThomas, Nedelec
+import Gridap.ReferenceFEs: LagrangianDofBasis, MomentBasedDofBasis
 import Gridap.MultiField: MultiFieldFESpace, MultiFieldStyle
 import Gridap.MultiField: StridedMultiFieldStyle, ConsecutiveMultiFieldStyle
 
@@ -50,8 +51,8 @@ export CompositeParamFuncFEInterpolator
 
 include("ResidualCalculators.jl")
 export ResidualCalculator
-export GenericResidualCalculator
-export ForwardAffineResidualCalculator
+export GenericResidual
+export ForwardAffineResidual
 
 include("ImplicitInversors.jl")
 export ImplicitInversor

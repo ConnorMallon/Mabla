@@ -1,6 +1,6 @@
-abstract type ResidualCalculatorType end
-struct ForwardAffineResidualCalculator <: ResidualCalculatorType end
-struct GenericResidualCalculator <: ResidualCalculatorType end
+abstract type ResidualType end
+abstract type GenericResidual <: ResidualType end
+abstract type ForwardAffineResidual <: ResidualType end
 
 """
 An operator that given a sequence of arrays of free DoF values, with each array
@@ -20,33 +20,12 @@ Store ingredients for computing PDE residual vector.
   each of the functions in phs. The signature of grad_forms[i] is assumed to be (phs,dp,vh),
   where dp is the basis of the FE space where phs[i] belongs, vh is the test FE Function.
 """
-struct ResidualCalculator{
-  RCT<:ResidualCalculatorType,
-  A<:FESpace,
-  B<:Tuple{Vararg{FESpace}},
-  C,
-  D<:Tuple}
-
-  assembly_space::A
-  interpolation_spaces::B
-  residual_form::C
-  grad_forms::D
+struct ResidualCalculator{T<:ResidualType}
+  assembly_space::FESpace
+  interpolation_spaces::Tuple{Vararg{FESpace}}
+  residual_form
+  grad_forms::Tuple
   cache
-
-  function ResidualCalculator(type::Type{T},
-    assembly_space::FESpace,
-    interpolation_spaces::Tuple{Vararg{FESpace}},
-    residual_form,
-    grad_forms::Tuple,
-    cache) where {T<:ResidualCalculatorType}
-    A, B = typeof(assembly_space), typeof(interpolation_spaces)
-    C, D = typeof(residual_form), typeof(grad_forms)
-    new{T,A,B,C,D}(assembly_space,
-      interpolation_spaces,
-      residual_form,
-      grad_forms,
-      cache)
-  end
 end
 
 function ResidualCalculator(
@@ -56,13 +35,13 @@ function ResidualCalculator(
   grad_forms::Tuple=())
 
   if length(grad_forms) != length(interpolation_spaces)
-    grad_forms = Tuple(
-    [(phs, p, v) -> Gridap.gradient(ph -> residual_form((phs[1:i-1]..., ph, phs[i+1:end]...), v), phs[i])
-                    for i in eachindex(interpolation_spaces)])
+    grad_forms = Tuple([
+      (phs, p, v) -> Gridap.gradient(ph ->
+          residual_form((phs[1:i-1]..., ph, phs[i+1:end]...), v), phs[i])
+      for i in eachindex(interpolation_spaces)])
   end
 
-  ResidualCalculator(
-    GenericResidualCalculator,
+  ResidualCalculator{GenericResidual}(
     assembly_space,
     interpolation_spaces,
     residual_form,
@@ -70,18 +49,17 @@ function ResidualCalculator(
     _build_cache(residual_form, assembly_space, interpolation_spaces))
 end
 
-function ForwardAffineResidualCalculator(
+function ResidualCalculator(
   assembly_space::FESpace,
   interpolation_space::FESpace,
   a,
   l)
 
   residual_form(u, v) = a(u, v) - l(v)
-  grad_form(u, _, v) = a(u, v)
+  grad_form(_, du, v) = a(du, v)
   A, b = _assemble_matrix_and_vector(a, l, interpolation_space, assembly_space)
   r, ū = similar(b), similar(b)
-  ResidualCalculator(
-    ForwardAffineResidualCalculator,
+  ResidualCalculator{ForwardAffineResidual}(
     assembly_space,
     (interpolation_space,),
     residual_form,
@@ -125,14 +103,14 @@ function ChainRulesCore.rrule(cal::ResidualCalculator, ps...)
   r, ps_to_r_pullback
 end
 
-function (cal::ResidualCalculator{ForwardAffineResidualCalculator})(u...)
+function (cal::ResidualCalculator{ForwardAffineResidual})(u...)
   @assert length(u) == 1
   A, b, r, _ = cal.cache
   mul!(r, A, first(u))
   r .= r .- b
 end
 
-function ChainRulesCore.rrule(cal::ResidualCalculator{ForwardAffineResidualCalculator}, u...)
+function ChainRulesCore.rrule(cal::ResidualCalculator{ForwardAffineResidual}, u...)
   @assert length(u) == 1
   A, b, r, ū = cal.cache
   mul!(r, A, first(u))
