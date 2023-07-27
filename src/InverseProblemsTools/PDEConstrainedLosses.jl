@@ -32,12 +32,13 @@ struct LinearPDEConstrainedLoss{T<:Real} <: PDEConstrainedLoss
   cache
 end
 
-function LinearPDEConstrainedLoss(bilinear_form, linear_form,
-                                  trial_space::FESpace, test_space::FESpace,
-                                  loss,
-                                  interpolation_spaces::Tuple;
-                                  grad_forms=nothing,
-                                  solver=LUSolver(), sym_bilinear=false)
+function PDEConstrainedLoss(
+  bilinear_form, linear_form,
+  trial_space::FESpace, test_space::FESpace,
+  loss,
+  interpolation_spaces::Tuple;
+  grad_forms=nothing,
+  solver=LUSolver(), sym_bilinear=false)
   T = eltype(get_vector_type(test_space))
   phs = Tuple([FEFunction(space, ones(T, num_free_dofs(space))) for space in interpolation_spaces])
   p̄s = Tuple([zeros(T, num_free_dofs(space)) for space in interpolation_spaces])
@@ -58,11 +59,12 @@ function LinearPDEConstrainedLoss(bilinear_form, linear_form,
     res_form(ps, u, v) = bilinear_form(ps, u, v) - linear_form(ps, v)
     grad_forms = Tuple([
       (phs, _, u, v) -> Gridap.gradient(ph -> res_form((phs[1:i-1]..., ph, phs[i+1:end]...), u, v), phs[i])
-                       for i in eachindex(phs)])
+      for i in eachindex(phs)])
   end
-  LinearPDEConstrainedLoss{T}(bilinear_form, linear_form, trial_space, test_space,
-                              loss, sym_bilinear, interpolation_spaces, grad_forms,
-                              solver, cache)
+  LinearPDEConstrainedLoss{T}(
+    bilinear_form, linear_form, trial_space, test_space,
+    loss, sym_bilinear, interpolation_spaces, grad_forms,
+    solver, cache)
 end
 
 """

@@ -34,7 +34,7 @@ import Optimisers: Restructure
 
 import SparseArrays: AbstractSparseMatrix, SparseMatrixCSC, sparse, spzeros
 
-import LinearAlgebra: Diagonal, I, mul!
+import LinearAlgebra: Diagonal, mul!
 
 import Random: rand!
 
@@ -45,21 +45,17 @@ export filter_observation_values
 
 include("ParamFuncFEInterpolators.jl")
 export ParamFuncFEInterpolator
-export SingleFieldParamFuncFEInterpolator
 export MultiFieldParamFuncFEInterpolator
 export CompositeParamFuncFEInterpolator
 
 include("ResidualCalculators.jl")
 export ResidualCalculator
-export GenericResidual
-export ForwardAffineResidual
 
 include("ImplicitInversors.jl")
 export ImplicitInversor
 
 include("PDEConstrainedLosses.jl")
 export PDEConstrainedLoss
-export LinearPDEConstrainedLoss
 export get_state_function
 
 end  # module

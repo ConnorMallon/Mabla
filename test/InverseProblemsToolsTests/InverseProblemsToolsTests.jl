@@ -418,7 +418,7 @@ end
   grad_forms = (μgrad, fgrad, γgrad, ∂ugrad)
   interpolation_spaces = (Ph, Ph, ∂Qh, ∂V0)
 
-  pde_constrained_loss_manu_grad = LinearPDEConstrainedLoss(
+  pde_constrained_loss_manu_grad = PDEConstrainedLoss(
     bilinear_form, linear_form, U0, V0, total_loss, interpolation_spaces;
     grad_forms=grad_forms)
 
@@ -447,7 +447,7 @@ end
     norm(e) + 1e-1*norm(μ, 1) + 1e-2*norm(f, 2) + 1e-3norm(γh.free_values, 3)
   end
   interpolation_spaces = (Ph, Ph, ∂V0)
-  pde_constrained_loss_auto_grad = LinearPDEConstrainedLoss(
+  pde_constrained_loss_auto_grad = PDEConstrainedLoss(
     bilinear_form, linear_form2, U0, V0, total_loss2, interpolation_spaces;
     sym_bilinear=true)
   loss_auto_grad(uμ, uf, u∂u) = pde_constrained_loss_auto_grad(uμ, uf, u∂u)
