@@ -76,31 +76,31 @@ Compute the data misfit.
 function (ll::LinearPDEConstrainedLoss)(ps...)
   phs, uh, a, l, numsetup, _ = ll.cache
   for (i, p) in enumerate(ps)
-    phs[i].free_values .= p
+    update_free_dof_values!(phs[i], p)
   end
   A, b = _assemble_matrix_and_vector(a, l, ll.trial_space, ll.test_space)
   numerical_setup!(numsetup, A)
-  solve!(uh.free_values, numsetup, b)
-  ll.loss([ph.free_values for ph in phs], uh.free_values)
+  solve!(get_free_dof_values(uh), numsetup, b)
+  ll.loss([get_free_dof_values(ph) for ph in phs], get_free_dof_values(uh))
 end
 
 function ChainRulesCore.rrule(ll::LinearPDEConstrainedLoss, ps...)
   phs, uh, a, l, numsetup, transposed_numsetup, λh, p̄s = ll.cache
   for (i, p) in enumerate(ps)
-    phs[i].free_values .= p
+    update_free_dof_values!(phs[i], p)
   end
   A, b = _assemble_matrix_and_vector(a, l, ll.trial_space, ll.test_space)
   numerical_setup!(numsetup, A)
-  solve!(uh.free_values, numsetup, b)
-  pvs = [ph.free_values for ph in phs]
-  j, (∂j_∂ps, ∂j_∂u) = Zygote.withgradient(ll.loss, pvs, uh.free_values)
+  solve!(get_free_dof_values(uh), numsetup, b)
+  pvs = [get_free_dof_values(ph) for ph in phs]
+  j, (∂j_∂ps, ∂j_∂u) = Zygote.withgradient(ll.loss, pvs, get_free_dof_values(uh))
 
   function ps_to_j_pullback(j̄)
     if ll.sym_bilinear
-      solve!(λh.free_values, numsetup, -∂j_∂u)
+      solve!(get_free_dof_values(λh), numsetup, -∂j_∂u)
     else
       numerical_setup!(transposed_numsetup, sparse(A'))
-      solve!(λh.free_values, transposed_numsetup, -∂j_∂u)
+      solve!(get_free_dof_values(λh), transposed_numsetup, -∂j_∂u)
     end
     for (i, p̄) in enumerate(p̄s)
       dc = ll.grad_forms[i](phs, get_fe_basis(ll.interpolation_spaces[i]), uh, λh)
