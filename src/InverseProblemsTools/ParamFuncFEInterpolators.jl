@@ -2,10 +2,11 @@
 A cache that stores ingredients for computing the adjoint.
 
 # Fields
-- p̄: the gradient of the loss `j` with respect to the parameters `p`.
-- p: the parameters `p`, for neural networks, `p` is a `Zygote.Params` object.
-- ȳ: the adjoint from previous chain, for neural network, this is a `Matrix`.
-- y: the preallocated vector for storing the DoF values.
+- p̄: the gradient of the loss w.r.t. the parameters `p`.
+- p: the parameters, for neural networks, `p` is a `Zygote.Params` object.
+- ȳ: the adjoint from previous chain, for a neural network, this is a `Matrix`.
+- ū: the gradient of the loss w.r.t. the DoF values.
+- u: the DoF values.
 - f: the function to compute the DoF values.
 - d: the indices for own and ghost DoFs.
 """
@@ -13,7 +14,8 @@ struct AdjointCache{T}
   p̄::Vector{T}
   p::Union{Zygote.Params,Vector{T}}
   ȳ::Array{T}
-  y::Vector{T}
+  ū::Vector{T}
+  u::Vector{T}
   f
   d
 end
@@ -73,37 +75,34 @@ Interpolate the parametrized function, and return the free DoF values.
 function (interpolator::SingleFieldParamFuncFEInterpolator{LagrangianFEInterpolation,T1})(
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
 
-  _whole_mode_eval(interpolator, p)
+  _compute_y_vals(interpolator.cache, interpolator.p_x_to_val, p)
 end
 
 function (interpolator::SingleFieldParamFuncFEInterpolator{MomentBasedFEInterpolation,T1})(
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
 
-  y = _whole_mode_eval(interpolator, p)
-  mul!(interpolator.cache.y, interpolator.moments, y)
+  y = _compute_y_vals(interpolator.cache, interpolator.p_x_to_val, p)
+  mul!(interpolator.cache.u, interpolator.moments, y)
 end
 
 function ChainRulesCore.rrule(
   interpolator::SingleFieldParamFuncFEInterpolator{LagrangianFEInterpolation,T1},
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
 
-  if isa(interpolator.p_x_to_val, Restructure)
-    return _compute_neural_network_pullback(interpolator, p)
-  end
-  _compute_function_pullback(interpolator, p)
+  _compute_interpolator_pullback(interpolator, interpolator.p_x_to_val, p)
 end
 
 function ChainRulesCore.rrule(
   interpolator::SingleFieldParamFuncFEInterpolator{MomentBasedFEInterpolation,T1},
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
 
-  if isa(interpolator.p_x_to_val, Restructure)
-    y, back = _compute_neural_network_pullback(interpolator, p)
-  else
-    y, back = _compute_function_pullback(interpolator, p)
+  y, back = _compute_interpolator_pullback(interpolator, interpolator.p_x_to_val, p)
+
+  function p_to_u_pullback(ū)
+    back(mul!(vec(interpolator.cache.ȳ), interpolator.moments', ū))
   end
-  p_to_u_pullback(ū) = back(vec(ū' * interpolator.moments))
-  mul!(interpolator.cache.y, interpolator.moments, y), p_to_u_pullback
+
+  mul!(interpolator.cache.u, interpolator.moments, y), p_to_u_pullback
 end
 
 
@@ -329,15 +328,13 @@ function _gather_cell_dof_moments_and_nodes(face_moments, face_nodes, ndof)
   dof_moments, dof_nodes
 end
 
-function _whole_mode_eval(interpolator, p)
-  p_x_to_val = interpolator.p_x_to_val
-  if isa(p_x_to_val, Restructure)
-    copy!(interpolator.cache.p, p)
-    y = interpolator.cache.f()
-  else
-    y = interpolator.cache.f(p)
-  end
-  vec(y)
+function _compute_y_vals(cache::AdjointCache, p_x_to_val::Restructure, p)
+  copy!(cache.p, p)
+  vec(cache.f())
+end
+
+function _compute_y_vals(cache::AdjointCache, p_x_to_val, p)
+  vec(cache.f(p))
 end
 
 function _init_adjoint_cache(X, p_x_to_val, p0, fe_space, basis_type)
@@ -347,20 +344,25 @@ function _init_adjoint_cache(X, p_x_to_val, p0, fe_space, basis_type)
     nn = p_x_to_val(p0)
     p = Flux.params(nn)
     f() = nn(X)
-    return AdjointCache{T}(similar(p0), p, f(), u, f, nothing)
+    return AdjointCache{T}(similar(p0), p, f(), T[], u, f, nothing)
   end
   x = X[:, 1]
   y = p_x_to_val(p0, x)
   fmt(v) = length(y) == 1 ? identity(v) : reduce(hcat, v)
   p_to_y(p) = fmt(map(x -> p_x_to_val(p, x), eachslice(X, dims=2)))
-  AdjointCache{T}(similar(p0), similar(p0), T[], u, p_to_y, nothing)
+  AdjointCache{T}(similar(p0), similar(p0), T[], T[], u, p_to_y, nothing)
 end
 
-function _compute_neural_network_pullback(interpolator, p)
+function _compute_interpolator_pullback(
+  interpolator::SingleFieldParamFuncFEInterpolator,
+  p_x_to_val::Restructure,
+  p)
   copy!(interpolator.cache.p, p)
   y, back = Zygote.pullback(interpolator.cache.f, interpolator.cache.p)
 
   function p_to_y_pullback(ȳ)
+    # For moment-based interpolation, vec(cache.ȳ) === ȳ
+    # TO-DO: remove `copyto!`, store ȳ shape, and use reshape
     copyto!(interpolator.cache.ȳ, ȳ)
     copy!(interpolator.cache.p̄, back(interpolator.cache.ȳ))
     _interpolator_tangent(), interpolator.cache.p̄
@@ -369,12 +371,18 @@ function _compute_neural_network_pullback(interpolator, p)
   vec(y), p_to_y_pullback
 end
 
-function _compute_function_pullback(interpolator, p)
+function _compute_interpolator_pullback(
+  interpolator::SingleFieldParamFuncFEInterpolator,
+  p_x_to_val,
+  p)
+  y = interpolator(p)
+
   function p_to_y_pullback(ȳ)
     p_to_j̄(p) = ȳ ⋅ interpolator.cache.f(p)
     _interpolator_tangent(), ForwardDiff.gradient(p_to_j̄, p)
   end
-  interpolator(p), p_to_y_pullback
+
+  y, p_to_y_pullback
 end
 
 function _init_multi_filed_interpolator_cache(interpolators)
