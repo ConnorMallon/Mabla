@@ -75,7 +75,8 @@ Interpolate the parametrized function, and return the free DoF values.
 function (interpolator::SingleFieldParamFuncFEInterpolator{LagrangianFEInterpolation,T1})(
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
 
-  _compute_y_vals(interpolator.cache, interpolator.p_x_to_val, p)
+  y = _compute_y_vals(interpolator.cache, interpolator.p_x_to_val, p)
+  _compute_zero_mean_dof_values(interpolator.interpolation_space, y)
 end
 
 function (interpolator::SingleFieldParamFuncFEInterpolator{MomentBasedFEInterpolation,T1})(
@@ -89,7 +90,8 @@ function ChainRulesCore.rrule(
   interpolator::SingleFieldParamFuncFEInterpolator{LagrangianFEInterpolation,T1},
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
 
-  _compute_interpolator_pullback(interpolator, interpolator.p_x_to_val, p)
+  y, back = _compute_interpolator_pullback(interpolator, interpolator.p_x_to_val, p)
+  _compute_zero_mean_pullback(interpolator.interpolation_space, y, back)
 end
 
 function ChainRulesCore.rrule(
@@ -125,8 +127,7 @@ function MultiFieldParamFuncFEInterpolator(
   interpolators::Vector{<:SingleFieldParamFuncFEInterpolator})
   @assert fe_space.spaces == map(x -> x.interpolation_space, interpolators) """
   The FE spaces and the order of them in the argument `fe_space` must
-  be the same as in the argument `interpolators`!"
-  """
+  be the same as in the argument `interpolators`!"""
 
   T = typeof(fe_space.multi_field_style)
   cache = _init_multi_filed_interpolator_cache(interpolators)
@@ -383,6 +384,30 @@ function _compute_interpolator_pullback(
   end
 
   y, p_to_y_pullback
+end
+
+function _compute_zero_mean_dof_values(fe_space::ZeroMeanFESpace, y)
+  c = (y ⋅ view(fe_space.vol_i, 1:length(y))) / fe_space.vol
+  y .- c
+end
+
+function _compute_zero_mean_dof_values(fe_space, y)
+  y
+end
+
+function _compute_zero_mean_pullback(fe_space::ZeroMeanFESpace, y, back)
+  y0 = _compute_zero_mean_dof_values(fe_space, y)
+  
+  function p_to_y0_pullback(ȳ0)
+    ȳ = ȳ0 - (view(fe_space.vol_i, 1:length(y)) .* (sum(ȳ0) / fe_space.vol))
+    back(ȳ)   
+  end
+  
+  y0, p_to_y0_pullback
+end
+
+function _compute_zero_mean_pullback(fe_space, y, back)
+  y, back
 end
 
 function _init_multi_filed_interpolator_cache(interpolators)

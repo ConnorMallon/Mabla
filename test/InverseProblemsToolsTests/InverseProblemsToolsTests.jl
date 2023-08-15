@@ -230,7 +230,8 @@ end
   @test norm(∂j3_∂x - ∂j4_∂x, Inf) < ϵδ
 end
 
-@testset "it should be able to take gradient wrt neural network parameters" begin
+@testset "it should be able to take gradient wrt neural network parameters on different FE spaces" begin
+  Random.seed!(1)
   θ0, u_nn = destructure(f64(Chain(Dense(2, 2, tanh), Dense(2, 1))))
 
   interpolator = ParamFuncFEInterpolator(V0, u_nn, θ0)
@@ -238,11 +239,25 @@ end
   j(θ) = l2_norm(interpolator(θ))
 
   grad_j_θ = Zygote.gradient(j, θ0)[1]
-  cdf_grad_j_θ = cdf_gradient(j, θ0, 1e-5)
+  cdf_grad_j_θ = cdf_gradient(j, θ0)
   @test norm(grad_j_θ - cdf_grad_j_θ, Inf) < ϵ∇
 
-  x_to_val(x) = u_nn(θ0)([x.data...])[1]
+  net = u_nn(θ0)
+  x_to_val(x) = net([x...])[1]
   @test interpolate(x_to_val, V0).free_values ≈ interpolator(θ0)
+
+  # ZeroMeanFESpace
+  reffe = ReferenceFE(lagrangian, Float64, 1; space=:P)
+  model = CartesianDiscreteModel((0, 2, 0, 4), (5, 5))
+  P = FESpace(model, reffe, conformity=:L2, constraint=:zeromean)
+  
+  p_interpolator = ParamFuncFEInterpolator(P, u_nn, θ0)
+  @test interpolate(x_to_val, P).free_values ≈ p_interpolator(θ0)
+
+  j1(θ) = l2_norm(p_interpolator(θ))
+  grad_j1_θ = Zygote.gradient(j1, θ0)[1]
+  cdf_grad_j1_θ = cdf_gradient(j1, θ0)
+  @test norm(grad_j1_θ - cdf_grad_j1_θ, Inf) < ϵ∇
 end
 
 @testset "it should work with Raviart-Thomas, Nedelec and vector-valued Lagrangian elements" begin
