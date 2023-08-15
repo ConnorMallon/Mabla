@@ -387,7 +387,10 @@ function _compute_interpolator_pullback(
 end
 
 function _compute_zero_mean_dof_values(fe_space::ZeroMeanFESpace, y)
-  c = (y ⋅ view(fe_space.vol_i, 1:length(y))) / fe_space.vol
+  # reference: Gridap.FESpaces._compute_new_fixedval
+  vi, ndof, v = fe_space.vol_i, length(y), fe_space.vol
+  c = y ⋅ view(vi, 1:ndof)
+  c = (c + first(get_dirichlet_dof_values(fe_space)) * vi[ndof+1]) / v
   y .- c
 end
 
@@ -399,7 +402,11 @@ function _compute_zero_mean_pullback(fe_space::ZeroMeanFESpace, y, back)
   y0 = _compute_zero_mean_dof_values(fe_space, y)
   
   function p_to_y0_pullback(ȳ0)
-    ȳ = ȳ0 - (view(fe_space.vol_i, 1:length(y)) .* (sum(ȳ0) / fe_space.vol))
+    # reference: Gridap.FESpaces._compute_new_fixedval
+    vi, ndof, v = fe_space.vol_i, length(ȳ0), fe_space.vol
+    c = sum(ȳ0) / v
+    ȳ = -c .* view(vi, 1:ndof)
+    ȳ .+= ȳ0
     back(ȳ)   
   end
   
