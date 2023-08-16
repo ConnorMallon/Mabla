@@ -117,30 +117,27 @@ Interpolator for multi-field FE space.
 - cache: Preallocated vectors for forward and gradient computation.
 """
 struct MultiFieldParamFuncFEInterpolator{MT<:MultiFieldStyle} <: ParamFuncFEInterpolator
-  interpolation_space::MultiFieldFESpace
-  interpolators::Vector{<:SingleFieldParamFuncFEInterpolator}
+  interpolation_space::FESpace
+  interpolators::Vector{<:ParamFuncFEInterpolator}
   cache
 end
 
 function MultiFieldParamFuncFEInterpolator(
-  fe_space::MultiFieldFESpace,
-  interpolators::Vector{<:SingleFieldParamFuncFEInterpolator})
-  @assert fe_space.spaces == map(x -> x.interpolation_space, interpolators) """
-  The FE spaces and the order of them in the argument `fe_space` must
-  be the same as in the argument `interpolators`!"""
+  fe_space::FESpace,
+  interpolators::Vector{<:ParamFuncFEInterpolator})
 
-  T = typeof(fe_space.multi_field_style)
-  cache = _init_multi_filed_interpolator_cache(interpolators)
+  T = get_multi_field_style(fe_space)
+  cache = init_multi_filed_interpolator_cache(fe_space, interpolators)
   MultiFieldParamFuncFEInterpolator{T}(fe_space, interpolators, cache)
 end
 
 function (mi::MultiFieldParamFuncFEInterpolator{ConsecutiveMultiFieldStyle})(
   p::AbstractVector{T}) where {T<:Real}
-  uall, ustart_idx, pstart_idx, ppartitions, _ = mi.cache
+  uall, ustart_idx, ppartitions, pstart_idx, _ = mi.cache
   for (i, interpolator) in enumerate(mi.interpolators)
-    copyto!(ppartitions[i], 1, p, pstart_idx[i], length(ppartitions[i]))
-    u = interpolator(ppartitions[i])
-    copyto!(uall, ustart_idx[i], u, 1, length(u))
+    update_subvector_from_vector!(ppartitions[i], p, pstart_idx, i)
+    upart = interpolator(ppartitions[i])
+    update_vector_from_subvector!(uall, upart, ustart_idx, i)
   end
   uall
 end
@@ -149,20 +146,20 @@ function ChainRulesCore.rrule(
   mi::MultiFieldParamFuncFEInterpolator{ConsecutiveMultiFieldStyle},
   p::AbstractVector{T}) where {T<:Real}
 
-  uall, ustart_idx, pstart_idx, ppartitions, ūpartitions, p̄all = mi.cache
+  uall, ustart_idx, ppartitions, pstart_idx, ūpartitions, ūstart_idx, p̄all = mi.cache
   backs = []
   for (i, interpolator) in enumerate(mi.interpolators)
-    copyto!(ppartitions[i], 1, p, pstart_idx[i], length(ppartitions[i]))
-    u, back = ChainRulesCore.rrule(interpolator, ppartitions[i])
+    update_subvector_from_vector!(ppartitions[i], p, pstart_idx, i)
+    upart, back = ChainRulesCore.rrule(interpolator, ppartitions[i])
     push!(backs, back)
-    copyto!(uall, ustart_idx[i], u, 1, length(u))
+    update_vector_from_subvector!(uall, upart, ustart_idx, i)
   end
 
   function p_to_u_pullback(ū)
-    for i in eachindex(ūpartitions)
-      copyto!(ūpartitions[i], 1, ū, ustart_idx[i], length(ūpartitions[i]))
-      p̄ = backs[i](ūpartitions[i])[2]
-      copyto!(p̄all, pstart_idx[i], p̄, 1, length(p̄))
+    for (i, back) in enumerate(backs)
+      update_subvector_from_vector!(ūpartitions[i], ū, ūstart_idx, i)
+      p̄part = back(ūpartitions[i])[2]
+      p̄part !== nothing && update_vector_from_subvector!(p̄all, p̄part, pstart_idx, i)
     end
     _interpolator_tangent(false), p̄all
   end
@@ -330,7 +327,7 @@ function _gather_cell_dof_moments_and_nodes(face_moments, face_nodes, ndof)
 end
 
 function _compute_y_vals(cache::AdjointCache, p_x_to_val::Restructure, p)
-  copy!(cache.p, p)
+  copyto!(cache.p, p)
   vec(cache.f())
 end
 
@@ -358,14 +355,14 @@ function _compute_interpolator_pullback(
   interpolator::SingleFieldParamFuncFEInterpolator,
   p_x_to_val::Restructure,
   p)
-  copy!(interpolator.cache.p, p)
+  copyto!(interpolator.cache.p, p)
   y, back = Zygote.pullback(interpolator.cache.f, interpolator.cache.p)
 
   function p_to_y_pullback(ȳ)
     # For moment-based interpolation, vec(cache.ȳ) === ȳ
     # TO-DO: remove `copyto!`, store ȳ shape, and use reshape
     copyto!(interpolator.cache.ȳ, ȳ)
-    copy!(interpolator.cache.p̄, back(interpolator.cache.ȳ))
+    copyto!(interpolator.cache.p̄, back(interpolator.cache.ȳ))
     _interpolator_tangent(), interpolator.cache.p̄
   end
 
@@ -400,16 +397,16 @@ end
 
 function _compute_zero_mean_pullback(fe_space::ZeroMeanFESpace, y, back)
   y0 = _compute_zero_mean_dof_values(fe_space, y)
-  
+
   function p_to_y0_pullback(ȳ0)
     # reference: Gridap.FESpaces._compute_new_fixedval
     vi, ndof, v = fe_space.vol_i, length(ȳ0), fe_space.vol
     c = sum(ȳ0) / v
     ȳ = -c .* view(vi, 1:ndof)
     ȳ .+= ȳ0
-    back(ȳ)   
+    back(ȳ)
   end
-  
+
   y0, p_to_y0_pullback
 end
 
@@ -417,7 +414,11 @@ function _compute_zero_mean_pullback(fe_space, y, back)
   y, back
 end
 
-function _init_multi_filed_interpolator_cache(interpolators)
+function get_multi_field_style(fe_space::MultiFieldFESpace)
+  typeof(fe_space.multi_field_style)
+end
+
+function init_multi_filed_interpolator_cache(fe_space::MultiFieldFESpace, interpolators)
   PT, nspaces = eltype(first(interpolators).node_coords), length(interpolators)
   ustart_idx, ūpartitions = Vector{Int32}(undef, nspaces), Vector{Vector{PT}}(undef, nspaces)
   pstart_idx, ppartitions = similar(ustart_idx), similar(ūpartitions)
@@ -432,7 +433,16 @@ function _init_multi_filed_interpolator_cache(interpolators)
     pidx += np
   end
   uall, p̄all = vcat(ūpartitions...), vcat(ppartitions...)
-  (uall, ustart_idx, pstart_idx, ppartitions, ūpartitions, p̄all)
+  ūstart_idx = ustart_idx
+  (uall, ustart_idx, ppartitions, pstart_idx, ūpartitions, ūstart_idx, p̄all)
+end
+
+function update_vector_from_subvector!(vall::Vector{T}, vpart::Vector{T}, offset_indices, idx) where {T}
+  copyto!(vall, offset_indices[idx], vpart, 1, length(vpart))
+end
+
+function update_subvector_from_vector!(vpart::Vector{T}, vall::Vector{T}, offset_indices, idx) where {T}
+  copyto!(vpart, 1, vall, offset_indices[idx], length(vpart))
 end
 
 function _interpolator_tangent(single=true)
@@ -452,8 +462,7 @@ function _interpolator_tangent(single=true)
 end
 
 
-# Override some copy functions in Zygote, for performance reasons.
-function Base.copy!(ps::Zygote.Params, x::AbstractVector)
+function Base.copyto!(ps::Zygote.Params, x::AbstractVector)
   # @assert length(x) == sum(length, ps)
   i = 1
   for p in ps
@@ -463,7 +472,7 @@ function Base.copy!(ps::Zygote.Params, x::AbstractVector)
   ps
 end
 
-function Base.copy!(x::AbstractVector, ps::Zygote.Params)
+function Base.copyto!(x::AbstractVector, ps::Zygote.Params)
   # @assert length(x) == sum(length, ps)
   i = 1
   for p in ps
@@ -473,7 +482,7 @@ function Base.copy!(x::AbstractVector, ps::Zygote.Params)
   x
 end
 
-function Base.copy!(gs::Zygote.Grads, x::AbstractVector)
+function Base.copyto!(gs::Zygote.Grads, x::AbstractVector)
   # @assert length(x) == sum(length, gs.params)
   i = 1
   for p in gs.params
@@ -483,7 +492,7 @@ function Base.copy!(gs::Zygote.Grads, x::AbstractVector)
   gs
 end
 
-function Base.copy!(x::AbstractVector, gs::Zygote.Grads)
+function Base.copyto!(x::AbstractVector, gs::Zygote.Grads)
   # @assert length(x) == sum(length, gs.params)
   i = 1
   for p in gs.params
