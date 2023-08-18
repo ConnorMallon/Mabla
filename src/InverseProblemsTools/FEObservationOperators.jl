@@ -1,3 +1,5 @@
+abstract type FEObservationOperator <: InverseProblemsToolType end
+
 """
 An operator that given the DoF values of a FE function returns
 a global vector resulting from evaluating the function at a set
@@ -12,50 +14,57 @@ of arbitrary observation points within the computational domain.
 - filtered_indices: The new indices for the points after filtering out invalid points.
 - cache: Preallocated vectors for computing the observation values and the adjoints.
 """
-struct FEObservationOperator{T}
+struct CentralisedFEObservationOperator{T} <: FEObservationOperator
   obs_points::AbstractVector{<:Gridap.Point}
-  fe_space::FESpace
+  fe_space::SingleFieldFESpace
   cell_to_points::Gridap.Arrays.Table
   cells_w_points
   cell_to_weights::AbstractVector{Matrix{T}}
   filtered_indices::Vector{Int32}
   cache
-
-  function FEObservationOperator(points::AbstractVector{<:Gridap.Point}, fe_space::FESpace)
-    test_space = fe_space
-    if isa(test_space, TrialFESpace)
-      test_space = fe_space.space
-    end
-
-    Ω = get_triangulation(test_space)
-    fidx, point_to_cell = Int32[], Int32[]
-    cache = _point_to_cell_cache(KDTreeSearch(), Ω)
-    for (i, point) in enumerate(points)
-      try
-        cid = _point_to_cell!(cache, point)
-        push!(fidx, i)
-        push!(point_to_cell, cid)
-      catch _
-        printstyled("WARNING: "; bold=true, color=:yellow)
-        println("Point $point is not inside any active cell.")
-      end
-    end
-    cell_to_points, _ = make_inverse_table(point_to_cell, num_cells(Ω))
-    cells_w_points = findall(i -> (cell_to_points.ptrs[i+1] - cell_to_points.ptrs[i]) != 0,
-      1:length(cell_to_points.ptrs)-1)
-    cell_to_xs = lazy_map(Broadcasting(Reindex(points[fidx])), cell_to_points)
-    cell_map = get_cell_map(Ω)
-    inv_map = lazy_map(inverse_map, cell_map)
-    cell_xs_at_ref_space = lazy_map(evaluate, inv_map, cell_to_xs)
-    cell_basis = get_data(get_fe_basis(test_space))
-    cell_to_weights = lazy_map(evaluate, cell_basis, cell_xs_at_ref_space)
-    WT = eltype(eltype(cell_to_weights))
-    cache = _init_obs_op_cache(WT, fe_space, length(fidx))
-    new{WT}(points, fe_space, cell_to_points, cells_w_points, cell_to_weights, fidx, cache)
-  end
 end
 
-function filter_observation_values(op::FEObservationOperator, obs_values::AbstractVector)
+function FEObservationOperator(
+  points::AbstractVector{<:Gridap.Point},
+  fe_space::SingleFieldFESpace)
+  test_space = fe_space
+  if isa(test_space, TrialFESpace)
+    test_space = fe_space.space
+  end
+
+  Ω = get_triangulation(test_space)
+  fidx, point_to_cell = Int32[], Int32[]
+  cache = _point_to_cell_cache(KDTreeSearch(), Ω)
+  for (i, point) in enumerate(points)
+    try
+      cid = _point_to_cell!(cache, point)
+      push!(fidx, i)
+      push!(point_to_cell, cid)
+    catch _
+      printstyled("WARNING: "; bold=true, color=:yellow)
+      println("Point $point is not inside any active cell.")
+    end
+  end
+  cell_to_points, _ = make_inverse_table(point_to_cell, num_cells(Ω))
+  cells_w_points = findall(i -> (cell_to_points.ptrs[i+1] - cell_to_points.ptrs[i]) != 0,
+    1:length(cell_to_points.ptrs)-1)
+  cell_to_xs = lazy_map(Broadcasting(Reindex(points[fidx])), cell_to_points)
+  cell_map = get_cell_map(Ω)
+  inv_map = lazy_map(inverse_map, cell_map)
+  cell_xs_at_ref_space = lazy_map(evaluate, inv_map, cell_to_xs)
+  cell_basis = get_data(get_fe_basis(test_space))
+  cell_to_weights = lazy_map(evaluate, cell_basis, cell_xs_at_ref_space)
+  WT = eltype(eltype(cell_to_weights))
+  cache = _init_obs_op_cache(WT, fe_space, length(fidx))
+  CentralisedFEObservationOperator{WT}(
+    points, fe_space, cell_to_points,
+    cells_w_points, cell_to_weights,
+    fidx, cache)
+end
+
+function filter_observation_values(
+  op::CentralisedFEObservationOperator,
+  obs_values::AbstractVector)
   @assert length(obs_values) == length(op.obs_points) """
   Number of observation points does NOT match number of observation values!
   """
@@ -70,10 +79,10 @@ FE function at the observation points.
 # Arguments
 - free_vals: A vector of free DoF values.
 """
-function (obsop::FEObservationOperator)(free_vals)
+function (obsop::CentralisedFEObservationOperator)(free_vals)
   obs_vals, uh, _ = obsop.cache
   update_free_dof_values!(uh, free_vals)
-  evaluate_obs_vals!(
+  _evaluate_obs_vals!(
     obs_vals,
     obsop.cell_to_points,
     obsop.cells_w_points,
@@ -82,19 +91,19 @@ function (obsop::FEObservationOperator)(free_vals)
   obs_vals
 end
 
-function ChainRulesCore.rrule(obsop::FEObservationOperator, free_vals)
+function ChainRulesCore.rrule(obsop::CentralisedFEObservationOperator, free_vals)
   obs_vals = obsop(free_vals)
 
   function free_vals_to_obs_vals_pullback(adjoint_parent)
     free_v̄als = obsop.cache[end-1]
-    compute_adjoints!(
+    _compute_obs_op_adjoints!(
       obsop.cell_to_weights,
       get_cell_dof_ids(obsop.fe_space),
       obsop.cell_to_points,
       obsop.cells_w_points,
       adjoint_parent,
       free_v̄als)
-    return _obs_op_tangent(), free_v̄als
+    return NoTangent(), free_v̄als
   end
 
   return obs_vals, free_vals_to_obs_vals_pullback
@@ -108,11 +117,11 @@ corresponding FE function at the observation points.
 - free_vals: A vector of the DoF values.
 - diri_vals: A vector of the Dirichlet values.
 """
-function (op::FEObservationOperator)(free_vals, diri_vals)
+function (op::CentralisedFEObservationOperator)(free_vals, diri_vals)
   obs_vals, uh, _ = op.cache
   update_free_dof_values!(uh, free_vals)
   uh.dirichlet_values .= diri_vals
-  evaluate_obs_vals!(
+  _evaluate_obs_vals!(
     obs_vals,
     op.cell_to_points,
     op.cells_w_points,
@@ -121,12 +130,12 @@ function (op::FEObservationOperator)(free_vals, diri_vals)
   obs_vals
 end
 
-function ChainRulesCore.rrule(obsop::FEObservationOperator, free_vals, diri_vals)
+function ChainRulesCore.rrule(obsop::CentralisedFEObservationOperator, free_vals, diri_vals)
   obs_vals = obsop(free_vals, diri_vals)
 
   function free_and_diri_vals_to_obs_vals_pullback(adjoint_parent)
     free_v̄als, diri_v̄als = obsop.cache[end-1], obsop.cache[end]
-    compute_adjoints!(
+    _compute_obs_op_adjoints!(
       obsop.cell_to_weights,
       get_cell_dof_ids(obsop.fe_space),
       obsop.cell_to_points,
@@ -134,11 +143,13 @@ function ChainRulesCore.rrule(obsop::FEObservationOperator, free_vals, diri_vals
       adjoint_parent,
       free_v̄als,
       diri_v̄als)
-    return _obs_op_tangent(), free_v̄als, diri_v̄als
+    return NoTangent(), free_v̄als, diri_v̄als
   end
 
   return obs_vals, free_and_diri_vals_to_obs_vals_pullback
 end
+
+Base.:*(a::VectorValue, b::VectorValue) = Gridap.dot(a, b)
 
 """
 Init the cache for the observation operator.
@@ -163,7 +174,7 @@ function _init_obs_op_cache(WT, fe_space, nobs)
   (obs_vals, uh, free_v̄als, diri_v̄als)
 end
 
-function evaluate_obs_vals!(
+function _evaluate_obs_vals!(
   obs_vals,
   cell_to_points::Gridap.Arrays.Table,
   cells_w_points,
@@ -216,7 +227,7 @@ function _free_and_dirichlet_values_accum!(
 
 end
 
-function compute_adjoints!(
+function _compute_obs_op_adjoints!(
   cell_to_weights,
   cell_to_dof_ids,
   cell_to_points,
@@ -236,16 +247,3 @@ function compute_adjoints!(
     cells_w_points,
     diri_v̄als)
 end
-
-function _obs_op_tangent()
-  Tangent{FEObservationOperator}(;
-    obs_points=NoTangent(),
-    fe_space=NoTangent(),
-    cells_w_points=NoTangent(),
-    cell_to_points=NoTangent(),
-    cell_to_weights=NoTangent(),
-    filtered_indices=NoTangent(),
-    cache=NoTangent())
-end
-
-Base.:*(a::VectorValue, b::VectorValue) = Gridap.dot(a, b)

@@ -39,6 +39,13 @@ import LinearAlgebra: Diagonal, mul!
 import Random: rand!
 
 
+abstract type InverseProblemsToolType end
+
+function Base.show(io::IO, iv::InverseProblemsToolType)
+  println(io, typeof(iv).name.name, "()")
+end
+
+
 include("FEObservationOperators.jl")
 export FEObservationOperator
 export filter_observation_values

@@ -1,4 +1,4 @@
-abstract type PDEConstrainedLoss end
+abstract type PDEConstrainedLoss <: InverseProblemsToolType end
 
 """
 An operator that computes the gradient of the loss function with respect to unknown
@@ -112,7 +112,7 @@ function ChainRulesCore.rrule(ll::LinearPDEConstrainedLoss, ps...)
         p̄ .= j̄ .* p̄
       end
     end
-    return _adjoint_tangent(), [copy(p̄) for p̄ in p̄s]...
+    return NoTangent(), [copy(p̄) for p̄ in p̄s]...
   end
 
   return j, ps_to_j_pullback
@@ -120,18 +120,4 @@ end
 
 function get_state_function(ll::LinearPDEConstrainedLoss)
   ll.cache[2]
-end
-
-function _adjoint_tangent()
-  Tangent{LinearPDEConstrainedLoss}(;
-    bilinear_form=NoTangent(),
-    linear_form=NoTangent(),
-    trial_space=NoTangent(),
-    test_space=NoTangent(),
-    loss=NoTangent(),
-    sym_bilinear=NoTangent(),
-    interpolation_spaces=NoTangent(),
-    grad_forms=NoTangent(),
-    solver=NoTangent(),
-    cache=NoTangent())
 end

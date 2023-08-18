@@ -1,3 +1,11 @@
+abstract type ParamFuncFEInterpolator <: InverseProblemsToolType end
+abstract type SingleFieldParamFuncFEInterpolator <: ParamFuncFEInterpolator end
+
+abstract type FEInterpolationType end
+abstract type LagrangianFEInterpolation <: FEInterpolationType end
+abstract type MomentBasedFEInterpolation <: FEInterpolationType end
+
+
 """
 A cache that stores ingredients for computing the adjoint.
 
@@ -21,12 +29,6 @@ struct AdjointCache{T}
 end
 
 
-abstract type ParamFuncFEInterpolator end
-
-abstract type FEInterpolationType end
-abstract type LagrangianFEInterpolation <: FEInterpolationType end
-abstract type MomentBasedFEInterpolation <: FEInterpolationType end
-
 """
 An operator that given a set of parameter values of a parameterized mathematical
 function defined on the domain returns the free DoF values of the interpolated
@@ -41,7 +43,10 @@ FE function.
 - moments: Moment matrix stored in a sparse matrix (does not apply to Lagrangian elements).
 - cache: Preallocated cache for computing the adjoint.
 """
-struct SingleFieldParamFuncFEInterpolator{R<:FEInterpolationType,T<:Real} <: ParamFuncFEInterpolator
+struct CentralisedSingleFieldParamFuncFEInterpolator{
+  R<:FEInterpolationType,
+  T<:Real} <: SingleFieldParamFuncFEInterpolator
+
   interpolation_space::SingleFieldFESpace
   p_x_to_val::Union{Restructure,Function}
   node_coords::Matrix{T}
@@ -63,7 +68,7 @@ function ParamFuncFEInterpolator(fe_space::SingleFieldFESpace, p_x_to_val, p0)
     R, T = MomentBasedFEInterpolation, eltype(node_coords)
   end
   cache = _init_adjoint_cache(node_coords, p_x_to_val, p0, fe_space, BT)
-  SingleFieldParamFuncFEInterpolator{R,T}(fe_space, p_x_to_val, node_coords, moments, cache)
+  CentralisedSingleFieldParamFuncFEInterpolator{R,T}(fe_space, p_x_to_val, node_coords, moments, cache)
 end
 
 """
@@ -72,14 +77,14 @@ Interpolate the parametrized function, and return the free DoF values.
 # Arguments
 - p: A vector of parameters.
 """
-function (interpolator::SingleFieldParamFuncFEInterpolator{LagrangianFEInterpolation,T1})(
+function (interpolator::CentralisedSingleFieldParamFuncFEInterpolator{LagrangianFEInterpolation,T1})(
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
 
   y = _compute_y_vals(interpolator.cache, interpolator.p_x_to_val, p)
   _compute_zero_mean_dof_values(interpolator.interpolation_space, y)
 end
 
-function (interpolator::SingleFieldParamFuncFEInterpolator{MomentBasedFEInterpolation,T1})(
+function (interpolator::CentralisedSingleFieldParamFuncFEInterpolator{MomentBasedFEInterpolation,T1})(
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
 
   y = _compute_y_vals(interpolator.cache, interpolator.p_x_to_val, p)
@@ -87,7 +92,7 @@ function (interpolator::SingleFieldParamFuncFEInterpolator{MomentBasedFEInterpol
 end
 
 function ChainRulesCore.rrule(
-  interpolator::SingleFieldParamFuncFEInterpolator{LagrangianFEInterpolation,T1},
+  interpolator::CentralisedSingleFieldParamFuncFEInterpolator{LagrangianFEInterpolation,T1},
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
 
   y, back = _compute_interpolator_pullback(interpolator, interpolator.p_x_to_val, p)
@@ -95,7 +100,7 @@ function ChainRulesCore.rrule(
 end
 
 function ChainRulesCore.rrule(
-  interpolator::SingleFieldParamFuncFEInterpolator{MomentBasedFEInterpolation,T1},
+  interpolator::CentralisedSingleFieldParamFuncFEInterpolator{MomentBasedFEInterpolation,T1},
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
 
   y, back = _compute_interpolator_pullback(interpolator, interpolator.p_x_to_val, p)
@@ -118,13 +123,13 @@ Interpolator for multi-field FE space.
 """
 struct MultiFieldParamFuncFEInterpolator{MT<:MultiFieldStyle} <: ParamFuncFEInterpolator
   interpolation_space::FESpace
-  interpolators::Vector{<:ParamFuncFEInterpolator}
+  interpolators::Vector{<:SingleFieldParamFuncFEInterpolator}
   cache
 end
 
 function MultiFieldParamFuncFEInterpolator(
   fe_space::FESpace,
-  interpolators::Vector{<:ParamFuncFEInterpolator})
+  interpolators::Vector{<:SingleFieldParamFuncFEInterpolator})
 
   T = get_multi_field_style(fe_space)
   cache = init_multi_filed_interpolator_cache(fe_space, interpolators)
@@ -161,7 +166,7 @@ function ChainRulesCore.rrule(
       p̄part = back(ūpartitions[i])[2]
       p̄part !== nothing && update_vector_from_subvector!(p̄all, p̄part, pstart_idx, i)
     end
-    _interpolator_tangent(false), p̄all
+    NoTangent(), p̄all
   end
 
   uall, p_to_u_pullback
@@ -198,7 +203,9 @@ struct CompositeParamFuncFEInterpolator{T<:Real} <: ParamFuncFEInterpolator
   cache
 end
 
-function CompositeParamFuncFEInterpolator(interpolator::SingleFieldParamFuncFEInterpolator, Φ::Function)
+function CompositeParamFuncFEInterpolator(
+  interpolator::CentralisedSingleFieldParamFuncFEInterpolator,
+  Φ::Function)
   T = eltype(interpolator.node_coords)
   DΦ = Diagonal(map(Φ, eachslice(interpolator.node_coords; dims=2)))
   v, v̄ = Vector{T}(undef, size(DΦ, 1)), Vector{T}(undef, size(DΦ, 1))
@@ -221,15 +228,13 @@ function ChainRulesCore.rrule(ci::CompositeParamFuncFEInterpolator{T1},
   function p_to_v_pullback(ȳ)
     mul!(v̄, ci.DΦ, ȳ)
     ip̄ = back(v̄)[2]
-    tangent = Tangent{CompositeParamFuncFEInterpolator}(;
-      interpolator=NoTangent(), Φ=NoTangent(), DΦ=NoTangent(), cache=NoTangent())
-    tangent, ip̄
+    NoTangent(), ip̄
   end
 
   v, p_to_v_pullback
 end
 
-function _gather_node_coords(fe_space)
+function _gather_node_coords(fe_space::SingleFieldFESpace)
   cell_coords = get_cell_points(get_fe_dof_basis(fe_space)).cell_phys_point
   cell_dof_ids = get_cell_dof_ids(fe_space)
   cache_cell_dofids, cache_cell_coords = array_cache(cell_dof_ids), array_cache(cell_coords)
@@ -254,7 +259,7 @@ function _gather_node_coords(fe_space)
   return node_coords
 end
 
-function _gather_quad_node_coords_and_moments(fe_space)
+function _gather_quad_node_coords_and_moments(fe_space::SingleFieldFESpace)
   trian = get_triangulation(fe_space)
   cell_dofs = get_fe_dof_basis(fe_space).cell_dof
   cell_dof1 = first(cell_dofs)
@@ -352,7 +357,7 @@ function _init_adjoint_cache(X, p_x_to_val, p0, fe_space, basis_type)
 end
 
 function _compute_interpolator_pullback(
-  interpolator::SingleFieldParamFuncFEInterpolator,
+  interpolator::CentralisedSingleFieldParamFuncFEInterpolator,
   p_x_to_val::Restructure,
   p)
   copyto!(interpolator.cache.p, p)
@@ -363,21 +368,21 @@ function _compute_interpolator_pullback(
     # TO-DO: remove `copyto!`, store ȳ shape, and use reshape
     copyto!(interpolator.cache.ȳ, ȳ)
     copyto!(interpolator.cache.p̄, back(interpolator.cache.ȳ))
-    _interpolator_tangent(), interpolator.cache.p̄
+    NoTangent(), interpolator.cache.p̄
   end
 
   vec(y), p_to_y_pullback
 end
 
 function _compute_interpolator_pullback(
-  interpolator::SingleFieldParamFuncFEInterpolator,
+  interpolator::CentralisedSingleFieldParamFuncFEInterpolator,
   p_x_to_val,
   p)
   y = interpolator(p)
 
   function p_to_y_pullback(ȳ)
     p_to_j̄(p) = ȳ ⋅ interpolator.cache.f(p)
-    _interpolator_tangent(), ForwardDiff.gradient(p_to_j̄, p)
+    NoTangent(), ForwardDiff.gradient(p_to_j̄, p)
   end
 
   y, p_to_y_pullback
@@ -444,23 +449,6 @@ end
 function update_subvector_from_vector!(vpart::Vector{T}, vall::Vector{T}, offset_indices, idx) where {T}
   copyto!(vpart, 1, vall, offset_indices[idx], length(vpart))
 end
-
-function _interpolator_tangent(single=true)
-  if single
-    Tangent{SingleFieldParamFuncFEInterpolator}(;
-      interpolation_space=NoTangent(),
-      p_x_to_val=NoTangent(),
-      node_coords=NoTangent(),
-      moments=NoTangent(),
-      cache=NoTangent())
-  else
-    Tangent{MultiFieldParamFuncFEInterpolator}(;
-      interpolation_space=NoTangent(),
-      interpolators=NoTangent(),
-      cache=NoTangent())
-  end
-end
-
 
 function Base.copyto!(ps::Zygote.Params, x::AbstractVector)
   # @assert length(x) == sum(length, ps)

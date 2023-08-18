@@ -20,7 +20,7 @@ Store ingredients for computing PDE residual vector.
   each of the functions in phs. The signature of grad_forms[i] is assumed to be (phs,dp,vh),
   where dp is the basis of the FE space where phs[i] belongs, vh is the test FE Function.
 """
-struct ResidualCalculator{T<:ResidualType}
+struct ResidualCalculator{T<:ResidualType} <: InverseProblemsToolType
   assembly_space::FESpace
   interpolation_spaces::Tuple{Vararg{FESpace}}
   residual_form
@@ -97,7 +97,7 @@ function ChainRulesCore.rrule(cal::ResidualCalculator, ps...)
         p̄s[i] = assemble_vector(p̄hi, space)
       end
     end
-    _calculator_tangent(), p̄s...
+    NoTangent(), p̄s...
   end
 
   r, ps_to_r_pullback
@@ -118,7 +118,7 @@ function ChainRulesCore.rrule(cal::ResidualCalculator{ForwardAffineResidual}, u.
 
   function u_to_r_pullback(r̄)
     mul!(ū, A', r̄)
-    _calculator_tangent(), ū
+    NoTangent(), ū
   end
 
   r, u_to_r_pullback
@@ -135,15 +135,6 @@ function _build_cache(res_form, assem_space, interpol_spaces)
   r̄h = zero(assem_space)
   p̄s = Vector{AbstractVector{eltype(r)}}(undef, length(phs))
   (phs, r, r̄h, p̄s)
-end
-
-function _calculator_tangent()
-  Tangent{ResidualCalculator}(;
-    assembly_space=NoTangent(),
-    interpolation_spaces=NoTangent(),
-    residual_form=NoTangent(),
-    grad_forms=NoTangent(),
-    cache=NoTangent())
 end
 
 function _assemble_matrix_and_vector(a, l, Ug, V0)

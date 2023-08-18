@@ -8,7 +8,7 @@ An operator that given b, returns x such that Ax=b, with A a non-singular matrix
 - x̄: preallocated vector to store the gradient ∂/∂x
 """
 
-struct ImplicitInversor{VectorType}
+struct ImplicitInversor{VectorType} <: InverseProblemsToolType
   numsetup            :: NumericalSetup
   transposed_numsetup :: NumericalSetup
   y                   :: VectorType
@@ -48,16 +48,8 @@ function ChainRulesCore.rrule(iinv::ImplicitInversor{VectorType}, x::VectorType)
   y = iinv(x)
   function x_to_y_pullback(ȳ)
     solve!(iinv.x̄, iinv.transposed_numsetup, ȳ)
-    _inversor_tangent(), iinv.x̄
+    NoTangent(), iinv.x̄
   end
 
   y, x_to_y_pullback
-end
-
-function _inversor_tangent()
-  Tangent{ImplicitInversor}(;
-    numsetup=NoTangent(),
-    transposed_numsetup=NoTangent(),
-    y=NoTangent(),
-    x̄=NoTangent())
 end
