@@ -1,6 +1,7 @@
 module InverseProblemsTools
 
 import Gridap, ChainRulesCore, Flux, ForwardDiff, Zygote
+import GridapDistributed, PartitionedArrays, MPI, LinearAlgebra
 
 import Gridap: FEFunction, FESpace, TrialFESpace, VectorValue
 import Gridap: assemble_vector, assemble_matrix, lazy_map, ⋅, solve!
@@ -13,7 +14,7 @@ import Gridap.CellData: _point_to_cell!, get_cell_points
 import Gridap.CellData: make_inverse_table, _point_to_cell_cache, get_data
 import Gridap.CellData: KDTreeSearch, Broadcasting, DomainContribution, Reindex
 import Gridap.CellData: GenericCellField, CellField
-import Gridap.FESpaces: SingleFieldFESpace, ZeroMeanFESpace
+import Gridap.FESpaces: SingleFieldFESpace, ZeroMeanFESpace, DirichletFESpace
 import Gridap.FESpaces: SparseMatrixAssembler, assemble_matrix_and_vector
 import Gridap.FESpaces: assemble_vector!, collect_cell_matrix_and_vector
 import Gridap.FESpaces: zero_free_values, get_free_dof_values, get_dirichlet_dof_values
@@ -21,12 +22,19 @@ import Gridap.FESpaces: get_fe_basis, get_trial_fe_basis
 import Gridap.FESpaces: get_fe_dof_basis, get_vector_type
 import Gridap.Fields: inverse_map
 import Gridap.Geometry: get_cell_map
-import Gridap.Helpers: @notimplemented
+import Gridap.Helpers: @notimplemented, @abstractmethod, @unreachable
 import Gridap.ReferenceFEs: LagrangianDofBasis, MomentBasedDofBasis
 import Gridap.MultiField: MultiFieldFESpace, MultiFieldStyle
 import Gridap.MultiField: StridedMultiFieldStyle, ConsecutiveMultiFieldStyle
+import GridapDistributed: DistributedCellField, DistributedMultiFieldFEFunction
+import GridapDistributed: DistributedFESpace, DistributedDiscreteModel
+import GridapDistributed: DistributedSingleFieldFESpace, DistributedMultiFieldFESpace
+import GridapDistributed: fetch_vector_ghost_values!, generate_gids, get_cell_gids
+import PartitionedArrays: PVector, MPIArray, DebugArray, LocalIndices
+import PartitionedArrays: own_to_local, local_to_owner, own_to_owner, ghost_to_local
+import PartitionedArrays: partition, i_am_main, own_values
 
-import ChainRulesCore: Tangent, NoTangent
+import ChainRulesCore: Tangent, NoTangent, unthunk
 
 import FillArrays: Fill
 
@@ -34,7 +42,7 @@ import Optimisers: Restructure
 
 import SparseArrays: AbstractSparseMatrix, SparseMatrixCSC, sparse, spzeros
 
-import LinearAlgebra: Diagonal, mul!
+import LinearAlgebra: Diagonal, mul!, norm1, norm2, norm_sqr
 
 import Random: rand!
 
@@ -48,6 +56,7 @@ end
 
 include("FEObservationOperators.jl")
 export FEObservationOperator
+export MultiFieldDataMisfitCalculator
 export filter_observation_values
 
 include("ParamFuncFEInterpolators.jl")

@@ -6,4 +6,8 @@ using Test
   include("InverseProblemsToolsTests.jl")
 end
 
+@testset "InverseProblemsToolsMPITests" begin
+  include("mpi/runtests.jl")
+end
+
 end  # module

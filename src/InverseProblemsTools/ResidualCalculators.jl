@@ -46,7 +46,7 @@ function ResidualCalculator(
     interpolation_spaces,
     residual_form,
     grad_forms,
-    _build_cache(residual_form, assembly_space, interpolation_spaces))
+    _init_res_cal_cache(residual_form, assembly_space, interpolation_spaces))
 end
 
 function ResidualCalculator(
@@ -77,7 +77,7 @@ Compute the PDE residual vector.
 function (cal::ResidualCalculator)(ps...)
   phs, r, _ = cal.cache
   for i in eachindex(phs)
-    update_free_dof_values!(phs[i], ps[i])
+    _update_free_dof_values!(phs[i], ps[i])
   end
   rh = cal.residual_form(phs, get_fe_basis(cal.assembly_space))
   assemble_vector!(rh, r, cal.assembly_space)
@@ -88,7 +88,7 @@ function ChainRulesCore.rrule(cal::ResidualCalculator, ps...)
   cal(ps...)  # phs and r are updated here
 
   function ps_to_r_pullback(r̄)
-    update_free_dof_values!(r̄h, r̄)
+    _update_free_dof_values!(r̄h, r̄)
     for (i, space) in enumerate(spaces)
       p̄hi = cal.grad_forms[i](phs, get_fe_basis(space), r̄h)
       if isdefined(p̄s, i)
@@ -124,11 +124,21 @@ function ChainRulesCore.rrule(cal::ResidualCalculator{ForwardAffineResidual}, u.
   r, u_to_r_pullback
 end
 
-function update_free_dof_values!(vh::FEFunction, v::AbstractVector)
+function _update_free_dof_values!(vh::FEFunction, v::AbstractVector)
   get_free_dof_values(vh) .= v
 end
 
-function _build_cache(res_form, assem_space, interpol_spaces)
+function _update_free_dof_values!(
+  vh::Union{DistributedCellField, DistributedMultiFieldFEFunction},
+  v::PVector)
+  u = get_free_dof_values(vh)
+  u .= v
+  if u.index_partition !== v.index_partition
+    fetch_vector_ghost_values!(partition(u), map(reverse, u.cache)) |> wait
+  end
+end
+
+function _init_res_cal_cache(res_form, assem_space, interpol_spaces)
   phs = Tuple(zero(space) for space in interpol_spaces)
   rh = res_form(phs, get_fe_basis(assem_space))
   r = assemble_vector(rh, assem_space)

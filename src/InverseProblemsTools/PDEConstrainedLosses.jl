@@ -1,5 +1,9 @@
 abstract type PDEConstrainedLoss <: InverseProblemsToolType end
 
+function get_state_function(ll::PDEConstrainedLoss)
+  @abstractmethod
+end
+
 """
 An operator that computes the gradient of the loss function with respect to unknown
 model parameters for linear PDEs. The bilinear form should be in the form of
@@ -76,7 +80,7 @@ Compute the data misfit.
 function (ll::LinearPDEConstrainedLoss)(ps...)
   phs, uh, a, l, numsetup, _ = ll.cache
   for (i, p) in enumerate(ps)
-    update_free_dof_values!(phs[i], p)
+    _update_free_dof_values!(phs[i], p)
   end
   A, b = _assemble_matrix_and_vector(a, l, ll.trial_space, ll.test_space)
   numerical_setup!(numsetup, A)
@@ -87,7 +91,7 @@ end
 function ChainRulesCore.rrule(ll::LinearPDEConstrainedLoss, ps...)
   phs, uh, a, l, numsetup, transposed_numsetup, λh, p̄s = ll.cache
   for (i, p) in enumerate(ps)
-    update_free_dof_values!(phs[i], p)
+    _update_free_dof_values!(phs[i], p)
   end
   A, b = _assemble_matrix_and_vector(a, l, ll.trial_space, ll.test_space)
   numerical_setup!(numsetup, A)

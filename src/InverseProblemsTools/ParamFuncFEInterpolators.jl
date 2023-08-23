@@ -5,6 +5,46 @@ abstract type FEInterpolationType end
 abstract type LagrangianFEInterpolation <: FEInterpolationType end
 abstract type MomentBasedFEInterpolation <: FEInterpolationType end
 
+function Base.copyto!(ps::Zygote.Params, x::AbstractVector)
+  # @assert length(x) == sum(length, ps)
+  i = 1
+  for p in ps
+    copyto!(p, 1, x, i, length(p))
+    i += length(p)
+  end
+  ps
+end
+
+function Base.copyto!(x::AbstractVector, ps::Zygote.Params)
+  # @assert length(x) == sum(length, ps)
+  i = 1
+  for p in ps
+    copyto!(x, i, p, 1, length(p))
+    i += length(p)
+  end
+  x
+end
+
+function Base.copyto!(gs::Zygote.Grads, x::AbstractVector)
+  # @assert length(x) == sum(length, gs.params)
+  i = 1
+  for p in gs.params
+    copyto!(gs[p], 1, x, i, length(p))
+    i += length(p)
+  end
+  gs
+end
+
+function Base.copyto!(x::AbstractVector, gs::Zygote.Grads)
+  # @assert length(x) == sum(length, gs.params)
+  i = 1
+  for p in gs.params
+    copyto!(x, i, gs[p], 1, length(p))
+    i += length(p)
+  end
+  x
+end
+
 
 """
 A cache that stores ingredients for computing the adjoint.
@@ -18,7 +58,7 @@ A cache that stores ingredients for computing the adjoint.
 - f: the function to compute the DoF values.
 - d: the indices for own and ghost DoFs.
 """
-struct AdjointCache{T}
+struct InterpolatorAdjointCache{T}
   p̄::Vector{T}
   p::Union{Zygote.Params,Vector{T}}
   ȳ::Array{T}
@@ -51,23 +91,21 @@ struct CentralisedSingleFieldParamFuncFEInterpolator{
   p_x_to_val::Union{Restructure,Function}
   node_coords::Matrix{T}
   moments::SparseMatrixCSC{T,Int32}
-  cache::AdjointCache{T}
+  cache::InterpolatorAdjointCache{T}
 end
 
 function ParamFuncFEInterpolator(fe_space::SingleFieldFESpace, p_x_to_val, p0)
-  BT = eltype(get_data(get_fe_dof_basis(fe_space)))
-  @assert BT <: LagrangianDofBasis || BT <: MomentBasedDofBasis """
-  The interpolator only supports Lagrangian or moment based interpolation!"""
+  R = _get_interpolation_type(fe_space)
 
-  if BT <: LagrangianDofBasis
+  if R == LagrangianFEInterpolation
     node_coords = _gather_node_coords(fe_space)
-    R, T = LagrangianFEInterpolation, eltype(node_coords)
+    T = eltype(node_coords)
     moments = spzeros(T, Int32, 0, 0)
   else
     node_coords, moments = _gather_quad_node_coords_and_moments(fe_space)
-    R, T = MomentBasedFEInterpolation, eltype(node_coords)
+    T = eltype(node_coords)
   end
-  cache = _init_adjoint_cache(node_coords, p_x_to_val, p0, fe_space, BT)
+  cache = _init_interpolator_cache(fe_space, node_coords, p_x_to_val, p0, R)
   CentralisedSingleFieldParamFuncFEInterpolator{R,T}(fe_space, p_x_to_val, node_coords, moments, cache)
 end
 
@@ -79,14 +117,12 @@ Interpolate the parametrized function, and return the free DoF values.
 """
 function (interpolator::CentralisedSingleFieldParamFuncFEInterpolator{LagrangianFEInterpolation,T1})(
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
-
   y = _compute_y_vals(interpolator.cache, interpolator.p_x_to_val, p)
   _compute_zero_mean_dof_values(interpolator.interpolation_space, y)
 end
 
 function (interpolator::CentralisedSingleFieldParamFuncFEInterpolator{MomentBasedFEInterpolation,T1})(
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
-
   y = _compute_y_vals(interpolator.cache, interpolator.p_x_to_val, p)
   mul!(interpolator.cache.u, interpolator.moments, y)
 end
@@ -94,7 +130,6 @@ end
 function ChainRulesCore.rrule(
   interpolator::CentralisedSingleFieldParamFuncFEInterpolator{LagrangianFEInterpolation,T1},
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
-
   y, back = _compute_interpolator_pullback(interpolator, interpolator.p_x_to_val, p)
   _compute_zero_mean_pullback(interpolator.interpolation_space, y, back)
 end
@@ -102,7 +137,6 @@ end
 function ChainRulesCore.rrule(
   interpolator::CentralisedSingleFieldParamFuncFEInterpolator{MomentBasedFEInterpolation,T1},
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
-
   y, back = _compute_interpolator_pullback(interpolator, interpolator.p_x_to_val, p)
 
   function p_to_u_pullback(ū)
@@ -122,17 +156,17 @@ Interpolator for multi-field FE space.
 - cache: Preallocated vectors for forward and gradient computation.
 """
 struct MultiFieldParamFuncFEInterpolator{MT<:MultiFieldStyle} <: ParamFuncFEInterpolator
-  interpolation_space::FESpace
+  interpolation_space::Union{MultiFieldFESpace,DistributedMultiFieldFESpace}
   interpolators::Vector{<:SingleFieldParamFuncFEInterpolator}
   cache
 end
 
 function MultiFieldParamFuncFEInterpolator(
-  fe_space::FESpace,
+  fe_space::Union{MultiFieldFESpace,DistributedMultiFieldFESpace},
   interpolators::Vector{<:SingleFieldParamFuncFEInterpolator})
 
-  T = get_multi_field_style(fe_space)
-  cache = init_multi_filed_interpolator_cache(fe_space, interpolators)
+  T = _get_multi_field_style(fe_space)
+  cache = _init_multi_filed_interpolator_cache(fe_space, interpolators)
   MultiFieldParamFuncFEInterpolator{T}(fe_space, interpolators, cache)
 end
 
@@ -140,9 +174,9 @@ function (mi::MultiFieldParamFuncFEInterpolator{ConsecutiveMultiFieldStyle})(
   p::AbstractVector{T}) where {T<:Real}
   uall, ustart_idx, ppartitions, pstart_idx, _ = mi.cache
   for (i, interpolator) in enumerate(mi.interpolators)
-    update_subvector_from_vector!(ppartitions[i], p, pstart_idx, i)
+    _update_subvector_from_vector!(ppartitions[i], p, pstart_idx, i)
     upart = interpolator(ppartitions[i])
-    update_vector_from_subvector!(uall, upart, ustart_idx, i)
+    _update_vector_from_subvector!(uall, upart, ustart_idx, i)
   end
   uall
 end
@@ -154,17 +188,17 @@ function ChainRulesCore.rrule(
   uall, ustart_idx, ppartitions, pstart_idx, ūpartitions, ūstart_idx, p̄all = mi.cache
   backs = []
   for (i, interpolator) in enumerate(mi.interpolators)
-    update_subvector_from_vector!(ppartitions[i], p, pstart_idx, i)
+    _update_subvector_from_vector!(ppartitions[i], p, pstart_idx, i)
     upart, back = ChainRulesCore.rrule(interpolator, ppartitions[i])
     push!(backs, back)
-    update_vector_from_subvector!(uall, upart, ustart_idx, i)
+    _update_vector_from_subvector!(uall, upart, ustart_idx, i)
   end
 
   function p_to_u_pullback(ū)
     for (i, back) in enumerate(backs)
-      update_subvector_from_vector!(ūpartitions[i], ū, ūstart_idx, i)
+      _update_subvector_from_vector!(ūpartitions[i], ū, ūstart_idx, i)
       p̄part = back(ūpartitions[i])[2]
-      p̄part !== nothing && update_vector_from_subvector!(p̄all, p̄part, pstart_idx, i)
+      p̄part !== nothing && _update_vector_from_subvector!(p̄all, p̄part, pstart_idx, i)
     end
     NoTangent(), p̄all
   end
@@ -234,6 +268,83 @@ function ChainRulesCore.rrule(ci::CompositeParamFuncFEInterpolator{T1},
   v, p_to_v_pullback
 end
 
+struct DistributedSingleFieldParamFuncFEInterpolator{
+  R<:FEInterpolationType,
+  T<:Real} <: SingleFieldParamFuncFEInterpolator
+
+  interpolation_space::DistributedFESpace
+  p_x_to_val::Union{Restructure,Function}
+  node_coords::AbstractVector{Tuple{Vararg{Matrix{T}}}}
+  moments::AbstractVector{Tuple{Vararg{SparseMatrixCSC{T,Int32}}}}
+  cache
+end
+
+function ParamFuncFEInterpolator(fe_space::DistributedFESpace, p_x_to_val, p0)
+  R = _get_interpolation_type(fe_space)
+  if R == LagrangianFEInterpolation
+    node_coords = _gather_distributed_node_coords(fe_space)
+    moments = map(_ -> (), fe_space.spaces)
+  else
+    node_coords, moments = _gather_distributed_quad_node_coords_and_moments(fe_space)
+  end
+  T = eltype(eltype(eltype(node_coords)))
+  cache = _init_distributed_interpolator_cache(fe_space, node_coords, p_x_to_val, p0, R)
+  DistributedSingleFieldParamFuncFEInterpolator{R,T}(
+    fe_space,
+    p_x_to_val,
+    node_coords,
+    moments,
+    cache)
+end
+
+function (interpolator::DistributedSingleFieldParamFuncFEInterpolator{LagrangianFEInterpolation,T1})(
+  p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
+  p_x_to_val = interpolator.p_x_to_val
+  adj_cache, dof_vals = interpolator.cache
+  map(adj_cache, interpolator.node_coords) do cache, Xs
+    _compute_distributed_lagrangian_y_vals!(cache, p_x_to_val, Xs, p)
+  end
+  dof_vals
+end
+
+function (interpolator::DistributedSingleFieldParamFuncFEInterpolator{MomentBasedFEInterpolation,T1})(
+  p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
+  p_x_to_val = interpolator.p_x_to_val
+  adj_cache, dof_vals = interpolator.cache
+  map(adj_cache, interpolator.node_coords, interpolator.moments) do cache, Xs, Ms
+    y = _compute_distributed_moment_based_y_vals(cache, p_x_to_val, Xs, p)
+    map(cache.d, Ms) do d, M
+      mul!(view(cache.u, d), M, y)
+    end
+  end
+  dof_vals
+end
+
+function ChainRulesCore.rrule(
+  interpolator::DistributedSingleFieldParamFuncFEInterpolator,
+  p::AbstractVector{T}) where {T<:Real}
+  return _compute_distributed_interpolator_pullback(interpolator, interpolator.p_x_to_val, p)
+end
+
+function _get_interpolation_type(fe_space)
+  BT = _get_dof_basis_type(fe_space)
+  @assert BT <: LagrangianDofBasis || BT <: MomentBasedDofBasis """
+  The interpolator only supports Lagrangian or moment based interpolation!"""
+
+  if BT <: LagrangianDofBasis
+    return LagrangianFEInterpolation
+  end
+  MomentBasedFEInterpolation
+end
+
+function _get_dof_basis_type(fe_space::SingleFieldFESpace)
+  eltype(get_data(get_fe_dof_basis(fe_space)))
+end
+
+function _get_dof_basis_type(fe_space::DistributedSingleFieldFESpace)
+  _get_dof_basis_type(_get_current_element(fe_space.spaces))
+end
+
 function _gather_node_coords(fe_space::SingleFieldFESpace)
   cell_coords = get_cell_points(get_fe_dof_basis(fe_space)).cell_phys_point
   cell_dof_ids = get_cell_dof_ids(fe_space)
@@ -257,6 +368,18 @@ function _gather_node_coords(fe_space::SingleFieldFESpace)
     end
   end
   return node_coords
+end
+
+function _gather_distributed_node_coords(fe_space::DistributedFESpace)
+  Xls = map(_gather_node_coords, fe_space.spaces)
+  o2l_idx, g2l_idx = own_to_local(fe_space.gids), ghost_to_local(fe_space.gids)
+  ds = map((space, X) -> div(num_free_dofs(space), size(X, 2), RoundNearest), fe_space.spaces, Xls)
+  node_coords = map(Xls, ds, o2l_idx, g2l_idx) do X, d, o2lid, g2lid
+    oidx = _get_coords_indices(d, o2lid)
+    gidx = _get_coords_indices(d, g2lid)
+    (Matrix(view(X, :, oidx)), Matrix(view(X, :, gidx)))
+  end
+  node_coords
 end
 
 function _gather_quad_node_coords_and_moments(fe_space::SingleFieldFESpace)
@@ -307,53 +430,86 @@ function _gather_quad_node_coords_and_moments(fe_space::SingleFieldFESpace)
   node_coords[:, 1:inode], moments
 end
 
-function _gather_cell_dof_moments_and_nodes(face_moments, face_nodes, ndof)
-  tp = eltype(eltype(face_moments))
-  T, D, idof = eltype(tp), length(tp), 1
-  dof_moments = Vector{Matrix{T}}(undef, ndof)
-  dof_nodes = Vector{UnitRange{Int32}}(undef, ndof)
-  for ifm in eachindex(face_moments)
-    face_moment = face_moments[ifm]
-    if length(face_moment) == 0
-      continue
-    end
-    ni, nj = size(face_moment)
-    for id in 1:nj
-      dof_moment = Matrix{T}(undef, (D, ni))
-      for im in 1:ni
-        dof_moment[:, im] .= face_moment[im, id].data
-      end
-      dof_moments[idof] = dof_moment
-      dof_nodes[idof] = Int32(face_nodes[ifm].start):Int32(face_nodes[ifm].stop)
-      idof += 1
-    end
+function _gather_distributed_quad_node_coords_and_moments(fe_space::DistributedFESpace)
+  XMs = map(_gather_quad_node_coords_and_moments, fe_space.spaces)
+  o2l_idx, g2l_idx = own_to_local(fe_space.gids), ghost_to_local(fe_space.gids)
+  node_coords = map(XM -> (XM[1],), XMs)
+  moments = map(XMs, o2l_idx, g2l_idx) do XM, o2lid, g2lid
+    MO = SparseMatrixCSC(view(XM[2], o2lid, :))
+    MG = SparseMatrixCSC(view(XM[2], g2lid, :))
+    (MO, MG)
   end
-  dof_moments, dof_nodes
+  (node_coords, moments)
 end
 
-function _compute_y_vals(cache::AdjointCache, p_x_to_val::Restructure, p)
-  copyto!(cache.p, p)
-  vec(cache.f())
-end
-
-function _compute_y_vals(cache::AdjointCache, p_x_to_val, p)
-  vec(cache.f(p))
-end
-
-function _init_adjoint_cache(X, p_x_to_val, p0, fe_space, basis_type)
+function _init_interpolator_cache(fe_space, X, p_x_to_val, p0, inpl_type)
   T = eltype(X)
-  u = basis_type <: MomentBasedDofBasis ? Vector{T}(undef, num_free_dofs(fe_space)) : T[]
+  u = inpl_type <: MomentBasedFEInterpolation ? Vector{T}(undef, num_free_dofs(fe_space)) : T[]
   if isa(p_x_to_val, Restructure)
     nn = p_x_to_val(p0)
     p = Flux.params(nn)
     f() = nn(X)
-    return AdjointCache{T}(similar(p0), p, f(), T[], u, f, nothing)
+    return InterpolatorAdjointCache{T}(similar(p0), p, f(), T[], u, f, nothing)
   end
   x = X[:, 1]
   y = p_x_to_val(p0, x)
   fmt(v) = length(y) == 1 ? identity(v) : reduce(hcat, v)
   p_to_y(p) = fmt(map(x -> p_x_to_val(p, x), eachslice(X, dims=2)))
-  AdjointCache{T}(similar(p0), similar(p0), T[], T[], u, p_to_y, nothing)
+  InterpolatorAdjointCache{T}(similar(p0), similar(p0), T[], T[], u, p_to_y, nothing)
+end
+
+function _init_distributed_interpolator_cache(fe_space, Xs, p_x_to_val, p0, inpl_type)
+  o2l_idx, g2l_idx = own_to_local(fe_space.gids), ghost_to_local(fe_space.gids)
+  adj_cache = map(Xs, o2l_idx, g2l_idx) do X, o2lid, g2lid
+    T = eltype(eltype(X))
+    u, d = Vector{T}(undef, length(o2lid) + length(g2lid)), (o2lid, g2lid)
+    ū = inpl_type <: MomentBasedFEInterpolation ? Vector{T}(undef, length(o2lid)) : T[]
+    if isa(p_x_to_val, Restructure)
+      nn = p_x_to_val(p0)
+      p = Flux.params(nn)
+      InterpolatorAdjointCache{T}(similar(p0), p, similar(nn(X[1])), ū, u, nn, d)
+    else
+      y1 = p_x_to_val(p0, X[1][:, 1])
+      fmt(v) = length(y1) == 1 ? identity(v) : reduce(hcat, v)
+      pX_to_y(p, X) = fmt(map(x -> p_x_to_val(p, x), eachslice(X, dims=2)))
+      ȳ = Vector{T}(undef, length(o2lid))
+      InterpolatorAdjointCache{T}(similar(p0), zeros(T, 0), ȳ, ū, u, pX_to_y, d)
+    end
+  end
+  # modify `y` in adjoint cache will also modify dof_vals
+  dof_vals = PVector(map(c -> c.u, adj_cache), partition(fe_space.gids))
+  (adj_cache, dof_vals)
+end
+
+function _compute_y_vals(cache, p_x_to_val::Restructure, p)
+  copyto!(cache.p, p)
+  vec(cache.f())
+end
+
+function _compute_y_vals(cache, p_x_to_val, p)
+  vec(cache.f(p))
+end
+
+function _compute_distributed_lagrangian_y_vals!(cache, p_x_to_val::Restructure, Xs, p)
+  copy!(cache.p, p)
+  map(cache.d, Xs) do d, X
+    copyto!(view(cache.u, d), cache.f(X))
+  end
+end
+
+function _compute_distributed_lagrangian_y_vals!(cache, p_x_to_val, Xs, p)
+  map(cache.d, Xs) do d, X
+    copyto!(view(cache.u, d), cache.f(p, X))
+  end
+end
+
+function _compute_distributed_moment_based_y_vals(cache, p_x_to_val::Restructure, Xs, p)
+  copy!(cache.p, p)
+  vec(cache.f(Xs[1]))
+end
+
+function _compute_distributed_moment_based_y_vals(cache, p_x_to_val, Xs, p)
+  cache.f(p, Xs[1])
 end
 
 function _compute_interpolator_pullback(
@@ -388,6 +544,96 @@ function _compute_interpolator_pullback(
   y, p_to_y_pullback
 end
 
+function _compute_distributed_interpolator_pullback(
+  interpolator::DistributedSingleFieldParamFuncFEInterpolator{LagrangianFEInterpolation,T},
+  p_x_to_val::Restructure,
+  p) where {T}
+  adj_cache, dof_vals = interpolator.cache
+
+  backs = map(adj_cache, interpolator.node_coords) do cache, Xs
+    copy!(cache.p, p)
+    u1, back = Zygote.pullback(() -> cache.f(Xs[1]), cache.p)
+    copyto!(view(cache.u, cache.d[1]), u1)
+    copyto!(view(cache.u, cache.d[2]), cache.f(Xs[2]))
+    back
+  end
+
+  function p_to_y_pullback(ȳs)
+    p̄s = map(backs, own_values(ȳs), adj_cache) do back, ȳ, cache
+      copyto!(cache.ȳ, ȳ)
+      copy!(cache.p̄, back(cache.ȳ))
+    end
+    NoTangent(), _reduce_distributed_interpolator_adjoints(p̄s)
+  end
+
+  dof_vals, p_to_y_pullback
+end
+
+function _compute_distributed_interpolator_pullback(
+  interpolator::DistributedSingleFieldParamFuncFEInterpolator{MomentBasedFEInterpolation,T},
+  p_x_to_val::Restructure,
+  p) where {T}
+  adj_cache, dof_vals = interpolator.cache
+  node_coords, moments = interpolator.node_coords, interpolator.moments
+
+  backs = map(adj_cache, node_coords, moments) do cache, Xs, Ms
+    copy!(cache.p, p)
+    y, back = Zygote.pullback(() -> cache.f(Xs[1]), cache.p)
+    map(cache.d, Ms) do d, M
+      # mul!(view(cache.u, d), M, vec(y))   !!! very slow !!!
+      copy!(view(cache.u, d), M * vec(y))
+    end
+    back
+  end
+
+  function p_to_u_pullback(ūs)
+    p̄s = map(backs, own_values(ūs), adj_cache, moments) do back, ū, cache, Ms
+      copy!(cache.ū, ū)
+      mul!(vec(cache.ȳ), Ms[1]', cache.ū) # !!! not slow !!!
+      copy!(cache.p̄, back(cache.ȳ))
+    end
+    NoTangent(), _reduce_distributed_interpolator_adjoints(p̄s)
+  end
+
+  return dof_vals, p_to_u_pullback
+end
+
+function _compute_distributed_interpolator_pullback(
+  interpolator::DistributedSingleFieldParamFuncFEInterpolator{LagrangianFEInterpolation,T},
+  p_x_to_val,
+  p) where {T}
+  node_coords, adj_cache = interpolator.node_coords, interpolator.cache[1]
+  function p_to_y_pullback(ȳs)
+    p̄s = map(node_coords, own_values(ȳs), adj_cache) do Xs, ȳ, cache
+      copyto!(cache.ȳ, ȳ)
+      p_to_j̄(p) = cache.ȳ ⋅ cache.f(p, Xs[1])
+      ForwardDiff.gradient(p_to_j̄, p)
+    end
+    NoTangent(), _reduce_distributed_interpolator_adjoints(p̄s)
+  end
+  interpolator(p), p_to_y_pullback
+end
+
+function _compute_distributed_interpolator_pullback(
+  interpolator::DistributedSingleFieldParamFuncFEInterpolator{MomentBasedFEInterpolation,T},
+  p_x_to_val,
+  p) where {T}
+  node_coords, moments = interpolator.node_coords, interpolator.moments
+  adj_cache = interpolator.cache[1]
+
+  function p_to_u_pullback(ūs)
+    p̄s = map(own_values(ūs), adj_cache, node_coords, moments) do ū, cache, Xs, Ms
+      copy!(cache.ū, ū)
+      mul!(cache.ȳ, Ms[1]', cache.ū)
+      p_to_j̄(p) = cache.ȳ ⋅ cache.f(p, Xs[1])
+      ForwardDiff.gradient(p_to_j̄, p)
+    end
+    NoTangent(), _reduce_distributed_interpolator_adjoints(p̄s)
+  end
+
+  return interpolator(p), p_to_u_pullback
+end
+
 function _compute_zero_mean_dof_values(fe_space::ZeroMeanFESpace, y)
   # reference: Gridap.FESpaces._compute_new_fixedval
   vi, ndof, v = fe_space.vol_i, length(y), fe_space.vol
@@ -419,11 +665,15 @@ function _compute_zero_mean_pullback(fe_space, y, back)
   y, back
 end
 
-function get_multi_field_style(fe_space::MultiFieldFESpace)
+function _get_multi_field_style(fe_space::MultiFieldFESpace)
   typeof(fe_space.multi_field_style)
 end
 
-function init_multi_filed_interpolator_cache(fe_space::MultiFieldFESpace, interpolators)
+function _get_multi_field_style(fe_space::DistributedMultiFieldFESpace)
+  typeof(_get_current_element(fe_space.part_fe_space).multi_field_style)
+end
+
+function _init_multi_filed_interpolator_cache(fe_space::MultiFieldFESpace, interpolators)
   PT, nspaces = eltype(first(interpolators).node_coords), length(interpolators)
   ustart_idx, ūpartitions = Vector{Int32}(undef, nspaces), Vector{Vector{PT}}(undef, nspaces)
   pstart_idx, ppartitions = similar(ustart_idx), similar(ūpartitions)
@@ -442,50 +692,130 @@ function init_multi_filed_interpolator_cache(fe_space::MultiFieldFESpace, interp
   (uall, ustart_idx, ppartitions, pstart_idx, ūpartitions, ūstart_idx, p̄all)
 end
 
-function update_vector_from_subvector!(vall::Vector{T}, vpart::Vector{T}, offset_indices, idx) where {T}
+function _init_multi_filed_interpolator_cache(fe_space::DistributedMultiFieldFESpace, interpolators)
+  PT = eltype(get_vector_type(fe_space))
+  nspaces = length(fe_space.field_fe_space)
+  pstart_idx = Vector{Int32}(undef, nspaces)
+  ppartitions = Vector{Vector{PT}}(undef, nspaces)
+  ūstart_idx = map(_ -> Int32[], fe_space.part_fe_space)
+  ustart_idx = map(_ -> Int32[], fe_space.part_fe_space)
+  ūpartitions = Vector{PVector{Vector{PT}}}(undef, nspaces)
+  pidx = 1
+  for (i, space) in enumerate(fe_space.field_fe_space)
+    pstart_idx[i] = pidx
+    np = length(_get_current_element(interpolators[i].cache[1]).p̄)
+    pidx += np
+    ppartitions[i] = Vector{PT}(undef, np)
+
+    upar_vec = map(partition(space.gids), ūstart_idx, ustart_idx) do gids, ūidx, uidx
+      nown, nlocal = length(own_to_local(gids)), length(gids)
+      push!(ūidx, nown)
+      push!(uidx, nlocal)
+      Vector{PT}(undef, nlocal)
+    end
+    ūpartitions[i] = PVector(upar_vec, partition(space.gids))
+  end
+  map(ūstart_idx, ustart_idx) do ūidx, uidx
+    cūidx, cuidx = 1, 1
+    for i in eachindex(ūidx)
+      cūidx += ūidx[i]
+      ūidx[i] = cūidx - ūidx[i]
+      cuidx += uidx[i]
+      uidx[i] = cuidx - uidx[i]
+    end
+  end
+  uallvec = map(ps -> Vector{PT}(undef, num_free_dofs(ps)), fe_space.part_fe_space)
+  uall = PVector(uallvec, partition(fe_space.gids))
+  p̄all = Vector{PT}(undef, pidx - 1)
+  (uall, ustart_idx, ppartitions, pstart_idx, ūpartitions, ūstart_idx, p̄all)
+end
+
+function _update_vector_from_subvector!(
+  vall::Vector{T},
+  vpart::Vector{T},
+  offset_indices,
+  idx) where {T}
   copyto!(vall, offset_indices[idx], vpart, 1, length(vpart))
 end
 
-function update_subvector_from_vector!(vpart::Vector{T}, vall::Vector{T}, offset_indices, idx) where {T}
+function _update_vector_from_subvector!(
+  vall::PVector{Vector{T}},
+  vpart::PVector{Vector{T}},
+  offset_indices,
+  idx) where {T}
+  map(partition(vall), partition(vpart), offset_indices) do va, vp, vidx
+    copyto!(va, vidx[idx], vp, 1, length(vp))
+  end
+end
+
+function _update_subvector_from_vector!(
+  vpart::Vector{T},
+  vall::Vector{T},
+  offset_indices,
+  idx; transform=nothing) where {T}
   copyto!(vpart, 1, vall, offset_indices[idx], length(vpart))
 end
 
-function Base.copyto!(ps::Zygote.Params, x::AbstractVector)
-  # @assert length(x) == sum(length, ps)
-  i = 1
-  for p in ps
-    copyto!(p, 1, x, i, length(p))
-    i += length(p)
+function _update_subvector_from_vector!(
+  vpart::PVector{Vector{T}},
+  vall::PVector{Vector{T}},
+  offset_indices,
+  idx; transform=own_values) where {T}
+  map(transform(vpart), transform(vall), offset_indices) do vp, va, vidx
+    copyto!(vp, 1, va, vidx[idx], length(vp))
   end
-  ps
 end
 
-function Base.copyto!(x::AbstractVector, ps::Zygote.Params)
-  # @assert length(x) == sum(length, ps)
-  i = 1
-  for p in ps
-    copyto!(x, i, p, 1, length(p))
-    i += length(p)
+function _gather_cell_dof_moments_and_nodes(face_moments, face_nodes, ndof)
+  tp = eltype(eltype(face_moments))
+  T, D, idof = eltype(tp), length(tp), 1
+  dof_moments = Vector{Matrix{T}}(undef, ndof)
+  dof_nodes = Vector{UnitRange{Int32}}(undef, ndof)
+  for ifm in eachindex(face_moments)
+    face_moment = face_moments[ifm]
+    if length(face_moment) == 0
+      continue
+    end
+    ni, nj = size(face_moment)
+    for id in 1:nj
+      dof_moment = Matrix{T}(undef, (D, ni))
+      for im in 1:ni
+        dof_moment[:, im] .= face_moment[im, id].data
+      end
+      dof_moments[idof] = dof_moment
+      dof_nodes[idof] = Int32(face_nodes[ifm].start):Int32(face_nodes[ifm].stop)
+      idof += 1
+    end
   end
-  x
+  dof_moments, dof_nodes
 end
 
-function Base.copyto!(gs::Zygote.Grads, x::AbstractVector)
-  # @assert length(x) == sum(length, gs.params)
-  i = 1
-  for p in gs.params
-    copyto!(gs[p], 1, x, i, length(p))
-    i += length(p)
+function _get_coords_indices(d, local_idx)
+  idx = Int32[]
+  for id in local_idx
+    q = div(id, d, RoundUp)
+    if length(idx) == 0 || idx[end] != q
+      push!(idx, q)
+    end
   end
-  gs
+  idx
 end
 
-function Base.copyto!(x::AbstractVector, gs::Zygote.Grads)
-  # @assert length(x) == sum(length, gs.params)
-  i = 1
-  for p in gs.params
-    copyto!(x, i, gs[p], 1, length(p))
-    i += length(p)
-  end
-  x
+function _reduce_distributed_interpolator_adjoints(p̄s::MPIArray)
+  # reduce/reduction is not working: ArgumentError: Type must be isbitstype
+  p̄ = i_am_main(p̄s) ? similar(p̄s.item_ref[]) : nothing
+  MPI.Reduce!(p̄s.item_ref[], p̄, +, 0, MPI.COMM_WORLD)
+  p̄
+end
+
+function _reduce_distributed_interpolator_adjoints(p̄s::DebugArray)
+  reduce(+, p̄s)
+end
+
+function _get_current_element(v::MPIArray)
+  v.item_ref[]
+end
+
+function _get_current_element(v::DebugArray)
+  v.items[1]
 end
