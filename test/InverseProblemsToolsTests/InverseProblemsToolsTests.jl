@@ -7,6 +7,7 @@ import Optimisers: destructure
 import ForwardDiff
 import FillArrays: Fill
 import Random
+import LinearAlgebra: norm2
 
 include("helpers.jl")
 
@@ -45,7 +46,7 @@ end
   ∂V0 = DirichletFESpace(V0)
   Ph = TestFESpace(model, ReferenceFE(lagrangian, Float64, 1))
 
-  obs_points = [[Point(x, y) for x in 0:0.2:1.0, y in 0:0.2:1.0]..., Point(2e5,1.0)]
+  obs_points = [[Point(x, y) for x in 0:0.2:1.0, y in 0:0.2:1.0]..., Point(2e5, 1.0)]
   Random.seed!(100)
   Random.shuffle!(obs_points)
   obs_values = [û(x) for x in obs_points]
@@ -110,39 +111,39 @@ end
 end
 
 @testset "ResidualCalculator should work with manually provided gradients" begin
-   u(x) = 2x[1] + x[1] * x[2] * x[2]
-   f(x) = -x[1] + x[2]
-   g(x) = ∇(u)(x)
-   a(k, u, v) = ∫(∇(v) ⋅ (k * ∇(u)))dΩ
-   l(v) = ∫(f * v)dΩ + ∫((n_Γ ⋅ g) * v)dΓ
-   Ug = TrialFESpace(V0, u)
-   res_form(ps, dv) = a(ps..., dv) - l(dv)
-   Kh = TestFESpace(model, ReferenceFE(lagrangian, Float64, 1))
-   kgrad(ps, dk, dv) = a(dk, ps[2], dv)
-   ugrad(ps, du, dv) = a(ps[1], du, dv)
-   k_idx, u_idx = 1:num_free_dofs(Kh), num_free_dofs(Kh)+1:num_free_dofs(Kh)+num_free_dofs(Ug)
-   res_cal_manu = ResidualCalculator(V0, (Kh, Ug), res_form, (kgrad, ugrad))
-   res_cal_auto = ResidualCalculator(V0, (Kh, Ug), res_form)
+  u(x) = 2x[1] + x[1] * x[2] * x[2]
+  f(x) = -x[1] + x[2]
+  g(x) = ∇(u)(x)
+  a(k, u, v) = ∫(∇(v) ⋅ (k * ∇(u)))dΩ
+  l(v) = ∫(f * v)dΩ + ∫((n_Γ ⋅ g) * v)dΓ
+  Ug = TrialFESpace(V0, u)
+  res_form(ps, dv) = a(ps..., dv) - l(dv)
+  Kh = TestFESpace(model, ReferenceFE(lagrangian, Float64, 1))
+  kgrad(ps, dk, dv) = a(dk, ps[2], dv)
+  ugrad(ps, du, dv) = a(ps[1], du, dv)
+  k_idx, u_idx = 1:num_free_dofs(Kh), num_free_dofs(Kh)+1:num_free_dofs(Kh)+num_free_dofs(Ug)
+  res_cal_manu = ResidualCalculator(V0, (Kh, Ug), res_form, (kgrad, ugrad))
+  res_cal_auto = ResidualCalculator(V0, (Kh, Ug), res_form)
 
-   function loss_manu(θ)
+  function loss_manu(θ)
     θk, θu = θ[k_idx], θ[u_idx]
     r = res_cal_manu(θk, θu)
     r ⋅ r
-   end
+  end
 
-   function loss_auto(θ)
+  function loss_auto(θ)
     θk, θu = θ[k_idx], θ[u_idx]
     r = res_cal_auto(θk, θu)
     r ⋅ r
-   end
+  end
 
-   θ0 = rand(num_free_dofs(Kh)+num_free_dofs(Ug))
-   gmanu = Zygote.gradient(loss_manu, θ0)[1]
-   gauto = Zygote.gradient(loss_auto, θ0)[1]
-   gcdf = cdf_gradient(loss_auto, θ0)
+  θ0 = rand(num_free_dofs(Kh) + num_free_dofs(Ug))
+  gmanu = Zygote.gradient(loss_manu, θ0)[1]
+  gauto = Zygote.gradient(loss_auto, θ0)[1]
+  gcdf = cdf_gradient(loss_auto, θ0)
 
-   @test norm(gauto - gcdf, Inf)  < ϵ∇
-   @test norm(gmanu - gauto, Inf) < ϵδ
+  @test norm(gauto - gcdf, Inf) < ϵ∇
+  @test norm(gmanu - gauto, Inf) < ϵδ
 end
 
 @testset "ForwardAffineResidualCalculator should work" begin
@@ -153,34 +154,34 @@ end
   l(v) = ∫(f * v)dΩ + ∫((n_Γ ⋅ g) * v)dΓ
   Ug = TrialFESpace(V0, u)
   uh = solve(AffineFEOperator(a, l, Ug, V0))
-  res_form(u,dv)=a(u...,dv)-l(dv)
-  grad_form(u,du,dv)=a(du,dv)
-  udofs=rand(num_free_dofs(Ug))
+  res_form(u, dv) = a(u..., dv) - l(dv)
+  grad_form(u, du, dv) = a(du, dv)
+  udofs = rand(num_free_dofs(Ug))
 
-  generic_residual_cal      = ResidualCalculator(V0, (Ug,), res_form)
-  generic_residual_cal_opt  = ResidualCalculator(V0, (Ug,), res_form, (grad_form,))
-  fwd_affine_residual_cal   = ResidualCalculator(V0, Ug, a, l)
+  generic_residual_cal = ResidualCalculator(V0, (Ug,), res_form)
+  generic_residual_cal_opt = ResidualCalculator(V0, (Ug,), res_form, (grad_form,))
+  fwd_affine_residual_cal = ResidualCalculator(V0, Ug, a, l)
 
   function f_generic(u)
-     r=generic_residual_cal(u)
-     r ⋅ r
+    r = generic_residual_cal(u)
+    r ⋅ r
   end
-  g_generic=Zygote.gradient(f_generic,udofs)[1]
+  g_generic = Zygote.gradient(f_generic, udofs)[1]
 
   function f_generic_opt(u)
-    r=generic_residual_cal_opt(u)
-    r ⋅ r
- end
- g_generic_opt=Zygote.gradient(f_generic_opt,udofs)[1]
-
-  function f_fwd_affine(u)
-    r=fwd_affine_residual_cal(u)
+    r = generic_residual_cal_opt(u)
     r ⋅ r
   end
-  g_fwd_affine=Zygote.gradient(f_fwd_affine,udofs)[1]
+  g_generic_opt = Zygote.gradient(f_generic_opt, udofs)[1]
 
-  @test norm(g_generic-g_generic_opt, Inf) < ϵδ
-  @test norm(g_generic-g_fwd_affine, Inf) < ϵδ
+  function f_fwd_affine(u)
+    r = fwd_affine_residual_cal(u)
+    r ⋅ r
+  end
+  g_fwd_affine = Zygote.gradient(f_fwd_affine, udofs)[1]
+
+  @test norm(g_generic - g_generic_opt, Inf) < ϵδ
+  @test norm(g_generic - g_fwd_affine, Inf) < ϵδ
 end
 
 @testset "ImplicitInversor should work as expected" begin
@@ -236,7 +237,7 @@ end
 
   interpolator = ParamFuncFEInterpolator(V0, u_nn, θ0)
 
-  j(θ) = l2_norm(interpolator(θ))
+  j(θ) = norm2(interpolator(θ))
 
   grad_j_θ = Zygote.gradient(j, θ0)[1]
   cdf_grad_j_θ = cdf_gradient(j, θ0)
@@ -250,11 +251,11 @@ end
   reffe = ReferenceFE(lagrangian, Float64, 1; space=:P)
   model = CartesianDiscreteModel((0, 2, 0, 4), (5, 5))
   P = FESpace(model, reffe, conformity=:L2, constraint=:zeromean)
-  
+
   p_interpolator = ParamFuncFEInterpolator(P, u_nn, θ0)
   @test interpolate(x_to_val, P).free_values ≈ p_interpolator(θ0)
 
-  j1(θ) = l2_norm(p_interpolator(θ))
+  j1(θ) = norm2(p_interpolator(θ))
   grad_j1_θ = Zygote.gradient(j1, θ0)[1]
   cdf_grad_j1_θ = cdf_gradient(j1, θ0)
   @test norm(grad_j1_θ - cdf_grad_j1_θ, Inf) < ϵ∇
@@ -274,13 +275,13 @@ end
   rt_observer = FEObservationOperator(obs_points, rtU)
   @test rt_observer(u0) ≈ FEFunction(rtU, u0)(obs_points)
 
-  j1(u) = l2_norm(rt_observer(u))
+  j1(u) = norm2(rt_observer(u))
   test_gradient(j1, u0)
 
   rt_interpolator = ParamFuncFEInterpolator(rtV, u_nn, θ0)
   @test interpolate(x_to_val, rtV).free_values ≈ rt_interpolator(θ0)
 
-  j2(θ) = l2_norm(rt_interpolator(θ))
+  j2(θ) = norm2(rt_interpolator(θ))
   test_gradient(j2, θ0)
 
   # Nedelec elements
@@ -291,13 +292,13 @@ end
   nc_observer = FEObservationOperator(obs_points, ncU)
   @test nc_observer(u0) ≈ FEFunction(ncU, u0)(obs_points)
 
-  j3(u) = l2_norm(nc_observer(u))
+  j3(u) = norm2(nc_observer(u))
   test_gradient(j3, u0)
 
   nc_interpolator = ParamFuncFEInterpolator(ncV, u_nn, θ0)
   @test interpolate(x_to_val, ncV).free_values ≈ nc_interpolator(θ0)
 
-  j4(θ) = l2_norm(nc_interpolator(θ))
+  j4(θ) = norm2(nc_interpolator(θ))
   test_gradient(j4, θ0)
 
   # Vector-valued Lagrangian elements
@@ -314,7 +315,7 @@ end
 
   function j5(θ)
     u = vl_interpolator(θ)
-    l2_norm(vl_observer(u))
+    norm2(vl_observer(u))
   end
   test_gradient(j5, θ0)
 end
@@ -372,18 +373,46 @@ end
   ∂j_∂kθ_auto, ∂j_∂xθ_auto = Zygote.gradient(j2, kθ0, xθ0)
   @test norm(∂j_∂kθ_auto - ∂j_∂kθ_manu, Inf) < ϵ∇
   @test norm(∂j_∂xθ_auto - ∂j_∂xθ_manu, Inf) < ϵ∇
+
+  # weighted residual calculator
+  weights = [1.0, 2.0]
+  ru_idx, rp_idx = 1:num_free_dofs(rtU), num_free_dofs(rtU)+1:num_free_dofs(X)
+
+  function j3(kθ, xθ)
+    k, x = k_interpolator(kθ), x_interpolator(xθ)
+    r = residual_cal2(k, x)
+    t = vcat(weights[1] .* r[ru_idx], weights[2] .* r[rp_idx])
+    norm(t)
+  end
+
+  residual_cal3 = ResidualCalculator(Y, (K, X), residual_form, (kgrad, xgrad), weights)
+  function j4(kθ, xθ)
+    k, x = k_interpolator(kθ), x_interpolator(xθ)
+    r = residual_cal3(k, x)
+    norm(r)
+  end
+
+  j3val, (∂j3_∂kθ_auto, ∂j3_∂xθ_auto) = Zygote.withgradient(j3, kθ0, xθ0)
+  j4val, (∂j4_∂kθ_auto, ∂j4_∂xθ_auto) = Zygote.withgradient(j4, kθ0, xθ0)
+  ∂j4_∂kθ_manu = cdf_gradient(kθ -> j4(kθ, xθ0), kθ0)
+  ∂j4_∂xθ_manu = cdf_gradient(xθ -> j4(kθ0, xθ), xθ0)
+  @test j3val ≈ j4val
+  @test norm(∂j3_∂kθ_auto - ∂j4_∂kθ_auto, Inf) ≈ 0.0
+  @test norm(∂j3_∂xθ_auto - ∂j4_∂xθ_auto, Inf) ≈ 0.0
+  @test norm(∂j4_∂kθ_manu - ∂j4_∂kθ_auto, Inf) < ϵ∇
+  @test norm(∂j4_∂xθ_manu - ∂j4_∂xθ_auto, Inf) < ϵ∇
 end
 
 @testset "composite interpolator should work as expected" begin
   θ0, u_nn = destructure(f64(Chain(Dense(2, 4, tanh), Dense(4, 1))))
 
   interpolator = ParamFuncFEInterpolator(V0, u_nn, θ0)
-  Φ(x) = x[1]*(1 - x[1])*x[2]^2
+  Φ(x) = x[1] * (1 - x[1]) * x[2]^2
   cmpi = CompositeParamFuncFEInterpolator(interpolator, Φ)
-  j1(θ) = l2_norm(cmpi(θ))
+  j1(θ) = norm2(cmpi(θ))
 
   v = map(Φ, eachslice(interpolator.node_coords; dims=2))
-  j2(θ) = l2_norm(v .* vec(u_nn(θ)(interpolator.node_coords)))
+  j2(θ) = norm2(v .* vec(u_nn(θ)(interpolator.node_coords)))
 
   l1, ∂j1_∂θ = Zygote.withgradient(j1, θ0)
   l2 = j2(θ0)
@@ -405,7 +434,7 @@ end
 
   function total_loss(ps, u)
     e = obs_values - obs_operator(u, ps[4])
-    norm(e) + 1e-1*norm(ps[1], 1) + 1e-2*norm(ps[2], 2) + 1e-3norm(ps[3], 3)
+    norm(e) + 1e-1 * norm(ps[1], 1) + 1e-2 * norm(ps[2], 2) + 1e-3norm(ps[3], 3)
   end
 
   a(μh, uh, vh) = ∫(∇(vh) ⋅ (μh * ∇(uh)))dΩ
@@ -425,7 +454,7 @@ end
   l̂(v) = ∫(fh * v)dΩ + ∫(γh * v)dΓ
   ûh = solve(AffineFEOperator(â, l̂, Ûg, V0))
 
-  μgrad(ps, μ, u, v) = a(μ, u+ps[4], v)
+  μgrad(ps, μ, u, v) = a(μ, u + ps[4], v)
   fgrad(ps, f, u, v) = ∫(-1.0 * f * v)dΩ
   γgrad(ps, γ, u, v) = ∫(-1.0 * γ * v)dΓ
   ∂ugrad(ps, ∂u, u, v) = ∫(∇(v) ⋅ (ps[1] * ∇(∂u)))dΩ
@@ -459,7 +488,7 @@ end
   linear_form2(ps, v) = l(ps[1], ps[2], γh, ps[3], v)
   function total_loss2((μ, f, ∂u), u)
     e = obs_values - obs_operator(u, ∂u)
-    norm(e) + 1e-1*norm(μ, 1) + 1e-2*norm(f, 2) + 1e-3norm(γh.free_values, 3)
+    norm(e) + 1e-1 * norm(μ, 1) + 1e-2 * norm(f, 2) + 1e-3norm(γh.free_values, 3)
   end
   interpolation_spaces = (Ph, Ph, ∂V0)
   pde_constrained_loss_auto_grad = PDEConstrainedLoss(

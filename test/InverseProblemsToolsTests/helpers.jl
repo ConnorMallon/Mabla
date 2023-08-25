@@ -93,7 +93,7 @@ function cdf_gradient(f, x, h=1e-4)
     x⁺[i] += h
     x⁻[i] -= h
 
-    manu_grad[i] = (f(x⁺) - f(x⁻)) / (2*h)
+    manu_grad[i] = (f(x⁺) - f(x⁻)) / (2 * h)
 
     x⁺[i] -= h
     x⁻[i] += h
@@ -106,5 +106,3 @@ function test_gradient(f, x, ϵ=1e-5)
   manu_grad = cdf_gradient(f, x)
   @test maximum(abs, auto_grad - manu_grad) < ϵ
 end
-
-l2_norm(v) = sqrt(v ⋅ v)

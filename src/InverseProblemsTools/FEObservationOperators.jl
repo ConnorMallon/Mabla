@@ -1,7 +1,7 @@
 abstract type FEObservationOperator <: InverseProblemsToolType end
 abstract type DataMisfitCalculator <: InverseProblemsToolType end
 
-function filter_observation_values(op::FEObservationOperator, obs_values::AbstractVector)
+function filter_observation_values(::FEObservationOperator, ::AbstractVector)
   @abstractmethod
 end
 
@@ -339,8 +339,8 @@ function MultiFieldDataMisfitCalculator(
   obs_values::Vector{<:AbstractVector};
   loss_functions::Vector{<:Function}=Function[], weights=Float64[])
   nops = length(obs_operators)
-  isempty(weights) ? weights = ones(nops) : nothing
-  isempty(loss_functions) ? loss_functions = [norm2 for _ in 1:nops] : nothing
+  isempty(weights) && (weights = ones(nops))
+  isempty(loss_functions) && (loss_functions = [norm2 for _ in 1:nops])
   _validate_multi_field_data_misfit_cal_inputs(fe_space, obs_operators, obs_values, loss_functions, weights)
 
   supported_losses = Set([norm1, norm2, norm_sqr])
@@ -366,7 +366,8 @@ end
 
 function ChainRulesCore.rrule(cal::MultiFieldDataMisfitCalculator, u::PVector)
   upartitions, ustart_idx, ūall, errs = cal.cache
-  total_loss, errbacks, opsbacks = 0.0, [], []  # TODO change type of total_loss
+  total_loss, num_field = zero(eltype(u)), length(cal.obs_operators)
+  opsbacks, errbacks = [], Vector{Function}(undef, num_field)
   for (i, upart) in enumerate(upartitions)
     _update_subvector_from_vector!(upart, u, ustart_idx, i; transform=partition)
     ops, ovi = cal.obs_operators[i].operators, cal.obs_values[i]
@@ -378,14 +379,15 @@ function ChainRulesCore.rrule(cal::MultiFieldDataMisfitCalculator, u::PVector)
     push!(opsbacks, opsback)
     ji, errback = ChainRulesCore.rrule(cal.loss_functions[i], errs[i])
     total_loss += cal.weights[i] * ji
-    push!(errbacks, errback)
+    errbacks[i] = errback
   end
 
   function u_to_j_pullback(j̄)
+    wone = one(eltype(cal.weights))
     for (i, opsback) in enumerate(opsbacks)
       ērr = errbacks[i](j̄)[2]
       map(opsback, partition(ūall), ustart_idx, partition(ērr)) do opback, ūa, uidx, ē
-        cal.weights[i] != 1.0 ? ē .*= cal.weights[i] : nothing
+        cal.weights[i] != wone && (ē .*= cal.weights[i])
         ūpart = opback(ē)[2]
         _update_vector_from_subvector!(ūa, ūpart, uidx, i)
       end
@@ -411,9 +413,10 @@ function ChainRulesCore.rrule(cal::MultiFieldDataMisfitCalculator, u::Vector{T})
   end
 
   function u_to_j_pullback(j̄)
+    wone = one(eltype(cal.weights))
     for (i, opback) in enumerate(opbacks)
       ērr = unthunk(errbacks[i](j̄)[2])
-      cal.weights[i] != 1.0 ? ērr .*= cal.weights[i] : nothing
+      cal.weights[i] != wone && (ērr .*= cal.weights[i])
       ūpart = opback(ērr)[2]
       _update_vector_from_subvector!(ūall, ūpart, ustart_idx, i)
     end
@@ -585,23 +588,15 @@ end
 function _init_multi_field_data_misfit_cal_cache(fe_space::DistributedMultiFieldFESpace, obs_values)
   PT = eltype(get_vector_type(fe_space))
   nspaces = length(fe_space.field_fe_space)
-  ustart_idx = map(_ -> Int32[], fe_space.part_fe_space)
+  ustart_idx = map(_ -> [Int32(1)], fe_space.part_fe_space)
   upartitions = Vector{PVector{Vector{PT}}}(undef, nspaces)
   for (i, space) in enumerate(fe_space.field_fe_space)
     upar_vec = map(partition(space.gids), ustart_idx) do gids, uidx
       nlocal = length(gids)
-      push!(uidx, nlocal)
+      i < nspaces && push!(uidx, uidx[end] + nlocal)
       Vector{PT}(undef, nlocal)
     end
     upartitions[i] = PVector(upar_vec, partition(space.gids))
-  end
-
-  map(ustart_idx) do uidx
-    cuidx = 1
-    for i in eachindex(uidx)
-      cuidx += uidx[i]
-      uidx[i] = cuidx - uidx[i]
-    end
   end
 
   ūall_vec = map(ps -> Vector{PT}(undef, num_free_dofs(ps)), fe_space.part_fe_space)

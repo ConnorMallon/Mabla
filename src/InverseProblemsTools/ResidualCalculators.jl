@@ -19,12 +19,15 @@ Store ingredients for computing PDE residual vector.
   that holds the gradient forms corresponding to the derivatives of residual_form w.r.t. to
   each of the functions in phs. The signature of grad_forms[i] is assumed to be (phs,dp,vh),
   where dp is the basis of the FE space where phs[i] belongs, vh is the test FE Function.
+- weights: For multi-field problems, we can apply different weight to the partition of 
+  the residual vector corresponding to different single field.
 """
 struct ResidualCalculator{T<:ResidualType} <: InverseProblemsToolType
   assembly_space::FESpace
   interpolation_spaces::Tuple{Vararg{FESpace}}
   residual_form
   grad_forms::Tuple
+  weights::Union{Vector{<:Real},Nothing}
   cache
 end
 
@@ -32,7 +35,8 @@ function ResidualCalculator(
   assembly_space::FESpace,
   interpolation_spaces::Tuple{Vararg{FESpace}},
   residual_form,
-  grad_forms::Tuple=())
+  grad_forms::Tuple=(),
+  weights::Union{Vector{<:Real},Nothing}=nothing)
 
   if length(grad_forms) != length(interpolation_spaces)
     grad_forms = Tuple([
@@ -41,11 +45,14 @@ function ResidualCalculator(
       for i in eachindex(interpolation_spaces)])
   end
 
+  weights = _validate_res_cal_weights(assembly_space, weights)
+
   ResidualCalculator{GenericResidual}(
     assembly_space,
     interpolation_spaces,
     residual_form,
     grad_forms,
+    weights,
     _init_res_cal_cache(residual_form, assembly_space, interpolation_spaces))
 end
 
@@ -64,6 +71,7 @@ function ResidualCalculator(
     (interpolation_space,),
     residual_form,
     (grad_form,),
+    nothing,
     (A, b, r, ū))
 end
 
@@ -81,13 +89,15 @@ function (cal::ResidualCalculator)(ps...)
   end
   rh = cal.residual_form(phs, get_fe_basis(cal.assembly_space))
   assemble_vector!(rh, r, cal.assembly_space)
+  _apply_weights_to_vector!(r, cal.weights, cal.assembly_space, cal.cache[end])
 end
 
 function ChainRulesCore.rrule(cal::ResidualCalculator, ps...)
-  spaces, (phs, r, r̄h, p̄s) = cal.interpolation_spaces, cal.cache
+  spaces, (phs, r, r̄h, p̄s, _) = cal.interpolation_spaces, cal.cache
   cal(ps...)  # phs and r are updated here
 
   function ps_to_r_pullback(r̄)
+    _apply_weights_to_vector!(r̄, cal.weights, cal.assembly_space, cal.cache[end])
     _update_free_dof_values!(r̄h, r̄)
     for (i, space) in enumerate(spaces)
       p̄hi = cal.grad_forms[i](phs, get_fe_basis(space), r̄h)
@@ -114,7 +124,7 @@ function ChainRulesCore.rrule(cal::ResidualCalculator{ForwardAffineResidual}, u.
   @assert length(u) == 1
   A, b, r, ū = cal.cache
   mul!(r, A, first(u))
-  r .= r .- b
+  r .-= b
 
   function u_to_r_pullback(r̄)
     mul!(ū, A', r̄)
@@ -124,12 +134,27 @@ function ChainRulesCore.rrule(cal::ResidualCalculator{ForwardAffineResidual}, u.
   r, u_to_r_pullback
 end
 
+function _validate_res_cal_weights(fe_space::FESpace, weights)
+  nothing
+end
+
+function _validate_res_cal_weights(fe_space::Union{MultiFieldFESpace,DistributedMultiFieldFESpace}, weights)
+  T, nf = eltype(get_vector_type(fe_space)), num_fields(fe_space)
+  if weights === nothing
+    return ones(T, nf)
+  end
+
+  @assert length(weights) == nf """length of weights must match number of 
+    single filed spaces in the assembly space"""
+  weights
+end
+
 function _update_free_dof_values!(vh::FEFunction, v::AbstractVector)
   get_free_dof_values(vh) .= v
 end
 
 function _update_free_dof_values!(
-  vh::Union{DistributedCellField, DistributedMultiFieldFEFunction},
+  vh::Union{DistributedCellField,DistributedMultiFieldFEFunction},
   v::PVector)
   u = get_free_dof_values(vh)
   u .= v
@@ -144,7 +169,29 @@ function _init_res_cal_cache(res_form, assem_space, interpol_spaces)
   r = assemble_vector(rh, assem_space)
   r̄h = zero(assem_space)
   p̄s = Vector{AbstractVector{eltype(r)}}(undef, length(phs))
-  (phs, r, r̄h, p̄s)
+  sf_indices = _compute_single_field_dof_indices(assem_space)
+  (phs, r, r̄h, p̄s, sf_indices)
+end
+
+function _compute_single_field_dof_indices(assem_space::MultiFieldFESpace)
+  indices = Vector{UnitRange{Int32}}(undef, length(assem_space.spaces))
+  for (i, space) in enumerate(assem_space.spaces)
+    ndof = num_free_dofs(space)
+    indices[i] = Int32(1):Int32(ndof)
+    i > 1 && (indices[i] = indices[i] .+ indices[i-1].stop)
+  end
+  indices
+end
+
+function _compute_single_field_dof_indices(assem_space::DistributedMultiFieldFESpace)
+  sf_indices = map(assem_space.part_fe_space) do pspace
+    Vector{Union{UnitRange{Int32},Vector{Int32}}}(undef, length(pspace.spaces))
+  end
+  sf_indices
+end
+
+function _compute_single_field_dof_indices(assem_space)
+  nothing
 end
 
 function _assemble_matrix_and_vector(a, l, Ug, V0)
@@ -152,4 +199,94 @@ function _assemble_matrix_and_vector(a, l, Ug, V0)
   assem = SparseMatrixAssembler(Ug, V0)
   data = collect_cell_matrix_and_vector(Ug, V0, a(du, dv), l(dv), zero(Ug))
   assemble_matrix_and_vector(assem, data)
+end
+
+function _apply_weights_to_vector!(r, weights, fe_space::MultiFieldFESpace, sf_indices)
+  if _no_need_to_apply_weights(weights)
+    return r
+  end
+  wone = one(eltype(weights))
+  for (i, idx) in enumerate(sf_indices)
+    weights[i] != wone && (view(r, idx) .*= weights[i])
+  end
+  r
+end
+
+function _apply_weights_to_vector!(r, weights, fe_space::DistributedMultiFieldFESpace, sf_indices)
+  if _no_need_to_apply_weights(weights)
+    return r
+  end
+  _fill_single_field_dof_indices!(sf_indices, fe_space, r)
+  wone = one(eltype(weights))
+  map(partition(r), sf_indices) do rpart, sf_idx
+    for (i, idx) in enumerate(sf_idx)
+      weights[i] != wone && (view(rpart, idx) .*= weights[i])
+    end
+  end
+  r
+end
+
+function _apply_weights_to_vector!(r, weights, fe_space::FESpace, sf_indices)
+  r
+end
+
+function _get_each_single_field_global_indices(fe_space::MultiFieldFESpace, global_idx)
+  sf_global_idx, curidx = Set{Int64}[], 1
+  for space in fe_space.spaces
+    ndof = num_free_dofs(space)
+    push!(sf_global_idx, Set(Int64.(global_idx[curidx:curidx+ndof-1])))
+    curidx += ndof
+  end
+  sf_global_idx
+end
+
+function _fill_single_field_dof_indices!(sf_indices, fe_space::DistributedMultiFieldFESpace, r::PVector)
+  filled = [false]
+  map(sf_indices) do sf_idx
+    filled[1] = all([isassigned(sf_idx, i) for i in eachindex(sf_idx)])
+  end
+  if filled[1]
+    return
+  end
+
+  global_indices = map(fe_space.part_fe_space, local_to_global(fe_space.gids)) do space, global_idx
+    _get_each_single_field_global_indices(space, global_idx)
+  end
+  if fe_space.gids.partition === r.index_partition
+    map(sf_indices, global_indices) do sf_idx, gindices
+      for (i, gidx) in enumerate(gindices)
+        sf_idx[i] = Int32(1):Int32(length(gidx))
+        i > 1 && (sf_idx[i] = sf_idx[i] .+ sf_idx[i-1].stop)
+      end
+    end
+    return
+  end
+  map(sf_indices, global_indices, r.index_partition) do sf_idx, gindices, ridx
+    for i in eachindex(sf_idx)
+      sf_idx[i] = Int32[]
+    end
+    for (il, lidx) in enumerate(own_to_global(ridx))
+      for (ir, gidx) in enumerate(gindices)
+        if lidx in gidx
+          push!(sf_idx[ir], il)
+          break
+        end
+      end
+    end
+    nown = length(own_to_global(ridx))
+    for (il, lidx) in enumerate(ghost_to_global(ridx))
+      for (ir, gidx) in enumerate(gindices)
+        if lidx in gidx
+          push!(sf_idx[ir], il + nown)
+          break
+        end
+      end
+    end
+    sf_idx
+  end
+end
+
+function _no_need_to_apply_weights(weights)
+  wone = one(eltype(weights))
+  all([w == wone for w in weights])
 end

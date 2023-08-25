@@ -86,12 +86,13 @@ with_mpi() do distribute
     residual_form(ws, y) = a(ws..., y) - l(y)
     kgrad(ws, (m, n), (v, _)) = ∫(v ⋅ (m .* ws[end][1] + n * (κ0 ⋅ ws[end][1])))dΩ
     xgrad(ws, x, y) = a(ws[1], x, y)
-    res_calculator = ResidualCalculator(Y, (K, X), residual_form, (kgrad, xgrad))
+    res_calculator = ResidualCalculator(Y, (K, X), residual_form, (kgrad, xgrad), [1.0, 2.0])
 
     misfit_calculator = MultiFieldDataMisfitCalculator(
       X,
       [uobs_operator, pobs_operator],
-      [uobs_vals, pobs_vals])
+      [uobs_vals, pobs_vals];
+      weights=[1.0, 2.0])
 
     function total_error(θ)
       θx, θk = θ[θx_idx], θ[θk_idx]

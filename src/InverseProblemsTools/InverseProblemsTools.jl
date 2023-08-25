@@ -26,12 +26,14 @@ import Gridap.Helpers: @notimplemented, @abstractmethod, @unreachable
 import Gridap.ReferenceFEs: LagrangianDofBasis, MomentBasedDofBasis
 import Gridap.MultiField: MultiFieldFESpace, MultiFieldStyle
 import Gridap.MultiField: StridedMultiFieldStyle, ConsecutiveMultiFieldStyle
+import Gridap.MultiField: num_fields
 import GridapDistributed: DistributedCellField, DistributedMultiFieldFEFunction
 import GridapDistributed: DistributedFESpace, DistributedDiscreteModel
 import GridapDistributed: DistributedSingleFieldFESpace, DistributedMultiFieldFESpace
 import GridapDistributed: fetch_vector_ghost_values!, generate_gids, get_cell_gids
 import PartitionedArrays: PVector, MPIArray, DebugArray, LocalIndices
 import PartitionedArrays: own_to_local, local_to_owner, own_to_owner, ghost_to_local
+import PartitionedArrays: local_to_global, own_to_global, ghost_to_global
 import PartitionedArrays: partition, i_am_main, own_values
 
 import ChainRulesCore: Tangent, NoTangent, unthunk
@@ -50,7 +52,7 @@ import Random: rand!
 abstract type InverseProblemsToolType end
 
 function Base.show(io::IO, iv::InverseProblemsToolType)
-  println(io, typeof(iv).name.name, "()")
+  print(io, typeof(iv).name.name, "()")
 end
 
 

@@ -184,13 +184,12 @@ end
 function ChainRulesCore.rrule(
   mi::MultiFieldParamFuncFEInterpolator{ConsecutiveMultiFieldStyle},
   p::AbstractVector{T}) where {T<:Real}
-
   uall, ustart_idx, ppartitions, pstart_idx, ūpartitions, ūstart_idx, p̄all = mi.cache
-  backs = []
+  backs = Vector{Function}(undef, length(mi.interpolators))
   for (i, interpolator) in enumerate(mi.interpolators)
     _update_subvector_from_vector!(ppartitions[i], p, pstart_idx, i)
     upart, back = ChainRulesCore.rrule(interpolator, ppartitions[i])
-    push!(backs, back)
+    backs[i] = back
     _update_vector_from_subvector!(uall, upart, ustart_idx, i)
   end
 
@@ -675,17 +674,16 @@ end
 
 function _init_multi_filed_interpolator_cache(fe_space::MultiFieldFESpace, interpolators)
   PT, nspaces = eltype(first(interpolators).node_coords), length(interpolators)
-  ustart_idx, ūpartitions = Vector{Int32}(undef, nspaces), Vector{Vector{PT}}(undef, nspaces)
-  pstart_idx, ppartitions = similar(ustart_idx), similar(ūpartitions)
-  uidx, pidx = 1, 1
+  ustart_idx, ūpartitions = [Int32(1)], Vector{Vector{PT}}(undef, nspaces)
+  pstart_idx, ppartitions = [Int32(1)], similar(ūpartitions)
   for i in 1:nspaces
-    ustart_idx[i], pstart_idx[i] = uidx, pidx
-    nu = num_free_dofs(interpolators[i].interpolation_space)
-    np = length(interpolators[i].cache.p̄)
+    nu, np = num_free_dofs(fe_space.spaces[i]), length(interpolators[i].cache.p̄)
     ūpartitions[i] = Vector{PT}(undef, nu)
     ppartitions[i] = Vector{PT}(undef, np)
-    uidx += nu
-    pidx += np
+    if i < nspaces
+      push!(ustart_idx, ustart_idx[end] + nu)
+      push!(pstart_idx, pstart_idx[end] + np)
+    end
   end
   uall, p̄all = vcat(ūpartitions...), vcat(ppartitions...)
   ūstart_idx = ustart_idx
@@ -695,38 +693,29 @@ end
 function _init_multi_filed_interpolator_cache(fe_space::DistributedMultiFieldFESpace, interpolators)
   PT = eltype(get_vector_type(fe_space))
   nspaces = length(fe_space.field_fe_space)
-  pstart_idx = Vector{Int32}(undef, nspaces)
+  pstart_idx = [Int32(1)]
   ppartitions = Vector{Vector{PT}}(undef, nspaces)
-  ūstart_idx = map(_ -> Int32[], fe_space.part_fe_space)
-  ustart_idx = map(_ -> Int32[], fe_space.part_fe_space)
+  ūstart_idx = map(_ -> [Int32(1)], fe_space.part_fe_space)
+  ustart_idx = map(_ -> [Int32(1)], fe_space.part_fe_space)
   ūpartitions = Vector{PVector{Vector{PT}}}(undef, nspaces)
-  pidx = 1
   for (i, space) in enumerate(fe_space.field_fe_space)
-    pstart_idx[i] = pidx
     np = length(_get_current_element(interpolators[i].cache[1]).p̄)
-    pidx += np
+    i < nspaces && push!(pstart_idx, pstart_idx[end] + np)
     ppartitions[i] = Vector{PT}(undef, np)
 
     upar_vec = map(partition(space.gids), ūstart_idx, ustart_idx) do gids, ūidx, uidx
       nown, nlocal = length(own_to_local(gids)), length(gids)
-      push!(ūidx, nown)
-      push!(uidx, nlocal)
+      if i < nspaces
+        push!(ūidx, ūidx[end] + nown)
+        push!(uidx, uidx[end] + nlocal)
+      end
       Vector{PT}(undef, nlocal)
     end
     ūpartitions[i] = PVector(upar_vec, partition(space.gids))
   end
-  map(ūstart_idx, ustart_idx) do ūidx, uidx
-    cūidx, cuidx = 1, 1
-    for i in eachindex(ūidx)
-      cūidx += ūidx[i]
-      ūidx[i] = cūidx - ūidx[i]
-      cuidx += uidx[i]
-      uidx[i] = cuidx - uidx[i]
-    end
-  end
   uallvec = map(ps -> Vector{PT}(undef, num_free_dofs(ps)), fe_space.part_fe_space)
   uall = PVector(uallvec, partition(fe_space.gids))
-  p̄all = Vector{PT}(undef, pidx - 1)
+  p̄all = vcat(ppartitions...)
   (uall, ustart_idx, ppartitions, pstart_idx, ūpartitions, ūstart_idx, p̄all)
 end
 
