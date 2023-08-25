@@ -1,6 +1,6 @@
 module InverseProblemsTools
 
-import Gridap, ChainRulesCore, Flux, ForwardDiff, Zygote
+import Gridap, ChainRulesCore, Flux, ForwardDiff, Zygote, Optim
 import GridapDistributed, PartitionedArrays, MPI, LinearAlgebra
 
 import Gridap: FEFunction, FESpace, TrialFESpace, VectorValue
@@ -55,11 +55,18 @@ function Base.show(io::IO, iv::InverseProblemsToolType)
   print(io, typeof(iv).name.name, "()")
 end
 
+export norm1, norm2, norm_sqr
 
 include("FEObservationOperators.jl")
 export FEObservationOperator
 export MultiFieldDataMisfitCalculator
 export filter_observation_values
+
+include("ImplicitInversors.jl")
+export ImplicitInversor
+
+include("optimisation.jl")
+export mpi_optimise!
 
 include("ParamFuncFEInterpolators.jl")
 export ParamFuncFEInterpolator
@@ -68,9 +75,6 @@ export CompositeParamFuncFEInterpolator
 
 include("ResidualCalculators.jl")
 export ResidualCalculator
-
-include("ImplicitInversors.jl")
-export ImplicitInversor
 
 include("PDEConstrainedLosses.jl")
 export PDEConstrainedLoss
