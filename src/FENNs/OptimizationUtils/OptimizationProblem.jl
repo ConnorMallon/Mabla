@@ -1,9 +1,3 @@
-"""
-  Defining an Optimization problem, provided to hide GenericLoss construction
-  and to provide a translation of the high-level mathematical abstraction
-"""
-abstract type OptimizationProblem <: MablaType end
-
 struct UnconstrainedOptimizationProblem{
   L<:AbstractLoss} <: OptimizationProblem
 
@@ -18,7 +12,7 @@ function OptimizationProblem(
   f::Function,
   space::S,
   fargs...;
-  fkwargs...) where S <: Union{Gridap.FESpace, Mabla.GenericParametricSpace}
+  fkwargs...) where S <: Union{Gridap.FESpace, GenericParametricSpace}
 
   UnconstrainedOptimizationProblem(f,space,fargs...;fkwargs...)
 end
@@ -27,7 +21,7 @@ function UnconstrainedOptimizationProblem(
   f::Function,
   space::S,
   fargs...;
-  fkwargs...) where S <: Union{Gridap.FESpace, Mabla.GenericParametricSpace}
+  fkwargs...) where S <: Union{Gridap.FESpace, GenericParametricSpace}
 
   ℓ = GenericLoss(f,space,fargs...;fkwargs...)
   UnconstrainedOptimizationProblem(ℓ)
@@ -46,7 +40,7 @@ function rebuild(
   prob::UnconstrainedOptimizationProblem,
   space::S,
   fargs...;
-  fkwargs...) where S <: Union{Gridap.FESpace, Mabla.GenericParametricSpace}
+  fkwargs...) where S <: Union{Gridap.FESpace, GenericParametricSpace}
 
   ℓ = rebuild(prob.ℓ,space,fargs...;fkwargs...)
   UnconstrainedOptimizationProblem(ℓ)
@@ -126,6 +120,6 @@ function get_loss_function(prob::OptimizationProblem)
   prob.ℓ
 end
 
-function get_gradient_function(∇::GradientFunction{D,G})::G where {D,G}
+function get_gradient_function(∇::GradientFunction)
   ∇.grad!
 end

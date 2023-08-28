@@ -389,11 +389,11 @@ DiffTool used.
 """
 function optimize!(
   prob::OptimizationProblem,
-  ∇::GradientFunction,
+  ∇::GradientFunction{D},
   θ::AbstractArray,
   optimizer::GenericOptimizer{1,M},
   options::OptimizationOptions{T,TCallback} = OptimizationOptions()
-  ) where {M,T,TCallback}
+  ) where {D,M,T,TCallback}
 
   G = return_cache(∇,θ,optimizer)
   x = deepcopy(θ)
@@ -402,4 +402,63 @@ function optimize!(
 
   res = _optimize!(f,g!,x,G,optimizer,options)
   res
+end
+
+# we have to be careful with parentmodule as it gives even the submodule names
+# and not the pkg name
+# for example for CartesianDiscreteModel it returns Gridap.Geometry
+function get_opt_pkg_identifier(opt)
+  parent_module_name = String(Symbol(Base.parentmodule(typeof(opt))))
+  pkg = first(split(parent_module_name,"."))
+  pkgname = pkg*"JL"
+  eval(Symbol(pkgname))
+end
+
+function get_opt_pkg_identifier(opt::ParameterSchedulers.Scheduler)
+  opt = opt.optim
+  get_opt_pkg_identifier(opt)
+end
+
+# can replace both the below by String(Base.nameof(typeof(obj)))
+"""
+Extracting the name of struct from its instance
+"""
+function optname(opt)
+  return String(typeof(opt).name.name)
+end
+
+function optname(opt::ParameterSchedulers.Scheduler)
+  return String(typeof(opt.optim).name.name)
+end
+
+function get_opt_type(opt)
+  typeof(opt)
+end
+
+function get_opt_type(opt::ParameterSchedulers.Scheduler)
+  typeof(opt.optim)
+end
+
+"""
+Extracting the order of the optimizer. We follow that optimizer order is
+the order of derivatives require in the update step.
+"""
+function get_opt_order(opt::O) where O <: Optim.AbstractOptimizer
+  if O <: Optim.FirstOrderOptimizer
+    return 1
+  elseif O <: Optim.SecondOrderOptimizer
+    return 2
+  elseif O <: Optim.ZerothOrderOptimizer
+    return 0
+  else
+    println("Currently the provided optimizer is not supported here")
+  end
+end
+
+"""
+Assuming that all of Flux.jl or Optimisers.jl optimizers are gradient-based.
+Also the ParameterSchedulers based on them.
+"""
+function get_opt_order(opt::O) where O <: Flux.Optimise.AbstractOptimiser
+  return 1
 end
