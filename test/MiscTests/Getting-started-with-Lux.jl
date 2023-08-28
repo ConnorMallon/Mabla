@@ -234,10 +234,16 @@ y, st_ = Lux.apply(nnmodel, x, ps, st)
 st_ === st
 typeof(st_)
 
-# Try using Ref to automatically update the state - `st` in the structs we have 
+# Try using Ref to automatically update the state - `st` in the structs we have
 
 # when a state is updated (although probably we won't be using it)
 # it would be hard to accommodate inside a struct, the struct has to be
 # mutable to handle a changing st
 
 # passing the weights init function in Lux
+
+# for a ComponentArray instead of using collect, we can get the wrapped
+# vector inside the component array by ComponentArrays.getdata(ca)
+# note that modifying this modifies the ca array too
+# ComponentArray created from x with ax, also is a wrap arrow x and modifying
+# x modifies 
