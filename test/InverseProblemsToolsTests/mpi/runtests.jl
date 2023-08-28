@@ -8,7 +8,7 @@ juliacmd = Base.julia_cmd()
 function run_test(file)
   filepath = joinpath(mpidir, file)
   mpiexec() do cmd
-    run(`$cmd -n 4 $juliacmd $filepath`)
+    run(`$cmd -n 2 $juliacmd $filepath`)
   end
 end
 

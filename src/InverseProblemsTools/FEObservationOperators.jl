@@ -123,8 +123,8 @@ function FEObservationOperator(
       push!(fidx, i)
       push!(point_to_cell, cid)
     catch _
-      printstyled("WARNING: "; bold=true, color=:yellow)
-      println("Point $point is not inside any active cell.")
+      # printstyled("WARNING: "; bold=true, color=:yellow)
+      # println("Point $point is not inside any active cell.")
     end
   end
   cell_to_points, _ = make_inverse_table(point_to_cell, num_cells(Ω))

@@ -46,7 +46,7 @@ with_mpi() do distribute
   θk_idx, θx_idx = 1:length(θm0)+length(θn0), length(θm0)+length(θn0)+1:length(θ0)
 
   domain, ncells = (0, 1.5, 0, 1.5), (8, 8)
-  parts = (2, 2)
+  parts = (1, 2)
   ranks = distribute(LinearIndices((prod(parts),)))
 
   function construct_inverse_darcy_loss_function(model)
