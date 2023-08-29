@@ -13,8 +13,14 @@ function LinearAlgebra.norm1(pv::PVector)
 end
 
 function ChainRulesCore.rrule(::typeof(LinearAlgebra.norm1), pv::PVector)
-  function pv_to_j_pullback(_)
-    p̄v = map(p -> Zygote.gradient(norm1, p)[1], partition(pv))
+  function pv_to_j_pullback(j̄)
+    p̄v = map(partition(pv)) do p
+      g = Zygote.gradient(norm1, p)[1]
+      if j̄ != one(typeof(j̄))
+        g .*= j̄
+      end
+      g
+    end
     NoTangent(), PVector(p̄v, pv.index_partition, pv.cache)
   end
 

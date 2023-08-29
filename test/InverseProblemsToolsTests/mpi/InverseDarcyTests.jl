@@ -98,7 +98,7 @@ with_mpi() do distribute
       θx, θk = θ[θx_idx], θ[θk_idx]
       x, k = x_interpolator(θx), k_interpolator(θk)
       r = res_calculator(k, x)
-      misfit_calculator(x) + norm1(r)
+      misfit_calculator(x) + 1e-2 * norm1(r)
     end
     total_error
   end
