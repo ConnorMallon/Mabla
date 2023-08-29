@@ -16,10 +16,7 @@ function ChainRulesCore.rrule(::typeof(LinearAlgebra.norm1), pv::PVector)
   function pv_to_j_pullback(j̄)
     p̄v = map(partition(pv)) do p
       g = Zygote.gradient(norm1, p)[1]
-      if j̄ != one(typeof(j̄))
-        g .*= j̄
-      end
-      g
+      _mul_vec_by_const!(g, j̄)
     end
     NoTangent(), PVector(p̄v, pv.index_partition, pv.cache)
   end
@@ -37,7 +34,7 @@ function ChainRulesCore.rrule(::typeof(LinearAlgebra.norm2), pv::PVector)
 
   function pv_to_j_pullback(j̄)
     c = j̄ / j
-    p̄v = map(p -> p .* c, partition(pv))
+    p̄v = map(p -> _mul_vec_by_const!(p, c), partition(pv))
     NoTangent(), PVector(p̄v, pv.index_partition, pv.cache)
   end
 
@@ -53,7 +50,7 @@ function ChainRulesCore.rrule(::typeof(LinearAlgebra.norm2), v::AbstractVector{<
 
   function v_to_j_pullback(j̄)
     c = j̄ / j
-    NoTangent(), v .* c
+    NoTangent(), _mul_vec_by_const!(v, c)
   end
 
   j, v_to_j_pullback
@@ -67,7 +64,7 @@ end
 function ChainRulesCore.rrule(::typeof(LinearAlgebra.norm_sqr), pv::PVector)
   function pv_to_j_pullback(j̄)
     c = j̄ * (one(typeof(j̄)) + one(typeof(j̄)))
-    p̄v = map(p -> p .* c, partition(pv))
+    p̄v = map(p -> _mul_vec_by_const!(p, c), partition(pv))
     NoTangent(), PVector(p̄v, pv.index_partition, pv.cache)
   end
 
@@ -81,10 +78,17 @@ end
 function ChainRulesCore.rrule(::typeof(LinearAlgebra.norm_sqr), v::AbstractVector{<:VectorValue})
   function v_to_j_pullback(j̄)
     c = j̄ * (one(typeof(j̄)) + one(typeof(j̄)))
-    NoTangent(), v .* c
+    NoTangent(), _mul_vec_by_const!(v, c)
   end
 
   norm_sqr(v), v_to_j_pullback
+end
+
+function _mul_vec_by_const!(v::AbstractVector{T1}, c::T2) where {T1<:Number,T2<:Real}
+  if c == one(typeof(c))
+    return v
+  end
+  v .*= c
 end
 
 """

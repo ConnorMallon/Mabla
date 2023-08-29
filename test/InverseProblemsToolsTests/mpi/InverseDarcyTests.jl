@@ -5,7 +5,6 @@ using Mabla.InverseProblemsTools
 
 import Optimisers: destructure
 import Random, Zygote, MPI
-import LinearAlgebra: norm1, norm2
 
 include("../helpers.jl")
 
