@@ -1,3 +1,7 @@
+abstract type LuxNNField{
+  NTS,T,D,P,SG<:DiffTool,NPM,M,S,A} <: NNField{NTS,T,D,NPM,P} end
+
+
 """
   This Trainable model is specific to Lux.jl Dense neural networks (fully
   connected MLPs) and the related functionalities. We leverage destructure
@@ -8,38 +12,55 @@
   and just update it? Possibly this can be accomplished by storing the
   cell_field (i.e. AbstractVector of CellFields) in the NNSpace.
 """
-struct LuxNNField{NTS,T,D,P,NPM,M,S,B,A} <: NNField{NTS,M,P,T}
+struct LuxCTSNNField{
+  T,D,P,SG,NPM,M,S,A
+  } <: LuxNNField{ConstantTrainableState,T,D,P,SG,NPM,M,S,A}
+
   model::M
   ps::P
   st::S
-  update_state::B
   ax::A
   nfree :: Int
   in_dim :: Int
   out_dim :: Int
+  ∂ₓ::SG
 
-  function LuxNNField(
-    nnpsmap::LuxNNParamMap{NTS,_T,_P,M,S,A},
-    ps::ComponentArray{T}) where {NTS,_T,_P,M,S,A,T}
+  function LuxCTSNNField(
+    nnpsmap::LuxCTSNNParamMap{M,_P,_T,N,SG,S,A},
+    ps::Union{<:ComponentArray{T},<:ReverseDiff.TrackedArray{T}}
+    ) where {M,_P,_T,N,SG,S,A,T}
 
     @Gridap.Helpers.check length(ps) == nnpsmap.nfree
     P = typeof(ps)
     NPM = typeof(nnpsmap)
 
-    new{NTS,T,nnpsmap.out_dim,P,NPM,M,S,A}(nnpsmap.model,ps,nnpsmap.st,nnpsmap.ax,nnpsmap.nfree,nnpsmap.in_dim,nnpsmap.out_dim)
+    new{T,nnpsmap.out_dim,P,SG,NPM,M,S,A}(nnpsmap.model,ps,nnpsmap.st,nnpsmap.ax,nnpsmap.nfree,nnpsmap.in_dim,nnpsmap.out_dim,nnpsmap.∂ₓ)
   end
+end
+
+function LuxNNField(dsnn::DestructuredLuxNN)
+  nnparammap = LuxNNParamMap(dsnn)
+  LuxNNField(nnparammap,get_params(dsnn))
 end
 
 function LuxNNField(nn::N, args...;kwargs...
   ) where N <: Lux.LuxCore.AbstractExplicitLayer
 
-  bblocks = LuxNNBuildingBlocks(nn,args...,;kwargs...)
-  LuxNNField(bblocks)
+  dsnn = DestructuredLuxNN(nn,args...,;kwargs...)
+  LuxNNField(dsnn)
 end
 
-function LuxNNField(bblocks::LuxNNBuildingBlocks)
-  nnparammap = LuxNNParamMap(bblocks)
-  LuxNNField(nnparammap,get_params(bblocks))
+function (a::LuxCTSNNParamMap)(θ::ComponentArray)
+  Gridap.Arrays.evaluate(a,θ)
+end
+
+function Gridap.Arrays.return_cache(a::LuxCTSNNParamMap, θ::AbstractArray)
+  nothing
+end
+
+function Gridap.Arrays.evaluate!(cache, a::LuxCTSNNParamMap, θ::AbstractVector)
+  nnfield = LuxCTSNNField(a, θ)
+  nnfield
 end
 
 function (nnfield::LuxNNField)(p::Point)
@@ -75,6 +96,10 @@ end
 
 function num_params(f::LuxNNField)
   f.nfree
+end
+
+function get_∂ₓ(f::LuxNNField)
+  f.∂ₓ
 end
 
 function update_field!(f::LuxNNField{NTS,T}, v::AbstractVector{T}) where {NTS,T}
