@@ -9,7 +9,7 @@ using ForwardDiff
 using FiniteDifferences
 using Optim
 using LinearAlgebra
-using Plots
+# using Plots
 # using documentation - https://lux.csail.mit.edu/stable/
 # Lux.jl uses Optimisers.jl, so have to make the existing methods
 # compatible with Optimisers.jl
@@ -59,6 +59,21 @@ grad_fd = ForwardDiff.gradient(simple_loss,pst)
 # both work with Zygote
 grad_zy = Zygote.gradient(simple_loss,ps)[1]
 grad_zy = Zygote.gradient(simple_loss,pst)[1]
+
+
+function simple_pinn_loss(ps)
+  function field(x)
+    y,_ = Lux.apply(nnmodel, x, ps, st)
+    y[1]
+  end
+  ∇field = ForwardDiff.gradient(field, [0.1f0])
+  sum(∇field)
+end
+
+ReverseDiff.gradient(simple_pinn_loss,pst)
+ForwardDiff.gradient(simple_pinn_loss,pst)
+
+simple_pinn_loss(pst)
 
 flat = collect(pst)
 # Can perform mathematical operations directly with ComponentArray
@@ -246,4 +261,4 @@ typeof(st_)
 # vector inside the component array by ComponentArrays.getdata(ca)
 # note that modifying this modifies the ca array too
 # ComponentArray created from x with ax, also is a wrap arrow x and modifying
-# x modifies 
+# x modifies
