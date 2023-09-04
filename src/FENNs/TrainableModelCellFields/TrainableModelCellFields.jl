@@ -1,15 +1,24 @@
+module TrainableModelCellFields
+
+using Gridap
+using Gridap.CellData
+using Mabla.TrainableModelFields
+
 # The structure of GenericCellNNField has been taken from GenericCellField
 
-abstract type TrainableModelCellField{DS<:Gridap.CellData.DomainStyle,T<:Number,M<:TrainableModelField} <: CellField end
+abstract type TrainableModelCellField{
+  DS<:Gridap.CellData.DomainStyle,
+  T<:Number,
+  F<:TrainableModelField} <: CellField end
 
 """
 Here NN is a meant in broad sense, i.e. it can be either a MLP or
 even a ResNet, or a NN with a parallel connections, with or without polynomial
 features
 """
-abstract type NNCellField{DS,T,M} <: TrainableModelCellField{DS,T,M} end
+abstract type NNCellField{DS,T,F} <: TrainableModelCellField{DS,T,F} end
 
-struct GenericNNCellField{DS,T,M<:NNField} <: NNCellField{DS,T,M}
+struct GenericNNCellField{DS,T,F<:NNField} <: NNCellField{DS,T,F}
 
   # We decided to have a Vector (instead of AbstractVector)
   # here for safety reasons. Namely, the user might be able
@@ -18,19 +27,19 @@ struct GenericNNCellField{DS,T,M<:NNField} <: NNCellField{DS,T,M}
   # FluxModels simultaneously, but the only the one corresponding
   # to the current cell temporarily.
 
-  cell_field::Vector{M} # cell_wise_nnfields
+  cell_field::Vector{F} # cell_wise_nnfields
   cell_wise_num_params::Vector{Int} # expensive to re-compute
   trian::Triangulation
   domain_style::DS
 
-  function GenericNNCellField(cell_wise_nnfields::Vector{<:NNField{T}},
+  function GenericNNCellField(cell_wise_nnfields::Vector{<:NNField{NTS,T}},
     trian::Triangulation,
-    domain_style::Gridap.CellData.DomainStyle=Gridap.CellData.ReferenceDomain()) where T
+    domain_style::Gridap.CellData.DomainStyle=Gridap.CellData.ReferenceDomain()) where {NTS,T}
 
     cell_wise_num_params = map(num_params,cell_wise_nnfields)
     DS = typeof(domain_style)
-    M  = eltype(cell_wise_nnfields)
-    new{DS,M,T}(Gridap.Fields.MemoArray(cell_wise_nnfields),
+    F = eltype(cell_wise_nnfields)
+    new{DS,T,F}(Gridap.Fields.MemoArray(cell_wise_nnfields),
                 cell_wise_num_params,
                 trian,
                 domain_style)
@@ -96,3 +105,10 @@ num_global_params(m::TrainableModelCellField) = length(m.θ)
 function get_cell_params_values(m::TrainableModelCellField)
   lazy_map(get_params,m.cell_field)
 end
+
+export NNCellField
+export GenericNNCellField
+export update_cellfield!
+export get_cell_params_values
+
+end # module
