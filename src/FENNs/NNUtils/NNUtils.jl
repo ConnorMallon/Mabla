@@ -4,21 +4,19 @@ using Gridap
 using Gridap.Helpers: @check
 using Flux
 using Lux
+using ComponentArrays
+using FillArrays
 using Random
 using NNlib
 using Optimisers
 using Gridap.Helpers
 
-abstract type AbstractJLNN <: MablaType end
+using Mabla.Helpers: MablaType
+using Mabla.DiffUtils: DiffTool, ADTool, FDTool, ManualDerivative
+using Mabla.DiffUtils: ForwardDiffJL, ReverseDiffJL
+using Mabla.DiffUtils: ManualSpatialDerivative, FiniteDifferencesJL
 
-function buildFFNN(
-  model::Gridap.Geometry.DiscreteModel,
-  ::AbstractJLNN,
-  args...;
-  kwargs...)
-
-  Gridap.Helpers.@abstractmethod
-end
+import Base: eltype
 
 """
 Conveys the mutability of trainable state of a neural network
@@ -29,6 +27,63 @@ struct ConstantTrainableState <: NatureOfTrainableState end
 
 const _mutatingTrainableState = MutatingTrainableState()
 const _constantTrainableState = ConstantTrainableState()
+
+"""
+    abstract type AbstractJLPkgNN <: MablaType end
+
+This should be the abstract supertype of all neural network implementing
+libraries available to use in julia and supported in Mabla.jl
+
+This is to have a type system and naming for julia NN constructing packages.
+"""
+abstract type AbstractJLPkgNN <: MablaType end
+
+abstract type TrainableModel <: MablaType end
+
+"""
+    abstract type NeuralNetwork end
+
+This should be the abstract supertype of the neural network architectures
+supported by Mabla.jl, the exact architecture subtype can be user provided or
+automatic based on if a Mabla.jl provided NN constructer is used or directly
+from the NN library, supported by Mabla.jl, in the later case, the
+responsibility to provide the right architecture rests with the user.
+
+It should be noted that both Flux.jl and Lux.jl provide such a tag with their
+NNs, but we need this mainly to check the support with manual spatial
+derivatives of NNs.
+
+This could have had floating point type parameter but to keep it general,
+has not been included.
+"""
+abstract type NeuralNetwork{
+  L<:AbstractJLPkgNN, NTS<:NatureOfTrainableState
+  } <: TrainableModel end
+
+"""
+Fully connected Feed-forward Neural Network
+"""
+abstract type FFNeuralNetwork{L,NTS} <: NeuralNetwork{L,NTS} end
+
+"""
+Fully connected Feed-forward Extreme Learning Machine
+"""
+abstract type FFExtremeLearningMachine{L,NTS} <: NeuralNetwork{L,NTS} end
+
+"""
+If the architecture doesn't fall into a category provided in Mabla.jl, this
+can be used.
+"""
+abstract type CustomNN{L,NTS} <: NeuralNetwork{L,NTS} end
+
+function buildFFNN(
+  model::Gridap.Geometry.DiscreteModel,
+  ::NeuralNetwork,
+  args...;
+  kwargs...)
+
+  Gridap.Helpers.@abstractmethod
+end
 
 """
   We want this to construct the priors - parameters and and an alias for a NN
@@ -47,37 +102,49 @@ const _constantTrainableState = ConstantTrainableState()
   fashion or flattened form or any other required form - a kwarg, for now we
   have only flattened params.
 """
-abstract type NNBuildingBlocks{
-  NTS<:NatureOfTrainableState,M,P,T} <: Mabla.MablaType end
+abstract type DestructuredNN{
+  L <: AbstractJLPkgNN,
+  NTS <: NatureOfTrainableState,
+  M,
+  P,
+  T} <: MablaType end
 
-function NNBuildingBlocks(args...; kwargs...)
+function DestructuredNN(args...; kwargs...)
   nn = buildFFNN(args...; kwargs...)
-  NNBuildingBlocks(nn)
-end
-
-function NNBuildingBlocks(nn::M) where M<:Union{Flux.Chain,Flux.Parallel}
-  FluxNNBuildingBlocks(nn)
+  DestructuredNN(nn)
 end
 
 export buildFFNN
 export AbstractJLNN
-export NNBuildingBlocks
+export TrainableModel
+export NeuralNetwork
+export DestructuredNN
 export NatureOfTrainableState
 export MutatingTrainableState
 export ConstantTrainableState
 export _mutatingTrainableState
 export _constantTrainableState
+export get_params
 
-export FluxNNBuildingBlocks
+export PolynomialFeatures
+
 export FluxJLNN
 export FluxJLFFNN
 export FluxFFNN
+export FluxFFNNwithCTS
+export DestructuredFluxNN
+export DestructuredFluxNNwithCTS
+export ScalarValuedNNFunction
 
-export LuxNNBuildingBlocks
 export LuxJLNN
 export LuxJLFFNN
 export LuxFFNN
+export LuxFFNNwithCTS
+export DestructuredLuxNN
+export DestructuredLuxNNwithCTS
 
-export PolynomialFeatures
+include("PolynomialFeatures.jl")
+include("FluxNNUtils.jl")
+include("LuxNNUtils.jl")
 
 end # module
