@@ -26,9 +26,9 @@ function DeepNitsche(
   dΓ = Measure(Γ,degree)
   n̂ = get_normal_vector(Γ)
 
-  refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),1,Fill(tanh,depth),T=Float64,random_seed=seed)
+  refnn = buildFFNN(model,FluxJLNN(),Fill(width,depth),1,Fill(tanh,depth),T=Float64,random_seed=seed)
 
-  nnpair = NNBuildingBlocks(refnn)
+  nnpair = DestructuredNN(refnn)
   θ = deepcopy(get_params(nnpair))
 
   𝓝 = SingleFieldGlobalNNSpace(nnpair, Ω)
@@ -45,11 +45,11 @@ function DeepNitsche(
     h(sum(∫(res_Ω)*dΩ) + sum(∫(β*res_Γ*res_Γ + s*res_F)*dΓ))
   end
 
-  opt = GenericOptimizer(opt)
+  opt_solver = GenericOptimizer(opt)
   prob = OptimizationProblem(energy,𝓝)
   grad = GradientFunction(prob,θ,ReverseDiffJL(compile=true))
   options = OptimizationOptions(max_epochs=max_iters)
-  res = optimize!(prob,grad,θ,opt,options)
+  res = optimize!(prob,grad,θ,opt_solver,options)
   res,𝓝,Ω
 end
 
@@ -72,9 +72,9 @@ function PINN(
   Γ = BoundaryTriangulation(model)
   dΓ = Measure(Γ,degree)
 
-  refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),1,Fill(tanh,depth),T=Float64,random_seed=seed)
+  refnn = buildFFNN(model,FluxJLNN(),Fill(width,depth),1,Fill(tanh,depth),T=Float64,random_seed=seed)
 
-  nnpair = NNBuildingBlocks(refnn)
+  nnpair = DestructuredNN(refnn)
   θ = deepcopy(get_params(nnpair))
 
   𝓝 = SingleFieldGlobalNNSpace(nnpair, Ω)
@@ -88,11 +88,11 @@ function PINN(
     sqrt(sum(∫(res_Ω*res_Ω)*dΩ) + β*sum(∫(res_Γ*res_Γ)*dΓ))
   end
 
-  opt = GenericOptimizer(opt)
+  opt_solver = GenericOptimizer(opt)
   prob = OptimizationProblem(strong_res,𝓝)
   grad = GradientFunction(prob,θ,ReverseDiffJL(compile=true))
   options = OptimizationOptions(max_epochs=max_iters)
-  res = optimize!(prob,grad,θ,opt,options)
+  res = optimize!(prob,grad,θ,opt_solver,options)
   res,𝓝,Ω
 end
 
@@ -119,9 +119,9 @@ function VPINN_weak(
   dΓ = Measure(Γ,degree)
   n̂ = get_normal_vector(Γ)
 
-  refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),1,Fill(tanh,depth),T=Float64,random_seed=seed)
+  refnn = buildFFNN(model,FluxJLNN(),Fill(width,depth),1,Fill(tanh,depth),T=Float64,random_seed=seed)
 
-  nnpair = NNBuildingBlocks(refnn)
+  nnpair = DestructuredNN(refnn)
   θ = deepcopy(get_params(nnpair))
 
   𝓝 = SingleFieldGlobalNNSpace(nnpair, Ω)
@@ -145,12 +145,12 @@ function VPINN_weak(
 
   function loss(uh)
     op = WeakResidualOperator(weak_res,𝓝,V)
-    
+
   end
 
 
-  opt = GenericOptimizer(opt)
-  prob = OptimizationProblem(op,p)
+  opt_solver = GenericOptimizer(opt)
+  prob = OptimizationProblem(opt_solver,p)
   grad = GradientFunction(prob,θ,ReverseDiffJL(compile=true))
   options = OptimizationOptions(max_epochs=max_iters)
   res = optimize!(prob,grad,θ,opt,options)
@@ -177,9 +177,9 @@ function VPINN_soft(
   dΓ = Measure(Γ,degree)
   n̂ = get_normal_vector(Γ)
 
-  refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),1,Fill(tanh,depth),T=Float64,random_seed=seed)
+  refnn = buildFFNN(model,FluxJLNN(),Fill(width,depth),1,Fill(tanh,depth),T=Float64,random_seed=seed)
 
-  nnpair = NNBuildingBlocks(refnn)
+  nnpair = DestructuredNN(refnn)
   θ = deepcopy(get_params(nnpair))
 
   𝓝 = SingleFieldGlobalNNSpace(nnpair, Ω)
@@ -203,11 +203,11 @@ function VPINN_soft(
   end
 
   op = HybridWeakStrongResidualOperator(weak_res,diri_res,𝓝,V)
-  opt = GenericOptimizer(opt)
+  opt_solver = GenericOptimizer(opt)
   prob = OptimizationProblem(op,β,p)
   grad = GradientFunction(prob,θ,ReverseDiffJL(compile=true))
   options = OptimizationOptions(max_epochs=max_iters)
-  res = optimize!(prob,grad,θ,opt,options)
+  res = optimize!(prob,grad,θ,opt_solver,options)
   res,𝓝,Ω
 end
 
@@ -235,9 +235,9 @@ function hpVPINNs(
   dΓ = Measure(Γ,degree)
   n̂ = get_normal_vector(Γ)
 
-  refnn = buildFFNN(model,FluxFFNN,Fill(width,depth),1,Fill(tanh,depth),T=Float64,random_seed=seed)
+  refnn = buildFFNN(model,FluxJLNN(),Fill(width,depth),1,Fill(tanh,depth),T=Float64,random_seed=seed)
 
-  nnpair = NNBuildingBlocks(refnn)
+  nnpair = DestructuredNN(refnn)
   θ = deepcopy(get_params(nnpair))
 
   𝓝 = SingleFieldGlobalNNSpace(nnpair, Ω)
@@ -265,11 +265,11 @@ function hpVPINNs(
   res,𝓝,Ω
 end
 
-# res = PINN(3,5,10,2,123,200,10.0,LBFGS())
+res = PINN(3,5,10,2,123,200,10.0,LBFGS())
 # res = PINN(3,5,10,2,123,200,10.0,BFGS())
 # res = PINN(3,5,10,2,123,200,10.0,ADAM(0.01))
 
-# res = VPINN_weak(5,1,5,10,2,123,3000,100.0,1.0,2.0,BFGS())
+res = VPINN_weak(5,1,5,10,2,123,3000,100.0,1.0,2.0,BFGS())
 
 res_dr = DeepNitsche(5,6,10,2,123,2000,100.0,0.0,BFGS())
 res_dn = DeepNitsche(5,6,10,2,123,2000,100.0,1.0,BFGS())
