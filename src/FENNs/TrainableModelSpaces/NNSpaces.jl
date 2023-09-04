@@ -131,7 +131,7 @@ struct SingleFieldPiecewiseNNSpace{V} <: Gridap.FESpaces.SingleFieldFESpace
     # construct cell_wise_nn_models or use cell_refnne directly
     # for now directly using cell_reffe
 
-    new{_vector_type}(_vector_type,nfree,ndirichlet,cell_dofs_ids,cell_refnne,refnne_domain_style,get_triangulation(model),cell_is_dirichlet,dirichlet_dof_tag,dirichlet_cells,ntags,conf)
+    new{_vector_type}(_vector_type,nfree,ndirichlet,cell_dofs_ids,cell_refnne,refnne_domain_style,Gridap.Geometry.get_triangulation(model),cell_is_dirichlet,dirichlet_dof_tag,dirichlet_cells,ntags,conf)
   end
 end
 
@@ -174,6 +174,9 @@ function Gridap.FESpaces.FEFunction(fs::SingleFieldPiecewiseNNSpace, θ::Abstrac
   Gridap.FESpaces.SingleFieldFEFunction(cell_field,cell_vals,θ,diri_values,fs)
 end
 
+function (fs::SingleFieldPiecewiseNNSpace)(θ::AbstractVector)
+  FEFunction(fs,θ)
+end
 
 function Gridap.FESpaces.scatter_free_and_dirichlet_values(f::SingleFieldPiecewiseNNSpace,free_values,dirichlet_values)
   Gridap.Helpers.@check eltype(free_values) == eltype(dirichlet_values) """\n
@@ -191,8 +194,7 @@ function Gridap.FESpaces.scatter_free_and_dirichlet_values(f::SingleFieldPiecewi
 end
 
 # For assemble_vector to work
-# we need this as we don't go via the UnconstrainedFESpace for NNs
-#
+# we need this as we don't go via the UnconstrainedFESpace for NNs𝓝 = SingleFieldGlobalNNSpace(dsnn, Ω)
 
 Gridap.FESpaces.get_triangulation(f::SingleFieldPiecewiseNNSpace) = f.trian
 

@@ -2,13 +2,13 @@ import Base: getproperty
 import Gridap.CellData: CellField, PhysicalDomain, ReferenceDomain
 import Gridap.FESpaces: get_vector_type
 
-abstract type GenericParametricSpace <: Mabla.MablaType end
+abstract type GenericParametricSpace <: MablaType end
 
 abstract type NNSpace <: GenericParametricSpace end
 
 abstract type GlobalNNSpace <:  NNSpace end
 
-abstract type ReferenceNNModel{D} <: Mabla.MablaType end
+abstract type ReferenceNNModel{D} <: MablaType end
 
 """
   This is to package the NNParamMap and the domain_style, as having a domain
@@ -21,22 +21,24 @@ abstract type ReferenceNNModel{D} <: Mabla.MablaType end
   global reach and not attached to any polytope information, to think:
   probably can already attach it to a triangulation
 """
-struct GenericGlobalRefNNModel{NPM,NTS,V,T,D} <: ReferenceNNModel{D}
+struct GenericGlobalRefNNModel{
+  NPM,NTS,P,T,D,SG<:DiffTool} <: ReferenceNNModel{D}
+
   nn_model::NPM
   domain_style::Gridap.CellData.DomainStyle
 
   function GenericGlobalRefNNModel(
-    nn_model::NNParamMap{NTS,M,V,T};
+    nn_model::NNParamMap{NTS,M,P,T,N,SG};
     domain_style::Gridap.CellData.DomainStyle = PhysicalDomain()
-    ) where {NTS,M,V,T}
+    ) where {NTS,M,P,T,N,SG}
 
     NPM = typeof(nn_model)
     D = nn_model.in_dim
-    new{NTS,NPM,V,T,D}(nn_model, domain_style)
+    new{NPM,NTS,P,T,D,SG}(nn_model, domain_style)
   end
 end
 
-# using NNBuildingBlocks is preferred
+# using DestructuredNN is preferred
 function GenericGlobalRefNNModel(
   nn::F;
   domain_style::Gridap.CellData.DomainStyle = PhysicalDomain()
@@ -58,7 +60,7 @@ end
 function GenericGlobalRefNNModel(
   nn::N;
   domain_style::Gridap.CellData.DomainStyle = PhysicalDomain()
-  ) where N <: NNBuildingBlocks
+  ) where N <: DestructuredNN
 
   nn_model = NNParamMap(nn)
   GenericGlobalRefNNModel(nn_model;domain_style=domain_style)
@@ -95,10 +97,21 @@ struct SingleFieldGlobalNNSpace{NPM,NTS,V} <: GlobalNNSpace
 end
 
 function SingleFieldGlobalNNSpace(
+  npm::NNParamMap,
+  trian::Triangulation;
+  domain_style::Gridap.CellData.DomainStyle = PhysicalDomain())
+
+  refnn = GenericGlobalRefNNModel(npm;domain_style=domain_style)
+  SingleFieldGlobalNNSpace(refnn,trian)
+end
+
+
+
+function SingleFieldGlobalNNSpace(
   nn::N,
   trian::Triangulation;
   domain_style::Gridap.CellData.DomainStyle = PhysicalDomain()
-  ) where N <: NNBuildingBlocks
+  ) where N <: DestructuredNN
 
   refnn = GenericGlobalRefNNModel(nn;domain_style=domain_style)
   SingleFieldGlobalNNSpace(refnn,trian)
@@ -115,12 +128,12 @@ function SingleFieldGlobalNNSpace(
 end
 
 function SingleFieldGlobalNNSpace(
-  nn::F,args...,
+  nn::F,
   trian::Triangulation;
   domain_style::Gridap.CellData.DomainStyle = PhysicalDomain(),
-  kwargs...) where F <: Lux.LuxCore.AbstractExplicitLayer
+  kwargs...) where F <: NeuralNetwork{LuxJLNN}
 
-  refnn = GenericGlobalRefNNModel(nn,args...;domain_style=domain_style,kwargs...)
+  refnn = GenericGlobalRefNNModel(nn;domain_style=domain_style,kwargs...)
   SingleFieldGlobalNNSpace(refnn,trian)
 end
 
@@ -129,36 +142,36 @@ end
 # This is very similar to GenericCellField, need this because we need
 # the parameters eltype information which is not available as a parametric
 # type in GenericCellField and SingleFieldFEFunction objects
-struct GlobalNNCellField{DS,T,NF<:NNField} <: NNCellField{DS,T,NF}
-  cell_field::Fill{NF}
-  trian::Triangulation
-  domain_style::DS
+# struct GlobalNNCellField{DS,T,NF<:NNField} <: NNCellField{DS,T,NF}
+#   cell_field::Fill{NF}
+#   trian::Triangulation
+#   domain_style::DS
 
-  function GlobalNNCellField(
-    nnfield::NF,
-    trian::Triangulation,
-    domain_style::DS = PhysicalDomain()
-    ) where {NF<:NNField,DS<:Gridap.CellData.DomainStyle}
+#   function GlobalNNCellField(
+#     nnfield::NF,
+#     trian::Triangulation,
+#     domain_style::DS = PhysicalDomain()
+#     ) where {NF<:NNField,DS<:Gridap.CellData.DomainStyle}
 
-    T = get_params_eltype(nnfield)
-    s = size(get_cell_map(trian))
-    cell_field = Fill(nnfield,s)
-    new{DS,T,NF}(cell_field,trian,domain_style)
-  end
-end
+#     T = get_params_eltype(nnfield)
+#     s = size(get_cell_map(trian))
+#     cell_field = Fill(nnfield,s)
+#     new{DS,T,NF}(cell_field,trian,domain_style)
+#   end
+# end
 
-function GlobalNNCellField(
-  𝓝::SingleFieldGlobalNNSpace, θ::AbstractVector)
+# function GlobalNNCellField(
+#   𝓝::SingleFieldGlobalNNSpace, θ::AbstractVector)
 
 
-end
+# end
 
-get_data(f::GlobalNNCellField) = f.cell_field
-get_triangulation(f::GlobalNNCellField) = f.trian
-DomainStyle(::Type{GlobalNNCellField{DS}}) where DS = DS()
-function similar_cell_field(f::GlobalNNCellField,cell_data,trian,ds)
-  GlobalNNCellField(cell_data,trian,ds)
-end
+# get_data(f::GlobalNNCellField) = f.cell_field
+# get_triangulation(f::GlobalNNCellField) = f.trian
+# DomainStyle(::Type{GlobalNNCellField{DS}}) where DS = DS()
+# function similar_cell_field(f::GlobalNNCellField,cell_data,trian,ds)
+#   GlobalNNCellField(cell_data,trian,ds)
+# end
 
 # we can probably have an NNSpace constructor with a GlobalNNTrial or equiv
 # where we can choose beween cellwise and global case, but this is just a
@@ -185,7 +198,7 @@ end
 function Gridap.FESpaces.FEFunction(
   𝓝::SingleFieldGlobalNNSpace, θ::AbstractVector)
 
-  CellField(𝓝, θ)
+  𝓝(θ)
 end
 
 get_vector_type(𝓝::SingleFieldGlobalNNSpace{NTS,NPM,V}) where {NTS,NPM,V} = V
