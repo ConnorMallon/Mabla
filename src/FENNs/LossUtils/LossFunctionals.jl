@@ -87,7 +87,10 @@ function (l::GenericPINNLoss)(
   sum(l.loss(uh,dΩ,dΓ,β))
 end
 
-abstract type AbstractLoss <: Mabla.MablaType end
+# above are older or specific versions that have to be removed
+# should also have support original FEFunction (based on polynomials)
+
+abstract type AbstractLoss <: MablaType end
 abstract type GenericLoss <: AbstractLoss end
 
 # probably this has to generalized to the weak residual case
@@ -113,8 +116,17 @@ end
 
 (l::SingleFieldGenericLoss)(uh::CellField) = l.loss(uh)
 
-function (l::SingleFieldGenericLoss{S})(θ::AbstractVector) where S <: SingleFieldGlobalNNSpace
+function (l::SingleFieldGenericLoss{S})(
+  θ::AbstractVector) where S <: SingleFieldGlobalNNSpace
+
   uh = Gridap.CellData.CellField(l.space,θ)
+  l.loss(uh)
+end
+
+function (l::SingleFieldGenericLoss{S})(
+  θ::AbstractVector) where S <: Gridap.FESpaces.SingleFieldFESpace
+
+  uh = Gridap.FESpaces.FEFunction(l.space,θ)
   l.loss(uh)
 end
 
