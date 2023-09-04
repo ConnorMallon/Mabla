@@ -1,5 +1,5 @@
 abstract type LuxNNField{
-  NTS,T,D,P,SG<:DiffTool,NPM,M,S,A} <: NNField{NTS,T,D,NPM,P} end
+  NTS,T,D,V,SG<:DiffTool,NPM,M,P,S,A} <: NNField{NTS,T,D,NPM,V} end
 
 
 """
@@ -13,11 +13,12 @@ abstract type LuxNNField{
   cell_field (i.e. AbstractVector of CellFields) in the NNSpace.
 """
 struct LuxCTSNNField{
-  T,D,P,SG,NPM,M,S,A
-  } <: LuxNNField{ConstantTrainableState,T,D,P,SG,NPM,M,S,A}
+  T,D,V,SG,NPM,M,P,S,A
+  } <: LuxNNField{ConstantTrainableState,T,D,V,SG,NPM,M,P,S,A}
 
   model::M
   ps::P
+  θ::V
   st::S
   ax::A
   nfree :: Int
@@ -27,14 +28,16 @@ struct LuxCTSNNField{
 
   function LuxCTSNNField(
     nnpsmap::LuxCTSNNParamMap{M,_P,_T,N,SG,S,A},
-    ps::Union{<:ComponentArray{T},<:ReverseDiff.TrackedArray{T}}
+    θ::AbstractVector{T}
     ) where {M,_P,_T,N,SG,S,A,T}
 
-    @Gridap.Helpers.check length(ps) == nnpsmap.nfree
+    @Gridap.Helpers.check length(θ) == nnpsmap.nfree
+    ps = ComponentArray(θ,nnpsmap.ax)
     P = typeof(ps)
     NPM = typeof(nnpsmap)
+    V = typeof(θ)
 
-    new{T,nnpsmap.out_dim,P,SG,NPM,M,S,A}(nnpsmap.model,ps,nnpsmap.st,nnpsmap.ax,nnpsmap.nfree,nnpsmap.in_dim,nnpsmap.out_dim,nnpsmap.∂ₓ)
+    new{T,nnpsmap.out_dim,V,SG,NPM,M,P,S,A}(nnpsmap.model,ps,θ,nnpsmap.st,nnpsmap.ax,nnpsmap.nfree,nnpsmap.in_dim,nnpsmap.out_dim,nnpsmap.∂ₓ)
   end
 end
 
@@ -50,7 +53,7 @@ function LuxNNField(nn::N, args...;kwargs...
   LuxNNField(dsnn)
 end
 
-function (a::LuxCTSNNParamMap)(θ::ComponentArray)
+function (a::LuxCTSNNParamMap)(θ::AbstractArray)
   Gridap.Arrays.evaluate(a,θ)
 end
 
@@ -91,6 +94,10 @@ function (nnfield::LuxNNField{MutatingTrainableState})(x::AbstractVecOrMat)
 end
 
 function get_params(f::LuxNNField)
+  f.θ
+end
+
+function get_lux_params(f::LuxNNField)
   f.ps
 end
 
