@@ -27,11 +27,14 @@ function LuxCTSNNParamMap(
   ax = getaxes(dsnn.ps)
   A = typeof(ax)
   nfree = Lux.parameterlength(dsnn.model) # length(m.ps)
+  θ = collect(dsnn.ps)
+  Pnew = typeof(θ)
 
-  LuxCTSNNParamMap{M,P,T,N,SG,S,A}(dsnn.model, dsnn.st, ax, dsnn.in_dim, dsnn.out_dim, nfree, ∂ₓ)
+  LuxCTSNNParamMap{M,Pnew,T,N,SG,S,A}(dsnn.model, dsnn.st, ax, dsnn.in_dim, dsnn.out_dim, nfree, ∂ₓ)
 end
 
 NNParamMap(m::DestructuredLuxNN) = LuxNNParamMap(m)
+NNParamMap(m::DestructuredLuxNN,args...;kwargs...) = LuxNNParamMap(m,args...;kwargs...)
 
 function LuxNNParamMap(
   nnmodel::Lux.LuxCore.AbstractExplicitLayer,args...;kwargs...)
@@ -42,6 +45,12 @@ end
 
 function LuxNNParamMap(dsnn::DestructuredLuxNNwithCTS)
   LuxCTSNNParamMap(dsnn)
+end
+
+function LuxNNParamMap(
+  dsnn::DestructuredLuxNNwithCTS,
+  ∂ₓ::SG) where SG<:SpatialCompatibleDiffTool
+  LuxCTSNNParamMap(dsnn,∂ₓ)
 end
 
 function LuxCTSNNParamMap(dsnn::DestructuredLuxNNwithCTS)
