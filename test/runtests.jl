@@ -3,6 +3,6 @@ module MablaRunTests
 using Mabla
 using Test
 
-@testset "FENNsTests" begin include("FENNsTests/runtests.jl") end
+@testset "PINNsTests" begin include("PINNsTests/runtests.jl") end
 
-end # module 
+end # module

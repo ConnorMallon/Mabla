@@ -17,16 +17,16 @@ using StaticArrays
 
 include("InverseProblems/InverseProblems.jl")
 
-# FENNs related
+# PINNs related
 
 # it seems like we need to follow a hierarchy of which is exported first
 # or else write all the exports and imports on the top and include files down
 
-include("FENNs/Helpers/Helpers.jl")
+include("PINNs/Helpers/Helpers.jl")
 using Mabla.Helpers
 export MablaType
 
-include("FENNs/GenericUtils/GenericUtils.jl")
+include("PINNs/GenericUtils/GenericUtils.jl")
 using Mabla.GenericUtils
 export normdiff
 export norminf
@@ -38,12 +38,12 @@ export get_opt_order
 export get_opt_pkg_identifier
 export get_opt_type
 
-include("FENNs/GridapUtils/GridapUtils.jl")
+include("PINNs/GridapUtils/GridapUtils.jl")
 using Mabla.GridapUtils
 export MonteCarloQuadrature
 export montecarlo
 
-include("FENNs/DiffUtils/DiffUtils.jl")
+include("PINNs/DiffUtils/DiffUtils.jl")
 using Mabla.DiffUtils
 export GradientFunction
 export DiffTool
@@ -56,7 +56,7 @@ export FiniteDifferencesJL
 export ManualDerivative
 export ManualSpatialDerivative
 
-include("FENNs/NNUtils/NNUtils.jl")
+include("PINNs/NNUtils/NNUtils.jl")
 using Mabla.NNUtils
 export buildFFNN
 export AbstractJLNN
@@ -83,7 +83,7 @@ export DestructuredLuxNNwithCTS
 
 export PolynomialFeatures
 
-include("FENNs/TrainableModelParamMaps/TrainableModelParamMaps.jl")
+include("PINNs/TrainableModelParamMaps/TrainableModelParamMaps.jl")
 using Mabla.TrainableModelParamMaps
 export TrainableModelParamMap
 export NNParamMap
@@ -97,7 +97,7 @@ export num_params
 export get_params
 export update_field!
 
-include("FENNs/TrainableModelFields/TrainableModelFields.jl")
+include("PINNs/TrainableModelFields/TrainableModelFields.jl")
 using Mabla.TrainableModelFields
 export TrainableModelField
 export num_params
@@ -109,11 +109,11 @@ export FluxCTSNNField
 export LuxNNField
 export LuxCTSNNField
 
-include("FENNs/TrainableModelCellFields/TrainableModelCellFields.jl")
+include("PINNs/TrainableModelCellFields/TrainableModelCellFields.jl")
 using Mabla.TrainableModelCellFields
 export TrainableModelCellField
 
-include("FENNs/TrainableModelSpaces/TrainableModelSpaces.jl")
+include("PINNs/TrainableModelSpaces/TrainableModelSpaces.jl")
 using Mabla.TrainableModelSpaces
 export ReferenceNNE
 export GenericRefNNE
@@ -127,7 +127,7 @@ export CellField
 export num_free_dofs
 export FEFunction
 
-include("FENNs/LossUtils/LossUtils.jl")
+include("PINNs/LossUtils/LossUtils.jl")
 using Mabla.LossUtils
 export GenericPINNLoss
 export NNLoss
@@ -136,7 +136,7 @@ export GenericLoss
 export HybridWeakStrongResidualLoss
 export WeakResidualOperator
 
-include("FENNs/OptimizationUtils/OptimizationUtils.jl")
+include("PINNs/OptimizationUtils/OptimizationUtils.jl")
 using Mabla.OptimizationUtils
 export GenericOptimizer
 export GenericLoss
