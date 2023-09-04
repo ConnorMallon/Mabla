@@ -13,7 +13,7 @@ function LinearAlgebra.norm1(pv::PVector)
 end
 
 function ChainRulesCore.rrule(::typeof(LinearAlgebra.norm1), pv::PVector)
-  function pv_to_j_pullback(j̄)
+  function norm1_pullback(j̄)
     p̄v = map(partition(pv)) do p
       g = Zygote.gradient(norm1, p)[1]
       _mul_vec_by_const!(g, j̄)
@@ -21,7 +21,7 @@ function ChainRulesCore.rrule(::typeof(LinearAlgebra.norm1), pv::PVector)
     NoTangent(), PVector(p̄v, pv.index_partition, pv.cache)
   end
 
-  norm1(pv), pv_to_j_pullback
+  norm1(pv), norm1_pullback
 end
 
 function LinearAlgebra.norm2(pv::PVector)
@@ -32,13 +32,13 @@ end
 function ChainRulesCore.rrule(::typeof(LinearAlgebra.norm2), pv::PVector)
   j = norm2(pv)
 
-  function pv_to_j_pullback(j̄)
+  function norm2_pullback(j̄)
     c = j̄ / j
     p̄v = map(p -> _mul_vec_by_const!(p, c), partition(pv))
     NoTangent(), PVector(p̄v, pv.index_partition, pv.cache)
   end
 
-  j, pv_to_j_pullback
+  j, norm2_pullback
 end
 
 function LinearAlgebra.norm2(v::AbstractVector{<:VectorValue})
@@ -48,12 +48,12 @@ end
 function ChainRulesCore.rrule(::typeof(LinearAlgebra.norm2), v::AbstractVector{<:VectorValue})
   j = norm2(v)
 
-  function v_to_j_pullback(j̄)
+  function norm2_pullback(j̄)
     c = j̄ / j
     NoTangent(), _mul_vec_by_const!(v, c)
   end
 
-  j, v_to_j_pullback
+  j, norm2_pullback
 end
 
 function LinearAlgebra.norm_sqr(pv::PVector)
@@ -62,13 +62,13 @@ function LinearAlgebra.norm_sqr(pv::PVector)
 end
 
 function ChainRulesCore.rrule(::typeof(LinearAlgebra.norm_sqr), pv::PVector)
-  function pv_to_j_pullback(j̄)
-    c = j̄ * (one(typeof(j̄)) + one(typeof(j̄)))
+  function norm_sqr_pullback(j̄::T) where {T}
+    c = j̄ * (one(T) + one(T))
     p̄v = map(p -> _mul_vec_by_const!(p, c), partition(pv))
     NoTangent(), PVector(p̄v, pv.index_partition, pv.cache)
   end
 
-  norm_sqr(pv), pv_to_j_pullback
+  norm_sqr(pv), norm_sqr_pullback
 end
 
 function LinearAlgebra.norm_sqr(v::AbstractVector{<:VectorValue})
@@ -76,12 +76,12 @@ function LinearAlgebra.norm_sqr(v::AbstractVector{<:VectorValue})
 end
 
 function ChainRulesCore.rrule(::typeof(LinearAlgebra.norm_sqr), v::AbstractVector{<:VectorValue})
-  function v_to_j_pullback(j̄)
-    c = j̄ * (one(typeof(j̄)) + one(typeof(j̄)))
+  function norm_sqr_pullback(j̄::T) where {T}
+    c = j̄ * (one(T) + one(T))
     NoTangent(), _mul_vec_by_const!(v, c)
   end
 
-  norm_sqr(v), v_to_j_pullback
+  norm_sqr(v), norm_sqr_pullback
 end
 
 function _mul_vec_by_const!(v::AbstractVector{T1}, c::T2) where {T1<:Number,T2<:Real}
@@ -109,7 +109,7 @@ of arbitrary observation points within the computational domain.
 - filtered_indices: The new indices for the points after filtering out invalid points.
 - cache: Preallocated vectors for computing the observation values and the adjoints.
 """
-struct CentralisedFEObservationOperator{T} <: FEObservationOperator
+struct SequentialFEObservationOperator{T} <: FEObservationOperator
   obs_points::AbstractVector{<:Gridap.Point}
   fe_space::SingleFieldFESpace
   cell_to_points::Gridap.Arrays.Table
@@ -152,14 +152,14 @@ function FEObservationOperator(
   cell_to_weights = lazy_map(evaluate, cell_basis, cell_xs_at_ref_space)
   WT = eltype(eltype(cell_to_weights))
   cache = _init_obs_op_cache(WT, fe_space, length(fidx))
-  CentralisedFEObservationOperator{WT}(
+  SequentialFEObservationOperator{WT}(
     points, fe_space, cell_to_points,
     cells_w_points, cell_to_weights,
     fidx, cache)
 end
 
 function filter_observation_values(
-  op::CentralisedFEObservationOperator,
+  op::SequentialFEObservationOperator,
   obs_values::AbstractVector)
   @assert length(obs_values) == length(op.obs_points) """
   Number of observation points does NOT match number of observation values!
@@ -175,7 +175,7 @@ FE function at the observation points.
 # Arguments
 - free_vals: A vector of free DoF values.
 """
-function (obsop::CentralisedFEObservationOperator)(free_vals)
+function (obsop::SequentialFEObservationOperator)(free_vals)
   obs_vals, uh, _ = obsop.cache
   _update_free_dof_values!(uh, free_vals)
   _evaluate_obs_values!(
@@ -187,10 +187,10 @@ function (obsop::CentralisedFEObservationOperator)(free_vals)
   obs_vals
 end
 
-function ChainRulesCore.rrule(obsop::CentralisedFEObservationOperator, free_vals)
+function ChainRulesCore.rrule(obsop::SequentialFEObservationOperator, free_vals)
   obs_vals = obsop(free_vals)
 
-  function free_vals_to_obs_vals_pullback(adjoint_parent)
+  function sequential_obs_operator_pullback(adjoint_parent)
     free_v̄als = obsop.cache[end-1]
     _compute_obs_op_adjoints!(
       obsop.cell_to_weights,
@@ -202,7 +202,7 @@ function ChainRulesCore.rrule(obsop::CentralisedFEObservationOperator, free_vals
     return NoTangent(), free_v̄als
   end
 
-  return obs_vals, free_vals_to_obs_vals_pullback
+  return obs_vals, sequential_obs_operator_pullback
 end
 
 """
@@ -213,7 +213,7 @@ corresponding FE function at the observation points.
 - free_vals: A vector of the DoF values.
 - diri_vals: A vector of the Dirichlet values.
 """
-function (op::CentralisedFEObservationOperator)(free_vals, diri_vals)
+function (op::SequentialFEObservationOperator)(free_vals, diri_vals)
   obs_vals, uh, _ = op.cache
   _update_free_dof_values!(uh, free_vals)
   uh.dirichlet_values .= diri_vals
@@ -226,10 +226,10 @@ function (op::CentralisedFEObservationOperator)(free_vals, diri_vals)
   obs_vals
 end
 
-function ChainRulesCore.rrule(obsop::CentralisedFEObservationOperator, free_vals, diri_vals)
+function ChainRulesCore.rrule(obsop::SequentialFEObservationOperator, free_vals, diri_vals)
   obs_vals = obsop(free_vals, diri_vals)
 
-  function free_and_diri_vals_to_obs_vals_pullback(adjoint_parent)
+  function sequential_obs_operator_pullback(adjoint_parent)
     free_v̄als, diri_v̄als = obsop.cache[end-1], obsop.cache[end]
     _compute_obs_op_adjoints!(
       obsop.cell_to_weights,
@@ -242,14 +242,14 @@ function ChainRulesCore.rrule(obsop::CentralisedFEObservationOperator, free_vals
     return NoTangent(), free_v̄als, diri_v̄als
   end
 
-  return obs_vals, free_and_diri_vals_to_obs_vals_pullback
+  return obs_vals, sequential_obs_operator_pullback
 end
 
 struct DistributedFEObservationOperator <: FEObservationOperator
   obs_points::AbstractVector{<:Gridap.Point}
   fe_space::DistributedFESpace
   model::DistributedDiscreteModel
-  operators::AbstractVector{CentralisedFEObservationOperator}
+  operators::AbstractVector{SequentialFEObservationOperator}
   cache
 end
 
@@ -289,7 +289,7 @@ end
 function ChainRulesCore.rrule(obsop::DistributedFEObservationOperator, free_vals)
   obs_vals = obsop(free_vals)
 
-  function free_vals_to_obs_vals_pullback(adjoint_parents)
+  function distributed_obs_operator_pullback(adjoint_parents)
     pfree_v̄als = obsop.cache[end-1]
     map(obsop.operators, partition(adjoint_parents)) do op, adj_parent
       free_v̄als = op.cache[end-1]
@@ -304,7 +304,7 @@ function ChainRulesCore.rrule(obsop::DistributedFEObservationOperator, free_vals
     return NoTangent(), pfree_v̄als
   end
 
-  return obs_vals, free_vals_to_obs_vals_pullback
+  return obs_vals, distributed_obs_operator_pullback
 end
 
 function (obsop::DistributedFEObservationOperator)(free_vals, diri_vals)
@@ -318,7 +318,7 @@ end
 function ChainRulesCore.rrule(obsop::DistributedFEObservationOperator, free_vals, diri_vals)
   obs_vals = obsop(free_vals, diri_vals)
 
-  function free_and_diri_vals_to_obs_vals_pullback(adj_parents)
+  function distributed_obs_operator_pullback(adj_parents)
     pfree_v̄als, pdiri_v̄als = obsop.cache[end-1], obsop.cache[end]
     map(obsop.operators, partition(adj_parents)) do op, adj_parent
       free_v̄als, diri_v̄als = op.cache[end-1], op.cache[end]
@@ -334,7 +334,7 @@ function ChainRulesCore.rrule(obsop::DistributedFEObservationOperator, free_vals
     return NoTangent(), pfree_v̄als, pdiri_v̄als
   end
 
-  return obs_vals, free_and_diri_vals_to_obs_vals_pullback
+  return obs_vals, distributed_obs_operator_pullback
 end
 
 
@@ -396,7 +396,7 @@ function ChainRulesCore.rrule(cal::MultiFieldDataMisfitCalculator, u::PVector)
     errbacks[i] = errback
   end
 
-  function u_to_j_pullback(j̄)
+  function data_misfit_calculator_pullback(j̄)
     wone = one(eltype(cal.weights))
     for (i, opsback) in enumerate(opsbacks)
       ērr = errbacks[i](j̄)[2]
@@ -409,7 +409,7 @@ function ChainRulesCore.rrule(cal::MultiFieldDataMisfitCalculator, u::PVector)
     NoTangent(), ūall
   end
 
-  total_loss, u_to_j_pullback
+  total_loss, data_misfit_calculator_pullback
 end
 
 function ChainRulesCore.rrule(cal::MultiFieldDataMisfitCalculator, u::Vector{T}) where {T}
@@ -426,7 +426,7 @@ function ChainRulesCore.rrule(cal::MultiFieldDataMisfitCalculator, u::Vector{T})
     errbacks[i] = errback
   end
 
-  function u_to_j_pullback(j̄)
+  function data_misfit_calculator_pullback(j̄)
     wone = one(eltype(cal.weights))
     for (i, opback) in enumerate(opbacks)
       ērr = unthunk(errbacks[i](j̄)[2])
@@ -437,7 +437,7 @@ function ChainRulesCore.rrule(cal::MultiFieldDataMisfitCalculator, u::Vector{T})
     NoTangent(), ūall
   end
 
-  total_loss, u_to_j_pullback
+  total_loss, data_misfit_calculator_pullback
 end
 
 

@@ -46,10 +46,10 @@ end
 
 function ChainRulesCore.rrule(iinv::ImplicitInversor{VectorType}, x::VectorType) where VectorType
   y = iinv(x)
-  function x_to_y_pullback(ȳ)
+  function implicit_inversor_pullback(ȳ)
     solve!(iinv.x̄, iinv.transposed_numsetup, ȳ)
     NoTangent(), iinv.x̄
   end
 
-  y, x_to_y_pullback
+  y, implicit_inversor_pullback
 end

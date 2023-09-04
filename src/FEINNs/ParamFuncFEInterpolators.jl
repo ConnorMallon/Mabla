@@ -83,7 +83,7 @@ FE function.
 - moments: Moment matrix stored in a sparse matrix (does not apply to Lagrangian elements).
 - cache: Preallocated cache for computing the adjoint.
 """
-struct CentralisedSingleFieldParamFuncFEInterpolator{
+struct SequentialSingleFieldParamFuncFEInterpolator{
   R<:FEInterpolationType,
   T<:Real} <: SingleFieldParamFuncFEInterpolator
 
@@ -106,7 +106,7 @@ function ParamFuncFEInterpolator(fe_space::SingleFieldFESpace, p_x_to_val, p0)
     T = eltype(node_coords)
   end
   cache = _init_interpolator_cache(fe_space, node_coords, p_x_to_val, p0, R)
-  CentralisedSingleFieldParamFuncFEInterpolator{R,T}(fe_space, p_x_to_val, node_coords, moments, cache)
+  SequentialSingleFieldParamFuncFEInterpolator{R,T}(fe_space, p_x_to_val, node_coords, moments, cache)
 end
 
 """
@@ -115,35 +115,36 @@ Interpolate the parametrized function, and return the free DoF values.
 # Arguments
 - p: A vector of parameters.
 """
-function (interpolator::CentralisedSingleFieldParamFuncFEInterpolator{LagrangianFEInterpolation,T1})(
+function (interpolator::SequentialSingleFieldParamFuncFEInterpolator{LagrangianFEInterpolation,T1})(
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
   y = _compute_y_vals(interpolator.cache, interpolator.p_x_to_val, p)
   _compute_zero_mean_dof_values(interpolator.interpolation_space, y)
 end
 
-function (interpolator::CentralisedSingleFieldParamFuncFEInterpolator{MomentBasedFEInterpolation,T1})(
+function (interpolator::SequentialSingleFieldParamFuncFEInterpolator{MomentBasedFEInterpolation,T1})(
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
   y = _compute_y_vals(interpolator.cache, interpolator.p_x_to_val, p)
   mul!(interpolator.cache.u, interpolator.moments, y)
 end
 
 function ChainRulesCore.rrule(
-  interpolator::CentralisedSingleFieldParamFuncFEInterpolator{LagrangianFEInterpolation,T1},
+  interpolator::SequentialSingleFieldParamFuncFEInterpolator{LagrangianFEInterpolation,T1},
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
   y, back = _compute_interpolator_pullback(interpolator, interpolator.p_x_to_val, p)
   _compute_zero_mean_pullback(interpolator.interpolation_space, y, back)
 end
 
 function ChainRulesCore.rrule(
-  interpolator::CentralisedSingleFieldParamFuncFEInterpolator{MomentBasedFEInterpolation,T1},
+  interpolator::SequentialSingleFieldParamFuncFEInterpolator{MomentBasedFEInterpolation,T1},
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
   y, back = _compute_interpolator_pullback(interpolator, interpolator.p_x_to_val, p)
+  M = interpolator.moments
 
-  function p_to_u_pullback(ū)
-    back(mul!(vec(interpolator.cache.ȳ), interpolator.moments', ū))
+  function moment_based_interpolator_pullback(ū)
+    back(mul!(vec(interpolator.cache.ȳ), M', ū))
   end
 
-  mul!(interpolator.cache.u, interpolator.moments, y), p_to_u_pullback
+  mul!(interpolator.cache.u, M, y), moment_based_interpolator_pullback
 end
 
 
@@ -193,7 +194,7 @@ function ChainRulesCore.rrule(
     _update_vector_from_subvector!(uall, upart, ustart_idx, i)
   end
 
-  function p_to_u_pullback(ū)
+  function multi_field_interpolator_pullback(ū)
     for (i, back) in enumerate(backs)
       _update_subvector_from_vector!(ūpartitions[i], ū, ūstart_idx, i)
       p̄part = back(ūpartitions[i])[2]
@@ -202,7 +203,7 @@ function ChainRulesCore.rrule(
     NoTangent(), p̄all
   end
 
-  uall, p_to_u_pullback
+  uall, multi_field_interpolator_pullback
 end
 
 function (interpolator::MultiFieldParamFuncFEInterpolator{StridedMultiFieldStyle})(
@@ -237,7 +238,7 @@ struct CompositeParamFuncFEInterpolator{T<:Real} <: ParamFuncFEInterpolator
 end
 
 function CompositeParamFuncFEInterpolator(
-  interpolator::CentralisedSingleFieldParamFuncFEInterpolator,
+  interpolator::SequentialSingleFieldParamFuncFEInterpolator,
   Φ::Function)
   T = eltype(interpolator.node_coords)
   DΦ = Diagonal(map(Φ, eachslice(interpolator.node_coords; dims=2)))
@@ -258,13 +259,13 @@ function ChainRulesCore.rrule(ci::CompositeParamFuncFEInterpolator{T1},
   v, v̄ = ci.cache
   mul!(v, ci.DΦ, iy)
 
-  function p_to_v_pullback(ȳ)
+  function composite_interpolator_pullback(ȳ)
     mul!(v̄, ci.DΦ, ȳ)
     ip̄ = back(v̄)[2]
     NoTangent(), ip̄
   end
 
-  v, p_to_v_pullback
+  v, composite_interpolator_pullback
 end
 
 struct DistributedSingleFieldParamFuncFEInterpolator{
@@ -512,13 +513,13 @@ function _compute_distributed_moment_based_y_vals(cache, p_x_to_val, Xs, p)
 end
 
 function _compute_interpolator_pullback(
-  interpolator::CentralisedSingleFieldParamFuncFEInterpolator,
+  interpolator::SequentialSingleFieldParamFuncFEInterpolator,
   p_x_to_val::Restructure,
   p)
   copyto!(interpolator.cache.p, p)
   y, back = Zygote.pullback(interpolator.cache.f, interpolator.cache.p)
 
-  function p_to_y_pullback(ȳ)
+  function network_interpolator_pullback(ȳ)
     # For moment-based interpolation, vec(cache.ȳ) === ȳ
     # TO-DO: remove `copyto!`, store ȳ shape, and use reshape
     copyto!(interpolator.cache.ȳ, ȳ)
@@ -526,21 +527,21 @@ function _compute_interpolator_pullback(
     NoTangent(), interpolator.cache.p̄
   end
 
-  vec(y), p_to_y_pullback
+  vec(y), network_interpolator_pullback
 end
 
 function _compute_interpolator_pullback(
-  interpolator::CentralisedSingleFieldParamFuncFEInterpolator,
+  interpolator::SequentialSingleFieldParamFuncFEInterpolator,
   p_x_to_val,
   p)
   y = interpolator(p)
 
-  function p_to_y_pullback(ȳ)
+  function param_func_interpolator_pullback(ȳ)
     p_to_j̄(p) = ȳ ⋅ interpolator.cache.f(p)
     NoTangent(), ForwardDiff.gradient(p_to_j̄, p)
   end
 
-  y, p_to_y_pullback
+  y, param_func_interpolator_pullback
 end
 
 function _compute_distributed_interpolator_pullback(
@@ -557,7 +558,7 @@ function _compute_distributed_interpolator_pullback(
     back
   end
 
-  function p_to_y_pullback(ȳs)
+  function network_lagrangian_interpolator_pullback(ȳs)
     p̄s = map(backs, own_values(ȳs), adj_cache) do back, ȳ, cache
       copyto!(cache.ȳ, ȳ)
       copy!(cache.p̄, back(cache.ȳ))
@@ -565,7 +566,7 @@ function _compute_distributed_interpolator_pullback(
     NoTangent(), _reduce_distributed_interpolator_adjoints(p̄s)
   end
 
-  dof_vals, p_to_y_pullback
+  dof_vals, network_lagrangian_interpolator_pullback
 end
 
 function _compute_distributed_interpolator_pullback(
@@ -585,7 +586,7 @@ function _compute_distributed_interpolator_pullback(
     back
   end
 
-  function p_to_u_pullback(ūs)
+  function network_moment_based_interpolator_pullback(ūs)
     p̄s = map(backs, own_values(ūs), adj_cache, moments) do back, ū, cache, Ms
       copy!(cache.ū, ū)
       mul!(vec(cache.ȳ), Ms[1]', cache.ū) # !!! not slow !!!
@@ -594,7 +595,7 @@ function _compute_distributed_interpolator_pullback(
     NoTangent(), _reduce_distributed_interpolator_adjoints(p̄s)
   end
 
-  return dof_vals, p_to_u_pullback
+  return dof_vals, network_moment_based_interpolator_pullback
 end
 
 function _compute_distributed_interpolator_pullback(
@@ -602,7 +603,7 @@ function _compute_distributed_interpolator_pullback(
   p_x_to_val,
   p) where {T}
   node_coords, adj_cache = interpolator.node_coords, interpolator.cache[1]
-  function p_to_y_pullback(ȳs)
+  function param_func_lagrangian_interpolator_pullback(ȳs)
     p̄s = map(node_coords, own_values(ȳs), adj_cache) do Xs, ȳ, cache
       copyto!(cache.ȳ, ȳ)
       p_to_j̄(p) = cache.ȳ ⋅ cache.f(p, Xs[1])
@@ -610,7 +611,7 @@ function _compute_distributed_interpolator_pullback(
     end
     NoTangent(), _reduce_distributed_interpolator_adjoints(p̄s)
   end
-  interpolator(p), p_to_y_pullback
+  interpolator(p), param_func_lagrangian_interpolator_pullback
 end
 
 function _compute_distributed_interpolator_pullback(
@@ -620,7 +621,7 @@ function _compute_distributed_interpolator_pullback(
   node_coords, moments = interpolator.node_coords, interpolator.moments
   adj_cache = interpolator.cache[1]
 
-  function p_to_u_pullback(ūs)
+  function param_func_moment_based_interpolator_pullback(ūs)
     p̄s = map(own_values(ūs), adj_cache, node_coords, moments) do ū, cache, Xs, Ms
       copy!(cache.ū, ū)
       mul!(cache.ȳ, Ms[1]', cache.ū)
@@ -630,7 +631,7 @@ function _compute_distributed_interpolator_pullback(
     NoTangent(), _reduce_distributed_interpolator_adjoints(p̄s)
   end
 
-  return interpolator(p), p_to_u_pullback
+  return interpolator(p), param_func_moment_based_pullback
 end
 
 function _compute_zero_mean_dof_values(fe_space::ZeroMeanFESpace, y)
@@ -648,7 +649,7 @@ end
 function _compute_zero_mean_pullback(fe_space::ZeroMeanFESpace, y, back)
   y0 = _compute_zero_mean_dof_values(fe_space, y)
 
-  function p_to_y0_pullback(ȳ0)
+  function zero_mean_interpolator_pullback(ȳ0)
     # reference: Gridap.FESpaces._compute_new_fixedval
     vi, ndof, v = fe_space.vol_i, length(ȳ0), fe_space.vol
     c = sum(ȳ0) / v
@@ -657,7 +658,7 @@ function _compute_zero_mean_pullback(fe_space::ZeroMeanFESpace, y, back)
     back(ȳ)
   end
 
-  y0, p_to_y0_pullback
+  y0, zero_mean_interpolator_pullback
 end
 
 function _compute_zero_mean_pullback(fe_space, y, back)

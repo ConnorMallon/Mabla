@@ -99,7 +99,7 @@ function ChainRulesCore.rrule(ll::LinearPDEConstrainedLoss, ps...)
   pvs = [get_free_dof_values(ph) for ph in phs]
   j, (∂j_∂ps, ∂j_∂u) = Zygote.withgradient(ll.loss, pvs, get_free_dof_values(uh))
 
-  function ps_to_j_pullback(j̄)
+  function linear_pde_constrained_loss_pullback(j̄)
     if ll.sym_bilinear
       solve!(get_free_dof_values(λh), numsetup, -∂j_∂u)
     else
@@ -119,7 +119,7 @@ function ChainRulesCore.rrule(ll::LinearPDEConstrainedLoss, ps...)
     return NoTangent(), [copy(p̄) for p̄ in p̄s]...
   end
 
-  return j, ps_to_j_pullback
+  return j, linear_pde_constrained_loss_pullback
 end
 
 function get_state_function(ll::LinearPDEConstrainedLoss)

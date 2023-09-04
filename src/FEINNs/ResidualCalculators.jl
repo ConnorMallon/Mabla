@@ -96,7 +96,7 @@ function ChainRulesCore.rrule(cal::ResidualCalculator, ps...)
   spaces, (phs, r, r̄h, p̄s, _) = cal.interpolation_spaces, cal.cache
   cal(ps...)  # phs and r are updated here
 
-  function ps_to_r_pullback(r̄)
+  function res_calculator_pullback(r̄)
     _apply_weights_to_vector!(r̄, cal.weights, cal.assembly_space, cal.cache[end])
     _update_free_dof_values!(r̄h, r̄)
     for (i, space) in enumerate(spaces)
@@ -110,7 +110,7 @@ function ChainRulesCore.rrule(cal::ResidualCalculator, ps...)
     NoTangent(), p̄s...
   end
 
-  r, ps_to_r_pullback
+  r, res_calculator_pullback
 end
 
 function (cal::ResidualCalculator{ForwardAffineResidual})(u...)
@@ -126,12 +126,12 @@ function ChainRulesCore.rrule(cal::ResidualCalculator{ForwardAffineResidual}, u.
   mul!(r, A, first(u))
   r .-= b
 
-  function u_to_r_pullback(r̄)
+  function forward_affine_res_calculator_pullback(r̄)
     mul!(ū, A', r̄)
     NoTangent(), ū
   end
 
-  r, u_to_r_pullback
+  r, forward_affine_res_calculator_pullback
 end
 
 function _validate_res_cal_weights(fe_space::FESpace, weights)
