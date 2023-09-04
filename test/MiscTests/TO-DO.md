@@ -5,3 +5,4 @@
 - Compare with the FESpace case
 - have experiments package ready and submit on clusters  
 - remove unwanted dependencies to reduce compilation time
+- try using the Reexport package 
