@@ -25,7 +25,7 @@ using Combinatorics
 
   p can be declared once and reused
 """
-struct PolynomialFeatures{S,E,M} #,V}
+struct PolynomialFeatures{S,E,M} <: MablaType
   exponents::E
   scale::M
   n::Int
