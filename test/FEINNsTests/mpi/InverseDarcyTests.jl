@@ -1,7 +1,7 @@
 module InverseDarcyTests
 
 using Gridap, GridapDistributed, PartitionedArrays, Flux, Test
-using Mabla.InverseProblemsTools
+using Mabla.FEINNs
 
 import Optimisers: destructure
 import Random, Zygote, MPI

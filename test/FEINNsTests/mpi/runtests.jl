@@ -1,4 +1,4 @@
-module InverseProblemsToolsMPITests
+module FEINNsMPITests
 
 using MPI, Test
 
@@ -12,7 +12,7 @@ function run_test(file)
   end
 end
 
-@testset "InverseProblemsToolsMPITests" begin
+@testset "FEINNsMPITests" begin
   run_test("InverseDarcyTests.jl")
 end
 

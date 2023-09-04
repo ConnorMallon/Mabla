@@ -1,4 +1,4 @@
-abstract type ResidualType end
+abstract type ResidualType <: FEINNType end
 abstract type GenericResidual <: ResidualType end
 abstract type ForwardAffineResidual <: ResidualType end
 
@@ -19,10 +19,10 @@ Store ingredients for computing PDE residual vector.
   that holds the gradient forms corresponding to the derivatives of residual_form w.r.t. to
   each of the functions in phs. The signature of grad_forms[i] is assumed to be (phs,dp,vh),
   where dp is the basis of the FE space where phs[i] belongs, vh is the test FE Function.
-- weights: For multi-field problems, we can apply different weight to the partition of 
+- weights: For multi-field problems, we can apply different weight to the partition of
   the residual vector corresponding to different single field.
 """
-struct ResidualCalculator{T<:ResidualType} <: InverseProblemsToolType
+struct ResidualCalculator{T<:ResidualType} <: FEINNType
   assembly_space::FESpace
   interpolation_spaces::Tuple{Vararg{FESpace}}
   residual_form
@@ -144,7 +144,7 @@ function _validate_res_cal_weights(fe_space::Union{MultiFieldFESpace,Distributed
     return ones(T, nf)
   end
 
-  @assert length(weights) == nf """length of weights must match number of 
+  @assert length(weights) == nf """length of weights must match number of
     single filed spaces in the assembly space"""
   weights
 end

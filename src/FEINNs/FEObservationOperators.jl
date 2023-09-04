@@ -1,5 +1,5 @@
-abstract type FEObservationOperator <: InverseProblemsToolType end
-abstract type DataMisfitCalculator <: InverseProblemsToolType end
+abstract type FEObservationOperator <: FEINNType end
+abstract type DataMisfitCalculator <: FEINNType end
 
 function filter_observation_values(::FEObservationOperator, ::AbstractVector)
   @abstractmethod
@@ -85,7 +85,11 @@ function ChainRulesCore.rrule(::typeof(LinearAlgebra.norm_sqr), v::AbstractVecto
 end
 
 function _mul_vec_by_const!(v::AbstractVector{T1}, c::T2) where {T1<:Number,T2<:Real}
-  if c == one(typeof(c))
+  if c == zero(T2)
+    v .= zero(T1)
+    return v
+  end
+  if c == one(T2)
     return v
   end
   v .*= c

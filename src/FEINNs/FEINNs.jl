@@ -1,4 +1,4 @@
-module InverseProblemsTools
+module FEINNs
 
 import Gridap, ChainRulesCore, Flux, ForwardDiff, Zygote, Optim
 import GridapDistributed, PartitionedArrays, MPI, LinearAlgebra
@@ -49,9 +49,9 @@ import LinearAlgebra: Diagonal, mul!, norm1, norm2, norm_sqr
 import Random: rand!
 
 
-abstract type InverseProblemsToolType end
+abstract type FEINNType end
 
-function Base.show(io::IO, iv::InverseProblemsToolType)
+function Base.show(io::IO, iv::FEINNType)
   print(io, typeof(iv).name.name, "()")
 end
 

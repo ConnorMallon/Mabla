@@ -1,7 +1,7 @@
-abstract type ParamFuncFEInterpolator <: InverseProblemsToolType end
+abstract type ParamFuncFEInterpolator <: FEINNType end
 abstract type SingleFieldParamFuncFEInterpolator <: ParamFuncFEInterpolator end
 
-abstract type FEInterpolationType end
+abstract type FEInterpolationType <: FEINNType end
 abstract type LagrangianFEInterpolation <: FEInterpolationType end
 abstract type MomentBasedFEInterpolation <: FEInterpolationType end
 

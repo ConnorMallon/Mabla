@@ -1,13 +1,9 @@
-using Mabla.InverseProblemsTools
-using Gridap
-using Test
+using Gridap, Mabla.FEINNs, Test
 
+import Random, ForwardDiff
 import Flux: Chain, Dense, f64
 import Optimisers: destructure
-import ForwardDiff
 import FillArrays: Fill
-import Random
-import LinearAlgebra: norm2
 
 include("helpers.jl")
 

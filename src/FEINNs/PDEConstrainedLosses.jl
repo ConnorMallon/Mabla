@@ -1,4 +1,4 @@
-abstract type PDEConstrainedLoss <: InverseProblemsToolType end
+abstract type PDEConstrainedLoss <: FEINNType end
 
 function get_state_function(ll::PDEConstrainedLoss)
   @abstractmethod

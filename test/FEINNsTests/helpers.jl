@@ -1,9 +1,5 @@
-using Gridap
-using Gridap.FESpaces
-using Gridap.CellData
-using Gridap.Arrays
-using GridapGmsh
-using Test
+using Gridap, GridapGmsh, Test
+using Gridap.FESpaces, Gridap.CellData, Gridap.Arrays
 
 import Zygote
 import Gridap.FESpaces: _compute_cell_ids

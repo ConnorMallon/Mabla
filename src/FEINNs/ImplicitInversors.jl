@@ -8,7 +8,7 @@ An operator that given b, returns x such that Ax=b, with A a non-singular matrix
 - x̄: preallocated vector to store the gradient ∂/∂x
 """
 
-struct ImplicitInversor{VectorType} <: InverseProblemsToolType
+struct ImplicitInversor{VectorType} <: FEINNType
   numsetup            :: NumericalSetup
   transposed_numsetup :: NumericalSetup
   y                   :: VectorType
