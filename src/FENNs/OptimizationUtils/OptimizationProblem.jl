@@ -78,6 +78,7 @@ end
 
 function GradientFunction(
   prob::OptimizationProblem, sample_x::AbstractArray, δ::ReverseDiffJL{true})
+  
   GradientFunction(prob.ℓ, sample_x, δ)
 end
 
