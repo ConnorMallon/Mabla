@@ -5,46 +5,6 @@ abstract type FEInterpolationType <: FEINNType end
 abstract type LagrangianFEInterpolation <: FEInterpolationType end
 abstract type MomentBasedFEInterpolation <: FEInterpolationType end
 
-function Base.copyto!(ps::Zygote.Params, x::AbstractVector)
-  # @assert length(x) == sum(length, ps)
-  i = 1
-  for p in ps
-    copyto!(p, 1, x, i, length(p))
-    i += length(p)
-  end
-  ps
-end
-
-function Base.copyto!(x::AbstractVector, ps::Zygote.Params)
-  # @assert length(x) == sum(length, ps)
-  i = 1
-  for p in ps
-    copyto!(x, i, p, 1, length(p))
-    i += length(p)
-  end
-  x
-end
-
-function Base.copyto!(gs::Zygote.Grads, x::AbstractVector)
-  # @assert length(x) == sum(length, gs.params)
-  i = 1
-  for p in gs.params
-    copyto!(gs[p], 1, x, i, length(p))
-    i += length(p)
-  end
-  gs
-end
-
-function Base.copyto!(x::AbstractVector, gs::Zygote.Grads)
-  # @assert length(x) == sum(length, gs.params)
-  i = 1
-  for p in gs.params
-    copyto!(x, i, gs[p], 1, length(p))
-    i += length(p)
-  end
-  x
-end
-
 
 """
 A cache that stores ingredients for computing the adjoint.

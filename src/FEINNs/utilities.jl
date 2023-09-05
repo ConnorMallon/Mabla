@@ -1,7 +1,121 @@
-import MPI, Zygote, Optim
-import Gridap: ∫, ∇, ∑, ⋅
-import Gridap.CellData: CellField, Measure
-import GridapDistributed: DistributedCellField, DistributedMeasure
+Base.:*(a::VectorValue, b::VectorValue) = Gridap.dot(a, b)
+
+function Base.copyto!(ps::Zygote.Params, x::AbstractVector)
+  # @assert length(x) == sum(length, ps)
+  i = 1
+  for p in ps
+    copyto!(p, 1, x, i, length(p))
+    i += length(p)
+  end
+  ps
+end
+
+function Base.copyto!(x::AbstractVector, ps::Zygote.Params)
+  # @assert length(x) == sum(length, ps)
+  i = 1
+  for p in ps
+    copyto!(x, i, p, 1, length(p))
+    i += length(p)
+  end
+  x
+end
+
+function Base.copyto!(gs::Zygote.Grads, x::AbstractVector)
+  # @assert length(x) == sum(length, gs.params)
+  i = 1
+  for p in gs.params
+    copyto!(gs[p], 1, x, i, length(p))
+    i += length(p)
+  end
+  gs
+end
+
+function Base.copyto!(x::AbstractVector, gs::Zygote.Grads)
+  # @assert length(x) == sum(length, gs.params)
+  i = 1
+  for p in gs.params
+    copyto!(x, i, gs[p], 1, length(p))
+    i += length(p)
+  end
+  x
+end
+
+function LinearAlgebra.norm1(pv::PVector)
+  pvs = map(p -> norm1(p), own_values(pv))
+  reduce(+, pvs; init=zero(eltype(pvs)))
+end
+
+function ChainRulesCore.rrule(::typeof(LinearAlgebra.norm1), pv::PVector)
+  function norm1_pullback(j̄)
+    p̄v = map(partition(pv)) do p
+      g = Zygote.gradient(norm1, p)[1]
+      _mul_vec_by_const!(g, j̄)
+    end
+    NoTangent(), PVector(p̄v, pv.index_partition, pv.cache)
+  end
+
+  norm1(pv), norm1_pullback
+end
+
+function LinearAlgebra.norm2(pv::PVector)
+  pvs = map(p -> p ⋅ p, own_values(pv))
+  sqrt(reduce(+, pvs; init=zero(eltype(pvs))))
+end
+
+function ChainRulesCore.rrule(::typeof(LinearAlgebra.norm2), pv::PVector)
+  j = norm2(pv)
+
+  function norm2_pullback(j̄)
+    c = j̄ / j
+    p̄v = map(p -> _mul_vec_by_const!(p, c), partition(pv))
+    NoTangent(), PVector(p̄v, pv.index_partition, pv.cache)
+  end
+
+  j, norm2_pullback
+end
+
+function LinearAlgebra.norm2(v::AbstractVector{<:VectorValue})
+  sqrt(v ⋅ v)
+end
+
+function ChainRulesCore.rrule(::typeof(LinearAlgebra.norm2), v::AbstractVector{<:VectorValue})
+  j = norm2(v)
+
+  function norm2_pullback(j̄)
+    c = j̄ / j
+    NoTangent(), _mul_vec_by_const!(v, c)
+  end
+
+  j, norm2_pullback
+end
+
+function LinearAlgebra.norm_sqr(pv::PVector)
+  pvs = map(p -> p ⋅ p, own_values(pv))
+  reduce(+, pvs; init=zero(eltype(pvs)))
+end
+
+function ChainRulesCore.rrule(::typeof(LinearAlgebra.norm_sqr), pv::PVector)
+  function norm_sqr_pullback(j̄::T) where {T}
+    c = j̄ * (one(T) + one(T))
+    p̄v = map(p -> _mul_vec_by_const!(p, c), partition(pv))
+    NoTangent(), PVector(p̄v, pv.index_partition, pv.cache)
+  end
+
+  norm_sqr(pv), norm_sqr_pullback
+end
+
+function LinearAlgebra.norm_sqr(v::AbstractVector{<:VectorValue})
+  v ⋅ v
+end
+
+function ChainRulesCore.rrule(::typeof(LinearAlgebra.norm_sqr), v::AbstractVector{<:VectorValue})
+  function norm_sqr_pullback(j̄::T) where {T}
+    c = j̄ * (one(T) + one(T))
+    NoTangent(), _mul_vec_by_const!(v, c)
+  end
+
+  norm_sqr(v), norm_sqr_pullback
+end
 
 
 @enum ComputeFlag begin
@@ -52,7 +166,7 @@ end
 
 function compute_l2_norm(u, dΩ::Measure)
   uh = isa(u, CellField) ? u : CellField(u, dΩ.quad.trian)
-  sqrt(∑(∫(uh * uh)dΩ))
+  sqrt(∑(∫(uh ⋅ uh)dΩ))
 end
 
 function compute_l2_norm(u, dΩ::DistributedMeasure)
@@ -60,13 +174,13 @@ function compute_l2_norm(u, dΩ::DistributedMeasure)
   if !isa(u, DistributedCellField)
     uh = DistributedCellField(map(m -> CellField(u, m.quad.trian), dΩ.measures))
   end
-  sqrt(∑(∫(uh * uh)dΩ))
+  sqrt(∑(∫(uh ⋅ uh)dΩ))
 end
 
 function compute_l2_h1_norms(u, dΩ::Measure)
   uh = isa(u, CellField) ? u : CellField(u, dΩ.quad.trian)
   ∇uh = ∇(uh)
-  l2normsq, h1seminormsq = ∑(∫(uh * uh)dΩ), ∑(∫(∇uh ⋅ ∇uh)dΩ)
+  l2normsq, h1seminormsq = ∑(∫(uh ⋅ uh)dΩ), ∑(∫(∇uh ⊙ ∇uh)dΩ)
   sqrt(l2normsq), sqrt(l2normsq + h1seminormsq)
 end
 
@@ -76,7 +190,7 @@ function compute_l2_h1_norms(u, dΩ::DistributedMeasure)
     uh = DistributedCellField(map(m -> CellField(u, m.quad.trian), dΩ.measures))
   end
   ∇uh = ∇(uh)
-  l2normsq, h1seminormsq = ∑(∫(uh * uh)dΩ), ∑(∫(∇uh ⋅ ∇uh)dΩ)
+  l2normsq, h1seminormsq = ∑(∫(uh ⋅ uh)dΩ), ∑(∫(∇uh ⊙ ∇uh)dΩ)
   sqrt(l2normsq), sqrt(l2normsq + h1seminormsq)
 end
 
@@ -101,6 +215,17 @@ function cdf_gradient(f, x, h=1e-4)
     x⁻[i] += h
   end
   manu_grad
+end
+
+function _mul_vec_by_const!(v::AbstractVector{T1}, c::T2) where {T1<:Number,T2<:Real}
+  if c == zero(T2)
+    v .= zero(T1)
+    return v
+  end
+  if c == one(T2)
+    return v
+  end
+  v .*= c
 end
 
 function _determine_compute_flag(F, G)
