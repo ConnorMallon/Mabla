@@ -50,7 +50,7 @@ with_mpi() do distribute
 
   function construct_inverse_darcy_loss_function(model)
     V = TestFESpace(model, rt_reffe, conformity=:HDiv, dirichlet_tags=[5, 6, 7])
-    Q = TestFESpace(model, lg_reffe, conformity=:L2)
+    Q = TestFESpace(model, lg_reffe, conformity=:L2, constraint=:zeromean)
     U = TrialFESpace(V, û)
     P = TrialFESpace(Q, p̂)
     Y = MultiFieldFESpace([V, Q])

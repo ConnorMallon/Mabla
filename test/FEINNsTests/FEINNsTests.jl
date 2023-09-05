@@ -21,7 +21,9 @@ model, V0, Ω, dΩ, Γ, dΓ, n_Γ, dv = init_model(3)
   Ug = TrialFESpace(V0, u)
   uh = solve(AffineFEOperator(a, l, Ug, V0))
 
-  @test sqrt(∑(∫(abs2(uh - u))dΩ)) < ϵδ
+  ul2err, uh1err = compute_l2_h1_norms(uh - u, dΩ)
+  @test ul2err < ϵδ
+  @test uh1err < ϵδ
 end
 
 @testset "gradients for inverse problem with parameterized functions should be correct" begin

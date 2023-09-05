@@ -65,8 +65,13 @@ export filter_observation_values
 include("ImplicitInversors.jl")
 export ImplicitInversor
 
-include("optimisation.jl")
+include("utilities.jl")
 export mpi_optimise!
+export compute_l2_norm
+export compute_l2_h1_norms
+export compute_relative_l2_error
+export compute_relative_l2_h1_errors
+export cdf_gradient
 
 include("ParamFuncFEInterpolators.jl")
 export ParamFuncFEInterpolator

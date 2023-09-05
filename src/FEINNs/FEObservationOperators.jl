@@ -264,7 +264,10 @@ function FEObservationOperator(
   pfree_v̄als = PVector(map(op -> op.cache[end-1], obs_ops), partition(fe_space.gids))
   diri_spaces = map(s -> DirichletFESpace(s), fe_space.spaces)
   diri_gids = generate_gids(model, diri_spaces)
-  pdiri_v̄als = PVector(map(op -> op.cache[end], obs_ops), partition(diri_gids))
+  pdiri_v̄als = nothing
+  if length(diri_gids) > 1
+    pdiri_v̄als = PVector(map(op -> op.cache[end], obs_ops), partition(diri_gids))
+  end
   cache = (pobs_vals, pfree_v̄als, pdiri_v̄als)
   DistributedFEObservationOperator(points, fe_space, model, obs_ops, cache)
 end

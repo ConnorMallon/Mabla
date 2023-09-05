@@ -82,21 +82,6 @@ function interpolate_param_function(func_of_p_and_x, param, Ph)
   return free_values
 end
 
-function cdf_gradient(f, x, h=1e-4)
-  manu_grad = zeros(length(x))
-  x⁺, x⁻ = x[:], x[:]
-  for i in eachindex(manu_grad)
-    x⁺[i] += h
-    x⁻[i] -= h
-
-    manu_grad[i] = (f(x⁺) - f(x⁻)) / (2 * h)
-
-    x⁺[i] -= h
-    x⁻[i] += h
-  end
-  manu_grad
-end
-
 function test_gradient(f, x, ϵ=1e-5)
   auto_grad = Zygote.gradient(f, x)[1]
   manu_grad = cdf_gradient(f, x)

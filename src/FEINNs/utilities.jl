@@ -1,4 +1,7 @@
 import MPI, Zygote, Optim
+import Gridap: ∫, ∇, ∑, ⋅
+import Gridap.CellData: CellField, Measure
+import GridapDistributed: DistributedCellField, DistributedMeasure
 
 
 @enum ComputeFlag begin
@@ -45,6 +48,59 @@ function mpi_optimise!(
   end
   copyto!(θ0, 1, θ1, 1, length(θ0))
   results
+end
+
+function compute_l2_norm(u, dΩ::Measure)
+  uh = isa(u, CellField) ? u : CellField(u, dΩ.quad.trian)
+  sqrt(∑(∫(uh * uh)dΩ))
+end
+
+function compute_l2_norm(u, dΩ::DistributedMeasure)
+  uh = u
+  if !isa(u, DistributedCellField)
+    uh = DistributedCellField(map(m -> CellField(u, m.quad.trian), dΩ.measures))
+  end
+  sqrt(∑(∫(uh * uh)dΩ))
+end
+
+function compute_l2_h1_norms(u, dΩ::Measure)
+  uh = isa(u, CellField) ? u : CellField(u, dΩ.quad.trian)
+  ∇uh = ∇(uh)
+  l2normsq, h1seminormsq = ∑(∫(uh * uh)dΩ), ∑(∫(∇uh ⋅ ∇uh)dΩ)
+  sqrt(l2normsq), sqrt(l2normsq + h1seminormsq)
+end
+
+function compute_l2_h1_norms(u, dΩ::DistributedMeasure)
+  uh = u
+  if !isa(u, DistributedCellField)
+    uh = DistributedCellField(map(m -> CellField(u, m.quad.trian), dΩ.measures))
+  end
+  ∇uh = ∇(uh)
+  l2normsq, h1seminormsq = ∑(∫(uh * uh)dΩ), ∑(∫(∇uh ⋅ ∇uh)dΩ)
+  sqrt(l2normsq), sqrt(l2normsq + h1seminormsq)
+end
+
+function compute_relative_l2_error(e, dΩ, ul2norm)
+  compute_l2_norm(e, dΩ) / ul2norm
+end
+
+function compute_relative_l2_h1_errors(e, dΩ, ul2norm, uh1norm)
+  compute_l2_h1_norms(e, dΩ) ./ (ul2norm, uh1norm)
+end
+
+function cdf_gradient(f, x, h=1e-4)
+  manu_grad = zeros(length(x))
+  x⁺, x⁻ = x[:], x[:]
+  for i in eachindex(manu_grad)
+    x⁺[i] += h
+    x⁻[i] -= h
+
+    manu_grad[i] = (f(x⁺) - f(x⁻)) / (2 * h)
+
+    x⁺[i] -= h
+    x⁻[i] += h
+  end
+  manu_grad
 end
 
 function _determine_compute_flag(F, G)
