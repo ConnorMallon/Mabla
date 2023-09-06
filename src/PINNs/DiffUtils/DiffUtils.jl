@@ -15,7 +15,6 @@ using Zygote
 using ChainRules
 using ChainRulesCore
 using Mabla.Helpers: MablaType
-using TaylorDiff
 
 export GradientFunction
 export DiffTool
@@ -27,7 +26,6 @@ export ZygoteJL
 export FiniteDifferencesJL
 export ManualDerivative
 export ManualSpatialDerivative
-export TaylorDiffJL
 export SpatialCompatibleDiffTool
 
 include("GradientFunction.jl")
@@ -42,8 +40,6 @@ include("ZygoteJLUtils.jl")
 
 include("ManualDiffUtils.jl")
 
-include("TaylorDiffUtils.jl")
-
-const SpatialCompatibleDiffTool = Union{ForwardDiffJL,FDTool,ManualSpatialDerivative,TaylorDiffJL}
+const SpatialCompatibleDiffTool = Union{ForwardDiffJL,FDTool,ManualSpatialDerivative}
 
 end # module
