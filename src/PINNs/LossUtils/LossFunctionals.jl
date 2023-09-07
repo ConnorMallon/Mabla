@@ -119,7 +119,7 @@ end
 function (l::SingleFieldGenericLoss{S})(
   θ::AbstractVector) where S <: SingleFieldGlobalNNSpace
 
-  uh = Gridap.CellData.CellField(l.space,θ)
+  uh = l.space(θ)
   l.loss(uh)
 end
 

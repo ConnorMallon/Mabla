@@ -53,6 +53,7 @@ export num_params
 export get_params
 export get_∂ₓ
 export NNField
+export get_params_eltype
 
 export FluxNNField
 export FluxCTSNNField

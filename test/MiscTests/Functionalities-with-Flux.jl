@@ -6,7 +6,7 @@ using Random
 using Test
 using LinearAlgebra
 using Optim
-# using Plots
+using Plots
 
 n = 10
 degree = 5
@@ -35,11 +35,15 @@ nnparammap = FluxNNParamMap(dsnn, ∂ₓ)
 𝓝 = SingleFieldGlobalNNSpace(nnparammap,Ω)
 
 uh_init = 𝓝(θ)
+uh_init(Point(0.1,0.2))
+∇(uh_init)(Point(0.1,0.2))
 
-cell_refnne = ReferenceNNE(model,nnparammap)
-𝓝 = NNSpace(model,cell_refnne)
-θ = repeat(θ,num_cells(Ω))
-uh_init = 𝓝(θ)
+sum(∫(∇(uh_init)⋅∇(uh_init))*dΩ)
+
+# cell_refnne = ReferenceNNE(model,nnparammap)
+# 𝓝 = NNSpace(model,cell_refnne)
+# θ = repeat(θ,num_cells(Ω))
+# uh_init = 𝓝(θ)
 
 f(x) = 2*π*π*sin(π*x[1])*sin(π*x[2])
 g(x) = sin(π*x[1])*sin(π*x[2])
@@ -49,7 +53,7 @@ function energy(u)
   res_Ω = 0.5*∇u⋅∇u - f*u
   res_F = (g - u)*∇u⋅n̂
   res_Γ = g - u
-  sum(∫(res_Ω)*dΩ) + sum(∫(β*res_Γ*res_Γ + s*res_F)*dΓ)
+  sum(∫(res_Ω)*dΩ) + sum(∫(β*res_Γ*res_Γ + s*res_F)*dΓ) + 10.0*sum(abs2, u.free_values)
 end
 
 opt_solver = GenericOptimizer(opt)

@@ -15,8 +15,6 @@ using FiniteDifferences
 using LinearAlgebra
 using StaticArrays
 
-include("InverseProblems/InverseProblems.jl")
-
 # PINNs related
 
 # it seems like we need to follow a hierarchy of which is exported first
@@ -126,6 +124,9 @@ export SingleFieldPiecewiseNNSpace
 export CellField
 export num_free_dofs
 export FEFunction
+export NNFunction
+export GlobalNNFunction
+export SingleFieldGlobalNNFunction
 
 include("PINNs/LossUtils/LossUtils.jl")
 using Mabla.LossUtils

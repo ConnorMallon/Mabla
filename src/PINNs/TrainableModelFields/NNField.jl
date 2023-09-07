@@ -6,7 +6,7 @@
 """
 abstract type NNField{NTS,T,D,M,V} <: TrainableModelField{NTS,T,D,M,V} end
 
-get_params_eltype(::Type{<:NNField{NTS,T,D,M,V}}) where {NTS,T,D,M,V} = T
+get_params_eltype(::NNField{NTS,T}) where {NTS,T} = T
 
 function Gridap.Arrays.return_cache(f::NNField,x::Point)
    return nothing
@@ -17,10 +17,16 @@ function Gridap.Arrays.evaluate!(c,f::NNField,x::Point)
 end
 
 function Gridap.Arrays.return_cache(f::NNField,x::AbstractVector{<:Point})
-  T = Gridap.Arrays.return_type(f,x[1]) # is this to support Dual numbers?
+  # if length(x) == 0
+  #   sample_x = zero(eltype(x))
+  # else
+  #   sample_x = first(x)
+  # end
+  sample_x = Gridap.Arrays.testitem(x) # does the above
+  T = Gridap.Arrays.return_type(f,sample_x) # is this to support Dual numbers?
   cf = Gridap.Arrays.CachedArray(T,1) # 1. Where we are going to store the result
   cx = Gridap.Arrays.array_cache(x) # 2. The cache to go over the entries of x efficiently
-  cc = Gridap.Arrays.CachedArray(eltype(x[1]),2) # 3. Where we are going to
+  cc = Gridap.Arrays.CachedArray(eltype(sample_x),2) # 3. Where we are going to
   # store the result of transforming x into flux-friendly format
   cf,cx,cc
 end

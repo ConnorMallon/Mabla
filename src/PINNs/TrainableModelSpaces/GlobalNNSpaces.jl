@@ -1,5 +1,5 @@
 import Base: getproperty
-import Gridap.CellData: CellField, PhysicalDomain, ReferenceDomain
+import Gridap.CellData: PhysicalDomain, ReferenceDomain, similar_cell_field
 import Gridap.FESpaces: get_vector_type
 
 abstract type GenericParametricSpace <: MablaType end
@@ -137,58 +137,16 @@ function SingleFieldGlobalNNSpace(
   SingleFieldGlobalNNSpace(refnn,trian)
 end
 
+function (𝓝::SingleFieldGlobalNNSpace)(θ::AbstractVector)
+  uh = SingleFieldGlobalNNFunction(𝓝,θ)
+  uh
+end
 
-
-# This is very similar to GenericCellField, need this because we need
-# the parameters eltype information which is not available as a parametric
-# type in GenericCellField and SingleFieldFEFunction objects
-# struct GlobalNNCellField{DS,T,NF<:NNField} <: NNCellField{DS,T,NF}
-#   cell_field::Fill{NF}
-#   trian::Triangulation
-#   domain_style::DS
-
-#   function GlobalNNCellField(
-#     nnfield::NF,
-#     trian::Triangulation,
-#     domain_style::DS = PhysicalDomain()
-#     ) where {NF<:NNField,DS<:Gridap.CellData.DomainStyle}
-
-#     T = get_params_eltype(nnfield)
-#     s = size(get_cell_map(trian))
-#     cell_field = Fill(nnfield,s)
-#     new{DS,T,NF}(cell_field,trian,domain_style)
-#   end
-# end
-
-# function GlobalNNCellField(
-#   𝓝::SingleFieldGlobalNNSpace, θ::AbstractVector)
-
-
-# end
-
-# get_data(f::GlobalNNCellField) = f.cell_field
-# get_triangulation(f::GlobalNNCellField) = f.trian
-# DomainStyle(::Type{GlobalNNCellField{DS}}) where DS = DS()
-# function similar_cell_field(f::GlobalNNCellField,cell_data,trian,ds)
-#   GlobalNNCellField(cell_data,trian,ds)
-# end
-
-# we can probably have an NNSpace constructor with a GlobalNNTrial or equiv
-# where we can choose beween cellwise and global case, but this is just a
-# convenience constructor, can be done later.
-
-# this possibly requires a check if θ is an abstract array container of type V
-# but not the floating point type used - so that AD can propagate through
 function Gridap.CellData.CellField(𝓝::SingleFieldGlobalNNSpace, θ::AbstractVector)
   nnfield = 𝓝.globalrefnn.nn_model(θ)
   s = size(get_cell_map(𝓝.trian))
   cell_field = Fill(nnfield,s)
   Gridap.CellData.GenericCellField(cell_field,𝓝.trian,𝓝.globalrefnn.domain_style)
-end
-
-function (𝓝::SingleFieldGlobalNNSpace)(θ::AbstractVector)
-  cf = CellField(𝓝, θ)
-  cf
 end
 
 function Gridap.FESpaces.num_free_dofs(𝓝::SingleFieldGlobalNNSpace)
@@ -202,3 +160,101 @@ function Gridap.FESpaces.FEFunction(
 end
 
 get_vector_type(𝓝::SingleFieldGlobalNNSpace{NTS,NPM,V}) where {NTS,NPM,V} = V
+
+# This is very similar to GenericCellField, need this because we need
+# the parameters eltype information which is not available as a parametric
+# type in GenericCellField and SingleFieldFEFunction objects
+struct GlobalNNCellField{DS,T,NF<:NNField} <: NNCellField{DS,T,NF}
+  cell_field::Fill{NF}
+  trian::Triangulation
+  domain_style::DS
+
+  function GlobalNNCellField(
+    nnfield::NF,
+    trian::Triangulation,
+    domain_style::DS = PhysicalDomain()
+    ) where {NF<:NNField,DS<:Gridap.CellData.DomainStyle}
+
+    T = get_params_eltype(nnfield)
+    s = size(get_cell_map(trian))
+    cell_field = Fill(nnfield,s)
+    new{DS,T,NF}(cell_field,trian,domain_style)
+  end
+end
+
+function GlobalNNCellField(𝓝::SingleFieldGlobalNNSpace, θ::AbstractVector)
+  nnfield = 𝓝.globalrefnn.nn_model(θ)
+  GlobalNNCellField(nnfield,𝓝.trian,𝓝.globalrefnn.domain_style)
+end
+
+get_data(f::GlobalNNCellField) = f.cell_field
+get_triangulation(f::GlobalNNCellField) = f.trian
+DomainStyle(::Type{GlobalNNCellField{DS}}) where DS = DS()
+function similar_cell_field(f::GlobalNNCellField,cell_data,trian,ds)
+  GlobalNNCellField(cell_data,trian,ds)
+end
+
+# (a::GlobalNNCellField)(x) = evaluate(a,x)
+
+# function evaluate(a::GlobalNNCellField,x)
+#   evaluate(get_data(a),x)
+# end
+
+# function evaluate(a::GlobalNNCellField,x::Vector{<:Point})
+#   evaluate(get_data(a).value,x)
+# end
+
+"""
+When writing loss functionals (that is which take uh as the input), internally
+we might require, θ or it's eltype, this is needed in particular when
+constructing weak residual vector kind of loss priors.
+"""
+abstract type NNFunction <: CellField end
+
+abstract type GlobalNNFunction{
+  T<:Number,V,F<:CellField,N<:GlobalNNSpace} <: NNFunction end
+
+struct SingleFieldGlobalNNFunction{
+  T,V<:AbstractVector{T},F,N} <: GlobalNNFunction{T,V,F,N}
+
+  cell_field::F
+  free_values::V
+  nn_space::N
+
+  function SingleFieldGlobalNNFunction(
+    𝓝::SingleFieldGlobalNNSpace,
+    θ::AbstractVector{T}) where T
+
+    cell_field = CellField(𝓝,θ)
+    # cell_field = GlobalNNCellField(𝓝,θ)
+    F = typeof(cell_field)
+    V = typeof(θ)
+    N = typeof(𝓝)
+
+    new{T,V,F,N}(cell_field,θ,𝓝)
+  end
+end
+
+get_data(f::SingleFieldGlobalNNFunction) = get_data(f.cell_field)
+get_triangulation(f::SingleFieldGlobalNNFunction) = get_triangulation(f.cell_field)
+get_free_dof_values(f::SingleFieldGlobalNNFunction) = f.free_values
+get_fe_space(f::SingleFieldGlobalNNFunction) = f.nn_space
+
+function DomainStyle(
+  ::Type{<:SingleFieldGlobalNNFunction{T,V,F}}) where {T,V,F}
+
+  DomainStyle(F)
+end
+
+# (a::SingleFieldGlobalNNFunction)(x) = evaluate(a,x)
+
+# function evaluate(a::SingleFieldGlobalNNFunction,x)
+#   evaluate(get_data(a),x)
+# end
+
+# function evaluate(a::SingleFieldGlobalNNFunction,x::Vector{<:Point})
+#   evaluate(get_data(a).value,x)
+# end
+
+# (a::NNFunction)(x) = evaluate(a,x)
+# evaluate(a::NNFunction,x) = evaluate(a.cell_field,x)
