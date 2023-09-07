@@ -5,7 +5,6 @@ version = "0.1.0"
 
 [deps]
 ChainRulesCore = "d360d2e6-b24c-11e9-a2a3-2a2ae2dbcce4"
-ChainRulesTestUtils = "cdddcdb0-9152-4a09-a978-84456f9df70a"
 FillArrays = "1a297f60-69ca-5386-bcde-b61e274b549b"
 Flux = "587475ba-b771-5e3f-ad9e-33799f191a9c"
 ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
@@ -18,13 +17,22 @@ Optim = "429524aa-4258-5aef-a3af-852621145aeb"
 Optimisers = "3bd65402-5787-11e9-1adc-39752487f4e2"
 PartitionedArrays = "5a9dfac6-5c52-46f7-8278-5e2210713be9"
 Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
-ReverseDiff = "37e2e3b7-166d-5795-8a7a-e32c996b4267"
 SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 Zygote = "e88e6eb3-aa80-5325-afca-941959d7151f"
 
 [compat]
+ChainRulesCore = "1.16.0"
+FillArrays = "0.12.8"
+Flux = "0.13.17"
+ForwardDiff = "0.10.36"
 Gridap = "0.17.16"
+GridapDistributed = "0.3.0"
 GridapGmsh = "0.7.0"
+MPI = "0.20.14"
+Optim = "1.7.7"
+Optimisers = "0.2.19"
+PartitionedArrays = "0.3.3"
+Zygote = "0.6.63"
 julia = "1.7"
 
 [extras]
