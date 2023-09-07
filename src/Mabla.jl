@@ -154,4 +154,6 @@ export minimizer
 export FluxJL
 export OptimJL
 
-end # Mabla
+include("FEINNs/FEINNs.jl")
+
+end  # Mabla
