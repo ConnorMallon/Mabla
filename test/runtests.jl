@@ -1,6 +1,6 @@
-using Mabla
 using Test
 
-@testset "InverseProblemsToolsTests" begin
-  include("InverseProblemsToolsTests/runtests.jl")
+
+@testset "FEINNsTests" begin
+  include("FEINNsTests/runtests.jl")
 end

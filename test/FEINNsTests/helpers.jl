@@ -1,9 +1,5 @@
-using Gridap
-using Gridap.FESpaces
-using Gridap.CellData
-using Gridap.Arrays
-using GridapGmsh
-using Test
+using Gridap, GridapGmsh, Test
+using Gridap.FESpaces, Gridap.CellData, Gridap.Arrays
 
 import Zygote
 import Gridap.FESpaces: _compute_cell_ids
@@ -86,19 +82,8 @@ function interpolate_param_function(func_of_p_and_x, param, Ph)
   return free_values
 end
 
-function compute_param_jacobian(func_of_p_and_x, param, Ph)
-  p_to_ph(p) = VectorValue(interpolate_param_function(func_of_p_and_x, p, Ph))
-  ∂p_raw = gradient(p_to_ph, VectorValue(param))
-  ∂p = zeros(size(∂p_raw))
-  for i in eachindex(∂p_raw)
-    ∂p[i] = ∂p_raw[i]
-  end
-  ∂p
-end
-
-function compute_param_adjoint(func_of_p_and_x, param, ph_to_rh, r⃗, Ph, V0)
-  ∂p = compute_param_jacobian(func_of_p_and_x, param, Ph)
-  ph = FEFunction(Ph, interpolate_param_function(func_of_p_and_x, param, Ph))
-  pjac = assemble_matrix(jacobian(ph_to_rh, ph), Ph, V0)
-  ∂p * pjac' * r⃗
+function test_gradient(f, x, ϵ=1e-5)
+  auto_grad = Zygote.gradient(f, x)[1]
+  manu_grad = cdf_gradient(f, x)
+  @test maximum(abs, auto_grad - manu_grad) < ϵ
 end
