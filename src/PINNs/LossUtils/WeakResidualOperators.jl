@@ -37,6 +37,11 @@ the problem is that, in order to differentiate through the loss
 abstract type ResidualOperator <: MablaType end
 
 """
+The `WeakResidualOperator` is provided to store the `residual_form` which is
+supposed to accept the trial function and a basis function from the test space.
+For now this supports only linear spaces (FE/DG) as test spaces. Other linear
+spaces like trignometric can be supported if setup using `FESpace` and
+`FEBasis` functionality.
 """
 # IMPORTANT NOTE: there are high parallelisms among this type
 #                 and ResidualCalculator in Wei's branch.
