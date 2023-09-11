@@ -43,20 +43,42 @@ abstract type ResidualOperator <: MablaType end
 #                 I have the impression that both types should
 #                 converge into a unified type.
 struct WeakResidualOperator{
-  L<:Function,U<:Union{FESpace,GlobalNNSpace},V<:FESpace} <: ResidualOperator
+  L<:Function,U<:Union{FESpace,GlobalNNSpace},V<:FESpace,dV} <: ResidualOperator
 
   residual_form::L
   trialspace::U
   testspace::V
+  testbasis::dV # assumes testspace is a linear space
+
+  function WeakResidualOperator(
+    residual_form,
+    trialspace::Union{FESpace, GlobalNNSpace},
+    testspace::FESpace)
+
+    L = typeof(residual_form)
+    U = typeof(trialspace)
+    V = typeof(testspace)
+    testbasis = get_fe_basis(testspace)
+    dV = typeof(testbasis)
+    new{L,U,V,dV}(residual_form, trialspace, testspace, testbasis)
+  end
 end
 
 """
 """
-function (operator::WeakResidualOperator)(θ)
+function (operator::WeakResidualOperator)(θ::AbstractArray)
   # diri = Vector{eltype(θ)}(undef,0) # when Dirichlet are enforced weakly
   uh = FEFunction(operator.trialspace, θ)
-  dv = get_fe_basis(operator.testspace)
+  dv = operator.testbasis
   res_vec = Vector{eltype(θ)}(undef,num_free_dofs(operator.testspace))
+  Gridap.FESpaces.assemble_vector!(operator.residual_form(uh,dv),res_vec,operator.testspace)
+  res_vec
+end
+
+function (operator::WeakResidualOperator)(uh::Union{FEFunction,NNFunction})
+  T = get_params_eltype(uh)
+  dv = operator.testbasis
+  res_vec = Vector{T}(undef,num_free_dofs(operator.testspace))
   Gridap.FESpaces.assemble_vector!(operator.residual_form(uh,dv),res_vec,operator.testspace)
   res_vec
 end

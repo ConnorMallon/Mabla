@@ -235,6 +235,10 @@ struct SingleFieldGlobalNNFunction{
   end
 end
 
+function NNFunction(𝓝::SingleFieldGlobalNNSpace,θ::AbstractVector)
+  SingleFieldGlobalNNFunction(𝓝,θ)
+end
+
 get_data(f::SingleFieldGlobalNNFunction) = get_data(f.cell_field)
 get_triangulation(f::SingleFieldGlobalNNFunction) = get_triangulation(f.cell_field)
 get_free_dof_values(f::SingleFieldGlobalNNFunction) = f.free_values
@@ -245,6 +249,10 @@ function DomainStyle(
 
   DomainStyle(F)
 end
+
+get_params_eltype(uh::SingleFieldGlobalNNFunction{T,V,F}) where {T,V,F} = T
+
+get_params_eltype(uh::FEFunction) = eltype(uh.free_values)
 
 # (a::SingleFieldGlobalNNFunction)(x) = evaluate(a,x)
 
