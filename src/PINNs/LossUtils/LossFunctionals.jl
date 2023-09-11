@@ -256,5 +256,3 @@ function (l::HybridWeakStrongResidualLoss{W,T,R})(θ) where {W,T,R}
   r, s = l.op(θ)
   weighted_norm(r, l.weights, l.p; apply_root=R) + l.β * s
 end
-
-# TO DO: add a regularization term and parameter in the Loss structs

@@ -32,8 +32,6 @@ the problem is that, in order to differentiate through the loss
 
 =#
 
-# we would like also include a weighting vector for the residuals
-
 abstract type ResidualOperator <: MablaType end
 
 """
@@ -69,8 +67,6 @@ struct WeakResidualOperator{
   end
 end
 
-"""
-"""
 function (operator::WeakResidualOperator)(θ::AbstractArray)
   # diri = Vector{eltype(θ)}(undef,0) # when Dirichlet are enforced weakly
   uh = FEFunction(operator.trialspace, θ)
