@@ -53,7 +53,7 @@ function ResidualCalculator(
     residual_form,
     grad_forms,
     weights,
-    _init_res_cal_cache(residual_form, assembly_space, interpolation_spaces))
+    _init_res_cal_cache(assembly_space, interpolation_spaces, residual_form, grad_forms))
 end
 
 function ResidualCalculator(
@@ -93,19 +93,15 @@ function (cal::ResidualCalculator)(ps...)
 end
 
 function ChainRulesCore.rrule(cal::ResidualCalculator, ps...)
-  spaces, (phs, r, r̄h, p̄s, _) = cal.interpolation_spaces, cal.cache
+  phs, r, r̄h, p̄s, _ = cal.cache
   cal(ps...)  # phs and r are updated here
 
   function res_calculator_pullback(r̄)
     _apply_weights_to_vector!(r̄, cal.weights, cal.assembly_space, cal.cache[end])
     _update_free_dof_values!(r̄h, r̄)
-    for (i, space) in enumerate(spaces)
-      p̄hi = cal.grad_forms[i](phs, get_fe_basis(space), r̄h)
-      if isdefined(p̄s, i)
-        assemble_vector!(p̄hi, p̄s[i], space)
-      else
-        p̄s[i] = assemble_vector(p̄hi, space)
-      end
+    map(cal.interpolation_spaces, cal.grad_forms, p̄s) do space, grad_form, p̄
+      p̄h = grad_form(phs, get_fe_basis(space), r̄h)
+      assemble_vector!(p̄h, p̄, space)
     end
     NoTangent(), p̄s...
   end
@@ -163,12 +159,14 @@ function _update_free_dof_values!(
   end
 end
 
-function _init_res_cal_cache(res_form, assem_space, interpol_spaces)
+function _init_res_cal_cache(assem_space, interpol_spaces, res_form, grad_forms)
   phs = Tuple(zero(space) for space in interpol_spaces)
   rh = res_form(phs, get_fe_basis(assem_space))
   r = assemble_vector(rh, assem_space)
   r̄h = zero(assem_space)
-  p̄s = Vector{AbstractVector{eltype(r)}}(undef, length(phs))
+  p̄s = map(interpol_spaces, grad_forms) do space, grad_form
+    assemble_vector(grad_form(phs, get_fe_basis(space), r̄h), space)
+  end
   sf_indices = _compute_single_field_dof_indices(assem_space)
   (phs, r, r̄h, p̄s, sf_indices)
 end
