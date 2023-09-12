@@ -127,6 +127,9 @@ export FEFunction
 export NNFunction
 export GlobalNNFunction
 export SingleFieldGlobalNNFunction
+export DomainStyle
+export get_data
+export get_params_eltype
 
 include("PINNs/LossUtils/LossUtils.jl")
 using Mabla.LossUtils
