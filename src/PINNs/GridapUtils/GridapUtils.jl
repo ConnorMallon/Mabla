@@ -3,6 +3,7 @@ module GridapUtils
 using Gridap
 using Distributions
 using FillArrays
+using Random
 
 include("MonteCarloQuadratures.jl")
 

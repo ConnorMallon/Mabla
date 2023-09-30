@@ -64,6 +64,7 @@ function Gridap.ReferenceFEs.Quadrature(
   num_points_x_dir::NTuple{D,<:Integer},
   dist_args...;
   dist_type::Type{<:Distribution{Univariate}} = Uniform,
+  random_seed::Int = 0,
   T = Float64,
   dist_kwargs...) where {D}
 
@@ -79,7 +80,7 @@ function Gridap.ReferenceFEs.Quadrature(
   """
   @assert is_n_cube(p) msg
   if is_n_cube(p)
-    _generate_montecarlo_quadrature(T, p, num_points_x_dir, random_dist)
+    _generate_montecarlo_quadrature(T, p, num_points_x_dir, random_dist, random_seed)
   else
     @assert false
   end
@@ -90,7 +91,10 @@ function _generate_montecarlo_quadrature(
   T::Type{<:AbstractFloat},
   p::Polytope{D},
   num_points_x_dir::NTuple{D,<:Integer},
-  random_dist) where {D}
+  random_dist,
+  random_seed) where {D}
+
+  Random.seed!(random_seed)
 
   # TO-DO: to see how we can extract the range from p
   points_x_dir = [_generate_random_values(T, n, random_dist)
@@ -124,6 +128,7 @@ function Gridap.ReferenceFEs.Quadrature(
   num_points::Integer,
   dist_args...;
   dist_type::Type{<:Distribution{Univariate}} = Uniform,
+  random_seed::Int = 0,
   T = Float64,
   dist_kwargs...)
 
@@ -134,9 +139,9 @@ function Gridap.ReferenceFEs.Quadrature(
   """
   @assert (is_n_cube(p) || p == TRI) msg
   if is_n_cube(p)
-    _generate_montecarlo_quadrature(T, p, num_points, random_dist)
+    _generate_montecarlo_quadrature(T, p, num_points, random_dist, random_seed)
   elseif p == TRI # is_simplex(...) to be used in general
-    _generate_montecarlo_quadrature_on_TRI(T, num_points, random_dist)
+    _generate_montecarlo_quadrature_on_TRI(T, num_points, random_dist, random_seed)
   else
     @assert false
   end
@@ -148,7 +153,10 @@ function _generate_montecarlo_quadrature(
   T::Type{<:AbstractFloat},
   p::Polytope,
   total_num_points::Integer,
-  random_dist)
+  random_dist,
+  random_seed)
+
+  Random.seed!(random_seed)
 
   D = num_cell_dims(p)
   x = Vector{Point{D,T}}(undef, total_num_points)
@@ -169,7 +177,10 @@ end
 function _generate_montecarlo_quadrature_on_TRI(
   T::Type{<:AbstractFloat},
   total_num_points::Integer,
-  random_dist)
+  random_dist,
+  random_seed)
+
+  Random.seed!(random_seed)
 
   D = 2 # hard coded for a triangle, will remove later
   x = Vector{Point{D,T}}(undef, total_num_points)
@@ -205,7 +216,9 @@ function _generate_montecarlo_quadrature(
   T::Type{<:AbstractFloat},
   p::Polytope{0},
   num_points::Integer,
-  random_dist)
+  random_dist,
+  random_seed)
+
   return _vertex_quadrature(T)
 end
 
@@ -213,11 +226,13 @@ function _generate_montecarlo_quadrature(
   T::Type{<:AbstractFloat},
   p::Polytope{0},
   num_points::Tuple{Int},
-  random_dist)
+  random_dist,
+  random_seed)
+  
   return _vertex_quadrature(T)
 end
 
 # think about having external library to perform Quadrature
 # especially adaptive quadrature (can start with VEGAS, VEGAS+, but VEGAS
 # has refinement which is rigid - octree sort of)
-# VEGAS on simplices? atleast to start with in 2D 
+# VEGAS on simplices? atleast to start with in 2D
