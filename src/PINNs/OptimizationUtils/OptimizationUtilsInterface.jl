@@ -48,7 +48,7 @@ also has the expected return type (but this is not necessary and probably too
 restrictive for the floating point types). Same thing should be probably be
 done for the loss as well.
 """
-struct OptimizationOptions{T,TCallback}
+struct OptimizationOptions{T,TCallback} <: MablaType
   x_abstol::T
   x_reltol::T
   f_abstol::T
@@ -108,7 +108,7 @@ function OptimizationOptions(;
     time_limit)
 end
 
-struct ToleranceState{T}
+struct ToleranceState{T} <: MablaType
   x_abschange::T
   x_relchange::T
   x_abstol::T
@@ -128,7 +128,7 @@ struct ToleranceState{T}
   max_epochs::Int
 end
 
-struct CallBackTrace{T1,T2,T3,T4}
+struct CallBackTrace{T1,T2,T3,T4} <: MablaType
   iteration::Int
   time_elapsed::Float64
   value::T1
@@ -305,7 +305,8 @@ push! inside a Struct (immutable)
 
 Consult along with OptimizationOptions
 """
-struct OptimizationResults{F,V<:AbstractArray,M,S<:NamedTuple,T,TCallback}
+struct OptimizationResults{
+  F,V<:AbstractArray,M,S<:NamedTuple,T,TCallback} <: MablaType
   history_iter::Vector{Int}
   history_f::Vector{F}
   history_g_norm::Vector{F}
