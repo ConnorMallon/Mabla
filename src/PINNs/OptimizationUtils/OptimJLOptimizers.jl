@@ -151,6 +151,7 @@ function _optimize!(
       res.iterations,
       options.max_epochs,
       stopped_by,
-      res.ls_success)
+      res.ls_success,
+      options.callback)
 
 end

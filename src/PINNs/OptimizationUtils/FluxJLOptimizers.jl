@@ -135,7 +135,8 @@ function _optimize!(
         tol_state.num_epochs,
         tol_state.max_epochs,
         stopped_by,
-        convergence_success)
+        convergence_success,
+        options.callback)
     end
 
   end

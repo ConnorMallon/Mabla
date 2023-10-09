@@ -305,7 +305,7 @@ push! inside a Struct (immutable)
 
 Consult along with OptimizationOptions
 """
-struct OptimizationResults{F,V<:AbstractArray,M,S<:NamedTuple,T}
+struct OptimizationResults{F,V<:AbstractArray,M,S<:NamedTuple,T,TCallback}
   history_iter::Vector{Int}
   history_f::Vector{F}
   history_g_norm::Vector{F}
@@ -330,6 +330,7 @@ struct OptimizationResults{F,V<:AbstractArray,M,S<:NamedTuple,T}
   max_epochs::Int
   stopped_by::S
   convergence_success::Bool
+  callback::TCallback
 end
 
 function OptimizationResults(
@@ -340,7 +341,8 @@ function OptimizationResults(
   method::M,
   tol_state::ToleranceState{T},
   stopped_by::S,
-  convergence_success::Bool) where {F,V,M,T,S<:NamedTuple}
+  convergence_success::Bool,
+  options::OptimizationOptions) where {F,V,M,T,S<:NamedTuple}
 
   OptimizationResults{F,V,M,T,S}(
     history_iter,
@@ -366,7 +368,8 @@ function OptimizationResults(
     tol_state.num_epochs,
     tol_state.max_epochs,
     stopped_by,
-    convergence_success)
+    convergence_success,
+    options.callback)
 end
 
 function initial_x(res::OptimizationResults)
