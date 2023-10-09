@@ -36,6 +36,7 @@ export SingleFieldGlobalNNFunction
 export DomainStyle
 export get_data
 export get_params_eltype
+export get_triangulation
 
 include("ReferenceNNEs.jl")
 include("GlobalNNSpaces.jl")

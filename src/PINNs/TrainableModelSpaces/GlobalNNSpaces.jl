@@ -188,7 +188,8 @@ function GlobalNNCellField(𝓝::SingleFieldGlobalNNSpace, θ::AbstractVector)
 end
 
 get_data(f::GlobalNNCellField) = f.cell_field
-get_triangulation(f::GlobalNNCellField) = f.trian
+Gridap.FESpaces.get_triangulation(f::GlobalNNCellField) = f.trian
+Gridap.FESpaces.get_triangulation(f::SingleFieldGlobalNNSpace) = f.trian
 DomainStyle(::Type{GlobalNNCellField{DS}}) where DS = DS()
 function similar_cell_field(f::GlobalNNCellField,cell_data,trian,ds)
   GlobalNNCellField(cell_data,trian,ds)
