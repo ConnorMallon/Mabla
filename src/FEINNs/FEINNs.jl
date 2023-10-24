@@ -16,11 +16,12 @@ import Gridap.CellData: make_inverse_table, _point_to_cell_cache, get_data
 import Gridap.CellData: KDTreeSearch, Broadcasting, DomainContribution, Reindex
 import Gridap.CellData: GenericCellField, CellField, Measure
 import Gridap.FESpaces: SingleFieldFESpace, ZeroMeanFESpace, DirichletFESpace
+import Gridap.FESpaces: FESpaceWithLinearConstraints, HomogeneousTrialFESpace
 import Gridap.FESpaces: SparseMatrixAssembler, assemble_matrix_and_vector
 import Gridap.FESpaces: assemble_vector!, collect_cell_matrix_and_vector
 import Gridap.FESpaces: zero_free_values, get_free_dof_values, get_dirichlet_dof_values
 import Gridap.FESpaces: get_fe_basis, get_trial_fe_basis
-import Gridap.FESpaces: get_fe_dof_basis, get_vector_type
+import Gridap.FESpaces: get_fe_dof_basis, get_vector_type, _DOF_to_dof
 import Gridap.Fields: inverse_map
 import Gridap.Geometry: get_cell_map
 import Gridap.Helpers: @notimplemented, @abstractmethod, @unreachable
@@ -33,6 +34,7 @@ import GridapDistributed: DistributedFESpace, DistributedDiscreteModel
 import GridapDistributed: DistributedMeasure
 import GridapDistributed: DistributedSingleFieldFESpace, DistributedMultiFieldFESpace
 import GridapDistributed: fetch_vector_ghost_values!, generate_gids, get_cell_gids
+import GridapDistributed: local_views
 import PartitionedArrays: PVector, MPIArray, DebugArray, LocalIndices
 import PartitionedArrays: own_to_local, local_to_owner, own_to_owner, ghost_to_local
 import PartitionedArrays: local_to_global, own_to_global, ghost_to_global

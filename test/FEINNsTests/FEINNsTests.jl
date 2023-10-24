@@ -249,11 +249,18 @@ end
   reffe = ReferenceFE(lagrangian, Float64, 1; space=:P)
   model = CartesianDiscreteModel((0, 2, 0, 4), (5, 5))
   P = FESpace(model, reffe, conformity=:L2, constraint=:zeromean)
+  Q = TrialFESpace(P, 10.0)
+  dΩ = Measure(Triangulation(model), 3)
 
-  p_interpolator = ParamFuncFEInterpolator(P, u_nn, θ0)
-  @test interpolate(x_to_val, P).free_values ≈ p_interpolator(θ0)
+  p_interpolator = ParamFuncFEInterpolator(Q, u_nn, θ0)
+  @test interpolate(x_to_val, Q).free_values ≈ p_interpolator(θ0)
 
-  j1(θ) = norm2(p_interpolator(θ))
+  a(u, v) = ∫(u * v)dΩ
+  res_form((u,), v) = a(u, v)
+  grad_form((u,), du, r̄h) = a(du, r̄h)
+  res_calculator = ResidualCalculator(P, (Q,), res_form, (grad_form,))
+  j1(θ) = norm2(res_calculator(p_interpolator(θ)))
+  @test j1(θ0) == norm2(assemble_vector(v -> a(interpolate(x_to_val, Q), v), P))
   grad_j1_θ = Zygote.gradient(j1, θ0)[1]
   cdf_grad_j1_θ = cdf_gradient(j1, θ0)
   @test norm(grad_j1_θ - cdf_grad_j1_θ, Inf) < ϵ∇
@@ -499,4 +506,44 @@ end
   @test norm(∂j_∂μ_auto - ∂j_∂μ_manu, Inf) < ϵ∇
   @test norm(∂j_∂f_auto - ∂j_∂f_manu, Inf) < ϵ∇
   @test norm(∂j_∂∂u_auto - ∂j_∂∂u_manu, Inf) < ϵ∇
+end
+
+@testset "it should work with linear constrained FE spaces" begin
+  û(x) = sin(4 * x[1] + 0.4) * cos(5 * x[2] + 0.7)
+  model = CartesianDiscreteModel((0, 1, 0, 1), (2, 2))
+  reffe = ReferenceFE(lagrangian, Float64, 1)
+  dΩ = Measure(Triangulation(model), 2)
+
+  V = FESpace(model, reffe, conformity=:H1, dirichlet_tags=[6, 7, 8])
+  sDOF_to_dof = [1, 5, -2]
+  sDOF_to_dofs = Table([[-1, 4], [4, 6], [-1, -3]])
+  sDOF_to_coeffs = Table([[0.5, 0.5], [0.5, 0.5], [0.5, 0.5]])
+  Vc = FESpaceWithLinearConstraints(
+    sDOF_to_dof,
+    sDOF_to_dofs,
+    sDOF_to_coeffs,
+    V)
+  Uc = TrialFESpace(Vc, û)
+
+  Random.seed!(100)
+  network = f64(Chain(Dense(2, 2, tanh), Dense(2, 1)))
+  θ0, unn = destructure(network)
+
+  interpolator = ParamFuncFEInterpolator(Uc, unn, θ0)
+  a(u, v) = ∫(∇(v) ⋅ ∇(u))dΩ
+  res_form((u,), v) = a(u, v)
+  grad_form((u,), du, r̄h) = a(du, r̄h)
+  res_calculator = ResidualCalculator(Vc, (Uc,), res_form, (grad_form,))
+
+  uh_ref = interpolate(x -> network([x...])[1], Uc)
+  uh_act = FEFunction(Uc, interpolator(θ0))
+  @test uh_ref.free_values == uh_act.free_values
+  @test ∑(∫(abs2(uh_ref - uh_act))dΩ) == 0.0
+
+  loss(θ) = norm2(res_calculator(interpolator(θ)))
+  vauto, (gauto,) = Zygote.withgradient(loss, θ0)
+  vmanu = norm2(assemble_vector(v -> a(uh_ref, v), Vc))
+  gmanu = cdf_gradient(loss, θ0)
+  @test vauto == vmanu
+  @test norm(gauto - gmanu, Inf) < ϵ∇
 end
