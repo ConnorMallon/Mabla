@@ -53,7 +53,7 @@ MPI = "0.20.14"
 Optim = "1.7.7"
 Optimisers = "0.2"
 PartitionedArrays = "0.3, 0.4"
-Zygote = "0.6"
+Zygote = "< 0.6.69"
 julia = "1.10"
 
 [extras]
