@@ -125,3 +125,17 @@ end
 function get_state_function(ll::LinearPDEConstrainedLoss)
   ll.cache[2]
 end
+
+function _update_free_dof_values!(vh::FEFunction, v::AbstractVector)
+  get_free_dof_values(vh) .= v
+end
+
+function _update_free_dof_values!(
+  vh::Union{DistributedCellField,DistributedMultiFieldFEFunction},
+  v::PVector)
+  u = get_free_dof_values(vh)
+  u .= v
+  if u.index_partition !== v.index_partition
+    fetch_vector_ghost_values!(partition(u), map(reverse, u.cache)) |> wait
+  end
+end

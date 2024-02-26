@@ -45,6 +45,7 @@ function ResidualCalculator(
       for i in eachindex(interpolation_spaces)])
   end
 
+  assembly_space = _convert_zero_mean_assembly_space(assembly_space)
   weights = _validate_res_cal_weights(assembly_space, weights)
 
   ResidualCalculator{GenericResidual}(
@@ -84,8 +85,8 @@ Compute the PDE residual vector.
 """
 function (cal::ResidualCalculator)(ps...)
   phs, r, _ = cal.cache
-  for i in eachindex(phs)
-    _update_free_dof_values!(phs[i], ps[i])
+  for (i, space) in enumerate(cal.interpolation_spaces)
+    phs[i] = FEFunction(space, ps[i])
   end
   rh = cal.residual_form(phs, get_fe_basis(cal.assembly_space))
   assemble_vector!(rh, r, cal.assembly_space)
@@ -93,12 +94,12 @@ function (cal::ResidualCalculator)(ps...)
 end
 
 function ChainRulesCore.rrule(cal::ResidualCalculator, ps...)
-  phs, r, r̄h, p̄s, _ = cal.cache
+  phs, r, p̄s, _ = cal.cache
   cal(ps...)  # phs and r are updated here
 
   function res_calculator_pullback(r̄)
     _apply_weights_to_vector!(r̄, cal.weights, cal.assembly_space, cal.cache[end])
-    _update_free_dof_values!(r̄h, r̄)
+    r̄h = FEFunction(cal.assembly_space, r̄)
     map(cal.interpolation_spaces, cal.grad_forms, p̄s) do space, grad_form, p̄
       p̄h = grad_form(phs, get_fe_basis(space), r̄h)
       assemble_vector!(p̄h, p̄, space)
@@ -145,30 +146,44 @@ function _validate_res_cal_weights(fe_space::Union{MultiFieldFESpace,Distributed
   weights
 end
 
-function _update_free_dof_values!(vh::FEFunction, v::AbstractVector)
-  get_free_dof_values(vh) .= v
+function _convert_zero_mean_assembly_space(fe_space::FT) where {FT<:ZeroMeanFESpace}
+  HomogeneousTrialFESpace(fe_space)
 end
 
-function _update_free_dof_values!(
-  vh::Union{DistributedCellField,DistributedMultiFieldFEFunction},
-  v::PVector)
-  u = get_free_dof_values(vh)
-  u .= v
-  if u.index_partition !== v.index_partition
-    fetch_vector_ghost_values!(partition(u), map(reverse, u.cache)) |> wait
-  end
+function _convert_zero_mean_assembly_space(fe_space::FT) where {FT<:SingleFieldFESpace}
+  fe_space
+end
+
+function _convert_zero_mean_assembly_space(fe_space::FT) where {FT<:MultiFieldFESpace}
+  new_spaces = map(_convert_zero_mean_assembly_space, fe_space.spaces)
+  MultiFieldFESpace(new_spaces)
+end
+
+function _convert_zero_mean_assembly_space(
+  fe_space::DistributedSingleFieldFESpace{<:AbstractArray{<:ZeroMeanFESpace}})
+
+  HomogeneousTrialFESpace(fe_space)
+end
+
+function _convert_zero_mean_assembly_space(
+  fe_space::DistributedSingleFieldFESpace{<:AbstractArray{<:SingleFieldFESpace}})
+  fe_space
+end
+
+function _convert_zero_mean_assembly_space(fe_space::FT) where {FT<:DistributedMultiFieldFESpace}
+  new_spaces = map(_convert_zero_mean_assembly_space, fe_space.field_fe_space)
+  MultiFieldFESpace(new_spaces)
 end
 
 function _init_res_cal_cache(assem_space, interpol_spaces, res_form, grad_forms)
-  phs = Tuple(zero(space) for space in interpol_spaces)
+  phs = [zero(space) for space in interpol_spaces]
   rh = res_form(phs, get_fe_basis(assem_space))
   r = assemble_vector(rh, assem_space)
-  r̄h = zero(assem_space)
   p̄s = map(interpol_spaces, grad_forms) do space, grad_form
-    assemble_vector(grad_form(phs, get_fe_basis(space), r̄h), space)
+    assemble_vector(grad_form(phs, get_fe_basis(space), zero(assem_space)), space)
   end
   sf_indices = _compute_single_field_dof_indices(assem_space)
-  (phs, r, r̄h, p̄s, sf_indices)
+  (phs, r, p̄s, sf_indices)
 end
 
 function _compute_single_field_dof_indices(assem_space::MultiFieldFESpace)

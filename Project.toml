@@ -42,7 +42,7 @@ ZygoteRules = "700de1a5-db45-46bc-99cf-38207098b444"
 
 [compat]
 ChainRulesCore = "1.16.0"
-FillArrays = "0.11, 0.12, 0.13, 1"
+FillArrays = "0.10, 0.11, 0.12, 0.13, 1"
 Flux = "0.13"
 ForwardDiff = "0.10.36"
 Gridap = "0.17"

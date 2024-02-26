@@ -305,7 +305,7 @@ function _get_dof_basis_type(fe_space::DistributedSingleFieldFESpace)
   _get_dof_basis_type(_get_current_element(fe_space.spaces))
 end
 
-function _gather_node_coords(fe_space::SingleFieldFESpace)
+function _gather_node_coords(fe_space::FT) where {FT<:SingleFieldFESpace}
   cell_coords = get_cell_points(get_fe_dof_basis(fe_space)).cell_phys_point
   cell_dof_ids = get_cell_dof_ids(fe_space)
   cache_cell_dofids, cache_cell_coords = array_cache(cell_dof_ids), array_cache(cell_coords)
@@ -328,6 +328,26 @@ function _gather_node_coords(fe_space::SingleFieldFESpace)
     end
   end
   return node_coords
+end
+
+function _gather_node_coords(trial_space::TrialFESpace)
+  test_space = trial_space.space
+  return _gather_node_coords(test_space)
+end
+
+function _gather_node_coords(fe_space::FESpaceWithLinearConstraints)
+  X = _gather_node_coords(fe_space.space)
+  d = num_free_dofs(fe_space.space) ÷ size(X, 2)
+  mX = zeros(eltype(X), (size(X, 1), fe_space.n_fmdofs ÷ d))
+  visited = Set{Int32}()
+  for (im, ia) in enumerate(fe_space.mDOF_to_DOF)
+    m_idx = _DOF_to_dof(im, fe_space.n_fmdofs) ÷ d
+    a_idx = _DOF_to_dof(ia, fe_space.n_fdofs) ÷ d
+    (m_idx in visited || m_idx <= 0) && continue
+    mX[:, m_idx] .= X[:, a_idx]
+    push!(visited, m_idx)
+  end
+  mX
 end
 
 function _gather_distributed_node_coords(fe_space::DistributedFESpace)
