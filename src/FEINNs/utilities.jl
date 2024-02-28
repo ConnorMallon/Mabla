@@ -164,34 +164,40 @@ function mpi_optimise!(
   results
 end
 
-function compute_l2_norm(u, dΩ::Measure)
-  uh = isa(u, CellField) ? u : CellField(u, dΩ.quad.trian)
+function _construct_cellfield(u, dΩ::Measure)
+  isa(u, CellField) && (return u)
+  CellField(u, dΩ.quad.trian)
+end
+
+function _construct_cellfield(u, dΩ::DistributedMeasure)
+  isa(u, DistributedCellField) && (return u)
+  DistributedCellField(map(m -> CellField(u, m.quad.trian), dΩ.measures))
+end
+
+function compute_l2_norm(u, dΩ)
+  uh = _construct_cellfield(u, dΩ)
   sqrt(∑(∫(uh ⋅ uh)dΩ))
 end
 
-function compute_l2_norm(u, dΩ::DistributedMeasure)
-  uh = u
-  if !isa(u, DistributedCellField)
-    uh = DistributedCellField(map(m -> CellField(u, m.quad.trian), dΩ.measures))
-  end
-  sqrt(∑(∫(uh ⋅ uh)dΩ))
-end
-
-function compute_l2_h1_norms(u, dΩ::Measure)
-  uh = isa(u, CellField) ? u : CellField(u, dΩ.quad.trian)
+function compute_l2_h1_norms(u, dΩ)
+  uh = _construct_cellfield(u, dΩ)
   ∇uh = ∇(uh)
   l2normsq, h1seminormsq = ∑(∫(uh ⋅ uh)dΩ), ∑(∫(∇uh ⊙ ∇uh)dΩ)
   sqrt(l2normsq), sqrt(l2normsq + h1seminormsq)
 end
 
-function compute_l2_h1_norms(u, dΩ::DistributedMeasure)
-  uh = u
-  if !isa(u, DistributedCellField)
-    uh = DistributedCellField(map(m -> CellField(u, m.quad.trian), dΩ.measures))
-  end
-  ∇uh = ∇(uh)
-  l2normsq, h1seminormsq = ∑(∫(uh ⋅ uh)dΩ), ∑(∫(∇uh ⊙ ∇uh)dΩ)
-  sqrt(l2normsq), sqrt(l2normsq + h1seminormsq)
+function compute_l2_hdiv_norms(u, dΩ)
+  uh = _construct_cellfield(u, dΩ)
+  ∇uh = ∇ ⋅ uh
+  l2normsq, hdivseminormsq = ∑(∫(uh ⋅ uh)dΩ), ∑(∫(∇uh ⊙ ∇uh)dΩ)
+  sqrt(l2normsq), sqrt(l2normsq + hdivseminormsq)
+end
+
+function compute_l2_hcurl_norms(u, dΩ)
+  uh = _construct_cellfield(u, dΩ)
+  ∇xuh = ∇ × uh
+  l2normsq, hcurlseminormsq = ∑(∫(uh ⋅ uh)dΩ), ∑(∫(∇xuh ⊙ ∇xuh)dΩ)
+  sqrt(l2normsq), sqrt(l2normsq + hcurlseminormsq)
 end
 
 function compute_relative_l2_error(e, dΩ, ul2norm)
@@ -200,6 +206,14 @@ end
 
 function compute_relative_l2_h1_errors(e, dΩ, ul2norm, uh1norm)
   compute_l2_h1_norms(e, dΩ) ./ (ul2norm, uh1norm)
+end
+
+function compute_relative_l2_hdiv_errors(e, dΩ, ul2norm, uhdivnorm)
+  compute_l2_hdiv_norms(e, dΩ) ./ (ul2norm, uhdivnorm)
+end
+
+function compute_relative_l2_hcurl_errors(e, dΩ, ul2norm, uhcurlnorm)
+  compute_l2_hcurl_norms(e, dΩ) ./ (ul2norm, uhcurlnorm)
 end
 
 function cdf_gradient(f, x, h=1e-4)

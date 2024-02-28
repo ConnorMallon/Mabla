@@ -7,7 +7,7 @@ import Gridap: FEFunction, FESpace, TrialFESpace, VectorValue
 import Gridap: assemble_vector, assemble_matrix, lazy_map, solve!
 import Gridap: num_free_dofs, num_dirichlet_dofs, num_cells, get_array
 import Gridap: get_cell_dof_ids, get_cell_dof_values, get_triangulation
-import Gridap: ∫, ∇, ∑, ⋅, ⊙
+import Gridap: ∫, ∇, ∑, ⋅, ⊙, ×
 import Gridap.Algebra: numerical_setup, numerical_setup!, symbolic_setup
 import Gridap.Algebra: SymbolicSetup, NumericalSetup, LinearSolver, LUSolver
 import Gridap.Arrays: return_cache, array_cache, getindex!, evaluate, evaluate!
@@ -85,8 +85,12 @@ include("utilities.jl")
 export mpi_optimise!
 export compute_l2_norm
 export compute_l2_h1_norms
+export compute_l2_hdiv_norms
+export compute_l2_hcurl_norms
 export compute_relative_l2_error
 export compute_relative_l2_h1_errors
+export compute_relative_l2_hdiv_errors
+export compute_relative_l2_hcurl_errors
 export cdf_gradient
 
 end  # module
