@@ -309,25 +309,22 @@ function _gather_node_coords(fe_space::FT) where {FT<:SingleFieldFESpace}
   cell_coords = get_cell_points(get_fe_dof_basis(fe_space)).cell_phys_point
   cell_dof_ids = get_cell_dof_ids(fe_space)
   cache_cell_dofids, cache_cell_coords = array_cache(cell_dof_ids), array_cache(cell_coords)
-  ccoords, cdof_ids = first(cell_coords), first(cell_dof_ids)
-  dim = length(cdof_ids) ÷ length(ccoords)
-  N, T = length(eltype(ccoords)), eltype(eltype(ccoords))
-  node_coords = Matrix{T}(undef, (N, num_free_dofs(fe_space) ÷ dim))
-  visited = Set{Int32}()
+  T = eltype(eltype(first(cell_coords)))
 
+  node_coords, dof_ids, visited = Vector{T}[], Int32[], Set{Int32}()
   for k = 1:length(cell_dof_ids)
     curr_dofids = getindex!(cache_cell_dofids, cell_dof_ids, k)
     curr_coords = getindex!(cache_cell_coords, cell_coords, k)
     for i in eachindex(curr_coords)
       dof_id = curr_dofids[i]
       if dof_id > 0 && !(dof_id in visited)
-        idx = ceil(Int32, dof_id / dim)
-        node_coords[:, idx] .= curr_coords[i].data
+        push!(dof_ids, dof_id)
         push!(visited, dof_id)
+        push!(node_coords, [curr_coords[i].data...])
       end
     end
   end
-  return node_coords
+  return stack(node_coords[sortperm(dof_ids)]; dims=2)
 end
 
 function _gather_node_coords(trial_space::TrialFESpace)
