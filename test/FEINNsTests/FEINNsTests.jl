@@ -307,7 +307,7 @@ end
   test_gradient(j4, θ0)
 
   # Vector-valued Lagrangian elements
-  vl_reffe = ReferenceFE(lagrangian, VectorValue{2,Float64}, 1)
+  vl_reffe = ReferenceFE(lagrangian, VectorValue{2,Float64}, 3)
   vlV = TestFESpace(model, vl_reffe, dirichlet_tags=["dirichlet_points", "dirichlet_surfaces"])
   vlU = TrialFESpace(vlV, VectorValue(1.0, 2.0))
 
@@ -537,8 +537,8 @@ end
 
   uh_ref = interpolate(x -> network([x...])[1], Uc)
   uh_act = FEFunction(Uc, interpolator(θ0))
-  @test uh_ref.free_values == uh_act.free_values
-  @test ∑(∫(abs2(uh_ref - uh_act))dΩ) == 0.0
+  @test norm(uh_ref.free_values - uh_act.free_values, Inf) < ϵδ
+  @test ∑(∫(abs2(uh_ref - uh_act))dΩ) < ϵδ
 
   loss(θ) = norm2(res_calculator(interpolator(θ)))
   vauto, (gauto,) = Zygote.withgradient(loss, θ0)

@@ -40,7 +40,8 @@ FE function.
               a Function with the first argument being the parameters and
               the second argument being the spatial variable.
 - node_coords: Node coordinates of the interpolation space.
-- moments: Moment matrix stored in a sparse matrix (does not apply to Lagrangian elements).
+- moments: Moment (edge elements) or permutation (vector-valued nodal elements)
+           matrix stored in a sparse matrix.
 - cache: Preallocated cache for computing the adjoint.
 """
 struct SequentialSingleFieldParamFuncFEInterpolator{
@@ -50,22 +51,21 @@ struct SequentialSingleFieldParamFuncFEInterpolator{
   interpolation_space::SingleFieldFESpace
   p_x_to_val::Union{Restructure,Function}
   node_coords::Matrix{T}
-  moments::SparseMatrixCSC{T,Int32}
+  moments::SparseMatrixCSC{Union{Int8,T},Int32}
   cache::InterpolatorAdjointCache{T}
 end
 
 function ParamFuncFEInterpolator(fe_space::SingleFieldFESpace, p_x_to_val, p0)
   R = _get_interpolation_type(fe_space)
 
-  if R == LagrangianFEInterpolation
-    node_coords = _gather_node_coords(fe_space)
-    T = eltype(node_coords)
-    moments = spzeros(T, Int32, 0, 0)
-  else
-    node_coords, moments = _gather_quad_node_coords_and_moments(fe_space)
-    T = eltype(node_coords)
-  end
-  cache = _init_interpolator_cache(fe_space, node_coords, p_x_to_val, p0, R)
+  node_coords, moments =
+    if R == LagrangianFEInterpolation
+      _gather_node_coords_and_perm_matrix(fe_space)
+    else
+      _gather_quad_node_coords_and_moments(fe_space)
+    end
+  T = eltype(node_coords)
+  cache = _init_interpolator_cache(fe_space, node_coords, moments, p_x_to_val, p0)
   SequentialSingleFieldParamFuncFEInterpolator{R,T}(fe_space, p_x_to_val, node_coords, moments, cache)
 end
 
@@ -77,7 +77,9 @@ Interpolate the parametrized function, and return the free DoF values.
 """
 function (interpolator::SequentialSingleFieldParamFuncFEInterpolator{LagrangianFEInterpolation,T1})(
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
+  M = interpolator.moments
   y = _compute_y_vals(interpolator.cache, interpolator.p_x_to_val, p)
+  length(M) != 0 && (y = mul!(interpolator.cache.u, M, y))
   _compute_zero_mean_dof_values(interpolator.interpolation_space, y)
 end
 
@@ -90,8 +92,16 @@ end
 function ChainRulesCore.rrule(
   interpolator::SequentialSingleFieldParamFuncFEInterpolator{LagrangianFEInterpolation,T1},
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
+  fe_space, M = interpolator.interpolation_space, interpolator.moments
   y, back = _compute_interpolator_pullback(interpolator, interpolator.p_x_to_val, p)
-  _compute_zero_mean_pullback(interpolator.interpolation_space, y, back)
+  length(M) == 0 && (return _compute_zero_mean_pullback(fe_space, y, back))
+
+  function vector_valued_lagrangian_interpolator_pullback(ū)
+    back(mul!(vec(interpolator.cache.ȳ), M', ū))
+  end
+
+  y = mul!(interpolator.cache.u, M, y)
+  _compute_zero_mean_pullback(fe_space, y, vector_valued_lagrangian_interpolator_pullback)
 end
 
 function ChainRulesCore.rrule(
@@ -327,12 +337,48 @@ function _gather_node_coords(fe_space::FT) where {FT<:SingleFieldFESpace}
   return stack(node_coords[sortperm(dof_ids)]; dims=2)
 end
 
-function _gather_node_coords(trial_space::TrialFESpace)
-  test_space = trial_space.space
-  return _gather_node_coords(test_space)
+function _gather_node_coords_and_perm_matrix(fe_space::FT) where {FT<:SingleFieldFESpace}
+  cell_coords = get_cell_points(get_fe_dof_basis(fe_space)).cell_phys_point
+  cell_dof_ids = get_cell_dof_ids(fe_space)
+  cache_cell_dofids, cache_cell_coords = array_cache(cell_dof_ids), array_cache(cell_coords)
+  T = eltype(eltype(first(cell_coords)))
+  ncoord = length(first(cell_coords))  # number of coordinates
+  ncompt = length(first(cell_dof_ids)) ÷ ncoord  # number of components
+
+  node_coords, icoord_to_dofids = Vector{T}[], Vector{Int32}[]
+  visited = Set{Int32}()
+  for k = 1:length(cell_dof_ids)
+    curr_dofids = getindex!(cache_cell_dofids, cell_dof_ids, k)
+    curr_coords = getindex!(cache_cell_coords, cell_coords, k)
+    for i in 1:ncoord
+      dof_ids = [curr_dofids[j*ncoord+i] for j in 0:ncompt-1]
+      is_free = dof_ids .> 0
+      if any(is_free) && !(dof_ids[findfirst(is_free)] in visited)
+        push!(node_coords, [curr_coords[i].data...])
+        push!(icoord_to_dofids, dof_ids)
+        for dof_id in dof_ids
+          dof_id > 0 && push!(visited, dof_id)
+        end
+      end
+    end
+  end
+  dof_ids_perm = Int32.(sortperm(vec(stack(icoord_to_dofids; dims=2))))
+  if ncompt == 1
+    return stack(node_coords[dof_ids_perm]; dims=2), spzeros(Int8, Int32, 0, 0)
+  end
+
+  ndof = num_free_dofs(fe_space)
+  Is, Js = Vector{Int32}(1:ndof), dof_ids_perm[(end-ndof+1):end]
+  permmat = sparse(Is, Js, ones(Int8, ndof), ndof, length(dof_ids_perm))
+  stack(node_coords; dims=2), permmat
 end
 
-function _gather_node_coords(fe_space::FESpaceWithLinearConstraints)
+function _gather_node_coords_and_perm_matrix(trial_space::TrialFESpace)
+  test_space = trial_space.space
+  return _gather_node_coords_and_perm_matrix(test_space)
+end
+
+function _gather_node_coords_and_perm_matrix(fe_space::FESpaceWithLinearConstraints)
   X = _gather_node_coords(fe_space.space)
   d = num_free_dofs(fe_space.space) ÷ size(X, 2)
   mX = zeros(eltype(X), (size(X, 1), fe_space.n_fmdofs ÷ d))
@@ -344,7 +390,7 @@ function _gather_node_coords(fe_space::FESpaceWithLinearConstraints)
     mX[:, m_idx] .= X[:, a_idx]
     push!(visited, m_idx)
   end
-  mX
+  mX, spzeros(Int8, Int32, 0, 0)
 end
 
 function _gather_distributed_node_coords(fe_space::DistributedFESpace)
@@ -419,9 +465,9 @@ function _gather_distributed_quad_node_coords_and_moments(fe_space::DistributedF
   (node_coords, moments)
 end
 
-function _init_interpolator_cache(fe_space, X, p_x_to_val, p0, inpl_type)
+function _init_interpolator_cache(fe_space, X, M, p_x_to_val, p0)
   T = eltype(X)
-  u = inpl_type <: MomentBasedFEInterpolation ? Vector{T}(undef, num_free_dofs(fe_space)) : T[]
+  u = length(M) > 0 ? Vector{T}(undef, num_free_dofs(fe_space)) : T[]
   if isa(p_x_to_val, Restructure)
     nn = p_x_to_val(p0)
     p = Flux.params(nn)
