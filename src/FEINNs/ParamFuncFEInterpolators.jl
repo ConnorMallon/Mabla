@@ -420,6 +420,7 @@ function _gather_quad_node_coords_and_moments(fe_space::SingleFieldFESpace)
   tM, dM = eltype(eltype(first(cell_dof1.face_moments))), length(eltype(first(cell_dof1.face_moments)))
   idx_dof, idx_node, moment_entries = Int32[], Int32[], tM[]
   visited_dofs = Set{eltype(dof_id_cache)}()
+  dofid_to_nodeids = Vector{UnitRange{Int32}}(undef, num_free_dofs(fe_space))
   inode = 0
   for icell in eachindex(cell_dof_ids)
     dof_ids = getindex!(dof_id_cache, cell_dof_ids, icell)
@@ -447,10 +448,33 @@ function _gather_quad_node_coords_and_moments(fe_space::SingleFieldFESpace)
         push!(moment_entries, dof_moments[idof][i])
       end
       push!(visited_dofs, dof_id)
+      dofid_to_nodeids[dof_id] = Int32(inode - length(dof_nodes[idof]) + 1):Int32(inode)
     end
   end
   moments = sparse(idx_dof, idx_node, moment_entries, num_free_dofs(fe_space), inode * dM)
-  node_coords[:, 1:inode], moments
+  node_coords[:, 1:inode], moments, dofid_to_nodeids
+end
+
+function _gather_quad_node_coords_and_moments(fe_space::TrialFESpace)
+  _gather_quad_node_coords_and_moments(fe_space.space)
+end
+
+function _gather_quad_node_coords_and_moments(fe_space::FESpaceWithLinearConstraints)
+  X, M, dofid_to_nodeids = _gather_quad_node_coords_and_moments(fe_space.space)
+  xidx = zeros(Bool, size(X, 2))
+  didx = zeros(Int32, num_free_dofs(fe_space))
+  visited = Set{Int32}()
+  for (im, ia) in enumerate(fe_space.mDOF_to_DOF)
+    m_idx = _DOF_to_dof(im, fe_space.n_fmdofs)
+    a_idx = _DOF_to_dof(ia, fe_space.n_fdofs)
+    (m_idx in visited || m_idx <= 0) && continue
+    didx[m_idx] = a_idx
+    for i in dofid_to_nodeids[a_idx]
+      xidx[i] = true
+    end
+    push!(visited, m_idx)
+  end
+  X[:, xidx], M[didx, vec(vcat(xidx', xidx'))]
 end
 
 function _gather_distributed_quad_node_coords_and_moments(fe_space::DistributedFESpace)
