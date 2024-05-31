@@ -40,8 +40,8 @@ FE function.
               a Function with the first argument being the parameters and
               the second argument being the spatial variable.
 - node_coords: Node coordinates of the interpolation space.
-- moments: Moment (edge elements) or permutation (vector-valued nodal elements)
-           matrix stored in a sparse matrix.
+- node_coeffs: Quadrature weights (edge elements) or permutation (vector-valued nodal elements)
+               matrix stored in a sparse matrix.
 - cache: Preallocated cache for computing the adjoint.
 """
 struct SequentialSingleFieldParamFuncFEInterpolator{
@@ -51,22 +51,22 @@ struct SequentialSingleFieldParamFuncFEInterpolator{
   interpolation_space::SingleFieldFESpace
   p_x_to_val::Union{Restructure,Function}
   node_coords::Matrix{T}
-  moments::SparseMatrixCSC{Union{Int8,T},Int32}
+  node_coeffs::SparseMatrixCSC{<:Union{Int8,T},Int32}
   cache::InterpolatorAdjointCache{T}
 end
 
 function ParamFuncFEInterpolator(fe_space::SingleFieldFESpace, p_x_to_val, p0)
   R = _get_interpolation_type(fe_space)
 
-  node_coords, moments =
+  node_coords, node_coeffs =
     if R == LagrangianFEInterpolation
       _gather_node_coords_and_perm_matrix(fe_space)
     else
-      _gather_quad_node_coords_and_moments(fe_space)
+      _gather_quad_node_coords_and_coeffs(fe_space)
     end
   T = eltype(node_coords)
-  cache = _init_interpolator_cache(fe_space, node_coords, moments, p_x_to_val, p0)
-  SequentialSingleFieldParamFuncFEInterpolator{R,T}(fe_space, p_x_to_val, node_coords, moments, cache)
+  cache = _init_interpolator_cache(fe_space, node_coords, node_coeffs, p_x_to_val, p0)
+  SequentialSingleFieldParamFuncFEInterpolator{R,T}(fe_space, p_x_to_val, node_coords, node_coeffs, cache)
 end
 
 """
@@ -77,7 +77,7 @@ Interpolate the parametrized function, and return the free DoF values.
 """
 function (interpolator::SequentialSingleFieldParamFuncFEInterpolator{LagrangianFEInterpolation,T1})(
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
-  M = interpolator.moments
+  M = interpolator.node_coeffs
   y = _compute_y_vals(interpolator.cache, interpolator.p_x_to_val, p)
   length(M) != 0 && (y = mul!(interpolator.cache.u, M, y))
   _compute_zero_mean_dof_values(interpolator.interpolation_space, y)
@@ -86,13 +86,13 @@ end
 function (interpolator::SequentialSingleFieldParamFuncFEInterpolator{MomentBasedFEInterpolation,T1})(
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
   y = _compute_y_vals(interpolator.cache, interpolator.p_x_to_val, p)
-  mul!(interpolator.cache.u, interpolator.moments, y)
+  mul!(interpolator.cache.u, interpolator.node_coeffs, y)
 end
 
 function ChainRulesCore.rrule(
   interpolator::SequentialSingleFieldParamFuncFEInterpolator{LagrangianFEInterpolation,T1},
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
-  fe_space, M = interpolator.interpolation_space, interpolator.moments
+  fe_space, M = interpolator.interpolation_space, interpolator.node_coeffs
   y, back = _compute_interpolator_pullback(interpolator, interpolator.p_x_to_val, p)
   length(M) == 0 && (return _compute_zero_mean_pullback(fe_space, y, back))
 
@@ -108,7 +108,7 @@ function ChainRulesCore.rrule(
   interpolator::SequentialSingleFieldParamFuncFEInterpolator{MomentBasedFEInterpolation,T1},
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
   y, back = _compute_interpolator_pullback(interpolator, interpolator.p_x_to_val, p)
-  M = interpolator.moments
+  M = interpolator.node_coeffs
 
   function moment_based_interpolator_pullback(ū)
     back(mul!(vec(interpolator.cache.ȳ), M', ū))
@@ -245,7 +245,7 @@ struct DistributedSingleFieldParamFuncFEInterpolator{
   interpolation_space::DistributedFESpace
   p_x_to_val::Union{Restructure,Function}
   node_coords::AbstractVector{Tuple{Vararg{Matrix{T}}}}
-  moments::AbstractVector{Tuple{Vararg{SparseMatrixCSC{T,Int32}}}}
+  node_coeffs::AbstractVector{Tuple{Vararg{SparseMatrixCSC{<:Union{Int8,T},Int32}}}}
   cache
 end
 
@@ -253,9 +253,9 @@ function ParamFuncFEInterpolator(fe_space::DistributedFESpace, p_x_to_val, p0)
   R = _get_interpolation_type(fe_space)
   if R == LagrangianFEInterpolation
     node_coords = _gather_distributed_node_coords(fe_space)
-    moments = map(_ -> (), fe_space.spaces)
+    node_coeffs = map(_ -> (), fe_space.spaces)
   else
-    node_coords, moments = _gather_distributed_quad_node_coords_and_moments(fe_space)
+    node_coords, node_coeffs = _gather_distributed_quad_node_coords_and_coeffs(fe_space)
   end
   T = eltype(eltype(eltype(node_coords)))
   cache = _init_distributed_interpolator_cache(fe_space, node_coords, p_x_to_val, p0, R)
@@ -263,7 +263,7 @@ function ParamFuncFEInterpolator(fe_space::DistributedFESpace, p_x_to_val, p0)
     fe_space,
     p_x_to_val,
     node_coords,
-    moments,
+    node_coeffs,
     cache)
 end
 
@@ -281,7 +281,7 @@ function (interpolator::DistributedSingleFieldParamFuncFEInterpolator{MomentBase
   p::AbstractVector{T2}) where {T1<:Real,T2<:Real}
   p_x_to_val = interpolator.p_x_to_val
   adj_cache, dof_vals = interpolator.cache
-  map(adj_cache, interpolator.node_coords, interpolator.moments) do cache, Xs, Ms
+  map(adj_cache, interpolator.node_coords, interpolator.node_coeffs) do cache, Xs, Ms
     y = _compute_distributed_moment_based_y_vals(cache, p_x_to_val, Xs, p)
     map(cache.d, Ms) do d, M
       mul!(view(cache.u, d), M, y)
@@ -405,7 +405,7 @@ function _gather_distributed_node_coords(fe_space::DistributedFESpace)
   node_coords
 end
 
-function _gather_quad_node_coords_and_moments(fe_space::SingleFieldFESpace)
+function _gather_quad_node_coords_and_coeffs(fe_space::SingleFieldFESpace)
   trian = get_triangulation(fe_space)
   cell_dofs = get_fe_dof_basis(fe_space).cell_dof
   cell_dof1 = first(cell_dofs)
@@ -418,15 +418,15 @@ function _gather_quad_node_coords_and_moments(fe_space::SingleFieldFESpace)
   tQ, dQ = eltype(coord_type), length(coord_type)
   node_coords = Matrix{tQ}(undef, (dQ, num_cells(trian) * length(cell_dof1.nodes)))
   tM, dM = eltype(eltype(first(cell_dof1.face_moments))), length(eltype(first(cell_dof1.face_moments)))
-  idx_dof, idx_node, moment_entries = Int32[], Int32[], tM[]
+  idx_dof, idx_node, all_coeffs = Int32[], Int32[], tM[]
   visited_dofs = Set{eltype(dof_id_cache)}()
   dofid_to_nodeids = Vector{UnitRange{Int32}}(undef, num_free_dofs(fe_space))
   inode = 0
   for icell in eachindex(cell_dof_ids)
     dof_ids = getindex!(dof_id_cache, cell_dof_ids, icell)
     dof_basis = getindex!(basis_cache, cell_dofs, icell)
-    cface_moments, cface_nodes = dof_basis.face_moments, dof_basis.face_nodes
-    dof_moments, dof_nodes = _gather_cell_dof_moments_and_nodes(cface_moments, cface_nodes, length(dof_ids))
+    cface_coeffs, cface_nodes = dof_basis.face_moments, dof_basis.face_nodes
+    dof_nodes, dof_coeffs = _gather_cell_dof_nodes_and_coeffs(cface_coeffs, cface_nodes, length(dof_ids))
     cell_node_coords = cell_coords[icell]
     for idof in eachindex(dof_ids)
       dof_id = dof_ids[idof]
@@ -442,25 +442,26 @@ function _gather_quad_node_coords_and_moments(fe_space::SingleFieldFESpace)
       end
 
       start = (inode - length(dof_nodes[idof])) * dM
-      for i in eachindex(dof_moments[idof])
+      for i in eachindex(dof_coeffs[idof])
         push!(idx_dof, dof_id)
         push!(idx_node, Int32(i + start))
-        push!(moment_entries, dof_moments[idof][i])
+        coeff = abs(dof_coeffs[idof][i]) <= eps(tM) ? zero(tM) : dof_coeffs[idof][i]
+        push!(all_coeffs, coeff)
       end
       push!(visited_dofs, dof_id)
       dofid_to_nodeids[dof_id] = Int32(inode - length(dof_nodes[idof]) + 1):Int32(inode)
     end
   end
-  moments = sparse(idx_dof, idx_node, moment_entries, num_free_dofs(fe_space), inode * dM)
-  node_coords[:, 1:inode], moments, dofid_to_nodeids
+  node_coeffs = sparse(idx_dof, idx_node, all_coeffs, num_free_dofs(fe_space), inode * dM)
+  node_coords[:, 1:inode], droptol!(node_coeffs, eps(tM)), dofid_to_nodeids
 end
 
-function _gather_quad_node_coords_and_moments(fe_space::TrialFESpace)
-  _gather_quad_node_coords_and_moments(fe_space.space)
+function _gather_quad_node_coords_and_coeffs(fe_space::TrialFESpace)
+  _gather_quad_node_coords_and_coeffs(fe_space.space)
 end
 
-function _gather_quad_node_coords_and_moments(fe_space::FESpaceWithLinearConstraints)
-  X, M, dofid_to_nodeids = _gather_quad_node_coords_and_moments(fe_space.space)
+function _gather_quad_node_coords_and_coeffs(fe_space::FESpaceWithLinearConstraints)
+  X, M, dofid_to_nodeids = _gather_quad_node_coords_and_coeffs(fe_space.space)
   xidx = zeros(Bool, size(X, 2))
   didx = zeros(Int32, num_free_dofs(fe_space))
   visited = Set{Int32}()
@@ -477,16 +478,16 @@ function _gather_quad_node_coords_and_moments(fe_space::FESpaceWithLinearConstra
   X[:, xidx], M[didx, vec(vcat(xidx', xidx'))]
 end
 
-function _gather_distributed_quad_node_coords_and_moments(fe_space::DistributedFESpace)
-  XMs = map(_gather_quad_node_coords_and_moments, fe_space.spaces)
+function _gather_distributed_quad_node_coords_and_coeffs(fe_space::DistributedFESpace)
+  XMs = map(_gather_quad_node_coords_and_coeffs, fe_space.spaces)
   o2l_idx, g2l_idx = own_to_local(fe_space.gids), ghost_to_local(fe_space.gids)
   node_coords = map(XM -> (XM[1],), XMs)
-  moments = map(XMs, o2l_idx, g2l_idx) do XM, o2lid, g2lid
+  node_coeffs = map(XMs, o2l_idx, g2l_idx) do XM, o2lid, g2lid
     MO = SparseMatrixCSC(view(XM[2], o2lid, :))
     MG = SparseMatrixCSC(view(XM[2], g2lid, :))
     (MO, MG)
   end
-  (node_coords, moments)
+  (node_coords, node_coeffs)
 end
 
 function _init_interpolator_cache(fe_space, X, M, p_x_to_val, p0)
@@ -621,9 +622,9 @@ function _compute_distributed_interpolator_pullback(
   p_x_to_val::Restructure,
   p) where {T}
   adj_cache, dof_vals = interpolator.cache
-  node_coords, moments = interpolator.node_coords, interpolator.moments
+  node_coords, node_coeffs = interpolator.node_coords, interpolator.node_coeffs
 
-  backs = map(adj_cache, node_coords, moments) do cache, Xs, Ms
+  backs = map(adj_cache, node_coords, node_coeffs) do cache, Xs, Ms
     copy!(cache.p, p)
     y, back = Zygote.pullback(() -> cache.f(Xs[1]), cache.p)
     map(cache.d, Ms) do d, M
@@ -634,7 +635,7 @@ function _compute_distributed_interpolator_pullback(
   end
 
   function network_moment_based_interpolator_pullback(ūs)
-    p̄s = map(backs, own_values(ūs), adj_cache, moments) do back, ū, cache, Ms
+    p̄s = map(backs, own_values(ūs), adj_cache, node_coeffs) do back, ū, cache, Ms
       copy!(cache.ū, ū)
       mul!(vec(cache.ȳ), Ms[1]', cache.ū) # !!! not slow !!!
       copy!(cache.p̄, back(cache.ȳ))
@@ -665,11 +666,11 @@ function _compute_distributed_interpolator_pullback(
   interpolator::DistributedSingleFieldParamFuncFEInterpolator{MomentBasedFEInterpolation,T},
   p_x_to_val,
   p) where {T}
-  node_coords, moments = interpolator.node_coords, interpolator.moments
+  node_coords, node_coeffs = interpolator.node_coords, interpolator.node_coeffs
   adj_cache = interpolator.cache[1]
 
   function param_func_moment_based_interpolator_pullback(ūs)
-    p̄s = map(own_values(ūs), adj_cache, node_coords, moments) do ū, cache, Xs, Ms
+    p̄s = map(own_values(ūs), adj_cache, node_coords, node_coeffs) do ū, cache, Xs, Ms
       copy!(cache.ū, ū)
       mul!(cache.ȳ, Ms[1]', cache.ū)
       p_to_j̄(p) = cache.ȳ ⋅ cache.f(p, Xs[1])
@@ -803,13 +804,13 @@ function _update_subvector_from_vector!(
   end
 end
 
-function _gather_cell_dof_moments_and_nodes(face_moments, face_nodes, ndof)
-  tp = eltype(eltype(face_moments))
+function _gather_cell_dof_nodes_and_coeffs(face_coeffs, face_nodes, ndof)
+  tp = eltype(eltype(face_coeffs))
   T, D, idof = eltype(tp), length(tp), 1
-  dof_moments = Vector{Matrix{T}}(undef, ndof)
   dof_nodes = Vector{UnitRange{Int32}}(undef, ndof)
-  for ifm in eachindex(face_moments)
-    face_moment = face_moments[ifm]
+  dof_coeffs = Vector{Matrix{T}}(undef, ndof)
+  for ifm in eachindex(face_coeffs)
+    face_moment = face_coeffs[ifm]
     if length(face_moment) == 0
       continue
     end
@@ -819,12 +820,12 @@ function _gather_cell_dof_moments_and_nodes(face_moments, face_nodes, ndof)
       for im in 1:ni
         dof_moment[:, im] .= face_moment[im, id].data
       end
-      dof_moments[idof] = dof_moment
+      dof_coeffs[idof] = dof_moment
       dof_nodes[idof] = Int32(face_nodes[ifm].start):Int32(face_nodes[ifm].stop)
       idof += 1
     end
   end
-  dof_moments, dof_nodes
+  dof_nodes, dof_coeffs
 end
 
 function _get_coords_indices(d, local_idx)

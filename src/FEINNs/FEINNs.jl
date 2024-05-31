@@ -46,7 +46,7 @@ import FillArrays: Fill
 
 import Optimisers: Restructure
 
-import SparseArrays: AbstractSparseMatrix, SparseMatrixCSC, sparse, spzeros
+import SparseArrays: AbstractSparseMatrix, SparseMatrixCSC, sparse, spzeros, droptol!
 
 import LinearAlgebra: Diagonal, mul!, norm1, norm2, norm_sqr
 
