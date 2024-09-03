@@ -171,7 +171,7 @@ end
 
 function _construct_cellfield(u, dΩ::DistributedMeasure)
   isa(u, DistributedCellField) && (return u)
-  DistributedCellField(map(m -> CellField(u, m.quad.trian), dΩ.measures))
+  CellField(u, dΩ.trian)
 end
 
 function compute_l2_norm(u, dΩ)
