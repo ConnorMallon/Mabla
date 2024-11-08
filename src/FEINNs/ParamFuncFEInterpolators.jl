@@ -394,7 +394,7 @@ function _gather_node_coords_and_perm_matrix(fe_space::FESpaceWithLinearConstrai
 end
 
 function _gather_distributed_node_coords(fe_space::DistributedFESpace)
-  Xls = map(_gather_node_coords, fe_space.spaces)
+  Xls = map(space -> _gather_node_coords_and_perm_matrix(space)[1], fe_space.spaces)
   o2l_idx, g2l_idx = own_to_local(fe_space.gids), ghost_to_local(fe_space.gids)
   ds = map((space, X) -> div(num_free_dofs(space), size(X, 2), RoundNearest), fe_space.spaces, Xls)
   node_coords = map(Xls, ds, o2l_idx, g2l_idx) do X, d, o2lid, g2lid
