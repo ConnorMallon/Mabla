@@ -1,6 +1,6 @@
 module FEINNs
 
-import Gridap, ChainRulesCore, Flux, ForwardDiff, Zygote, Optim
+import Gridap, ChainRulesCore, ForwardDiff, Zygote, Optim
 import GridapDistributed, PartitionedArrays, MPI, LinearAlgebra
 
 import Gridap: FEFunction, FESpace, TrialFESpace, VectorValue
