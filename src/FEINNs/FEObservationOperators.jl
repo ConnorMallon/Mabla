@@ -110,7 +110,7 @@ function ChainRulesCore.rrule(obsop::SequentialFEObservationOperator, free_vals)
       obsop.cells_w_points,
       adjoint_parent,
       free_v̄als)
-    return NoTangent(), free_v̄als
+    return NoTangent(), copy(free_v̄als)
   end
 
   return obs_vals, sequential_obs_operator_pullback
@@ -150,10 +150,134 @@ function ChainRulesCore.rrule(obsop::SequentialFEObservationOperator, free_vals,
       adjoint_parent,
       free_v̄als,
       diri_v̄als)
-    return NoTangent(), free_v̄als, diri_v̄als
+    return NoTangent(), copy(free_v̄als), copy(diri_v̄als)
   end
 
   return obs_vals, sequential_obs_operator_pullback
+end
+
+function _dual_partials_matrix(vᵋ::AbstractVector{<:ForwardDiff.Dual{T,VT,PT}}) where {T,VT,PT}
+  M = Matrix{VT}(undef, length(vᵋ), PT)
+  for i in eachindex(vᵋ)
+    pi = ForwardDiff.partials(vᵋ[i])
+    for j in 1:PT
+      M[i, j] = pi[j]
+    end
+  end
+  M
+end
+
+function _build_duals(tag, u, u̇)
+  map(u, eachrow(u̇)) do v, p
+    ForwardDiff.Dual{tag}(v, p...)
+  end
+end
+
+function (obsop::SequentialFEObservationOperator)(free_valsᵋ::AbstractVector{<:ForwardDiff.Dual{T,VT,PT}}) where {T,VT,PT}
+  free_vals = ForwardDiff.value.(free_valsᵋ)
+  free_valṡ = _dual_partials_matrix(free_valsᵋ)
+  obs_vals = copy(obsop(free_vals))
+  obs_valṡ = Matrix{VT}(undef, length(obs_vals), PT)
+  for j in 1:PT
+    obs_valṡ[:, j] .= obsop(view(free_valṡ, :, j))
+  end
+  _build_duals(T, obs_vals, obs_valṡ)
+end
+
+function ChainRulesCore.rrule(obsop::SequentialFEObservationOperator, free_valsᵋ::AbstractVector{<:ForwardDiff.Dual{T,VT,PT}}) where {T,VT,PT}
+  obs_valsᵋ = obsop(free_valsᵋ)
+
+  function sequential_obs_operator_dual_pullback(adjoint_parentᵋ)
+    adjoint_parent = ForwardDiff.value.(adjoint_parentᵋ)
+    adjoint_parenṫ = _dual_partials_matrix(adjoint_parentᵋ)
+
+    free_v̄als = obsop.cache[end-1]
+    _compute_obs_op_adjoints!(
+      obsop.cell_to_weights,
+      get_cell_dof_ids(obsop.fe_space),
+      obsop.cell_to_points,
+      obsop.cells_w_points,
+      adjoint_parent,
+      free_v̄als)
+
+    free_v̄als_val = copy(free_v̄als)
+    free_v̄alṡ = Matrix{VT}(undef, length(free_v̄als), PT)
+    for j in 1:PT
+      _compute_obs_op_adjoints!(
+        obsop.cell_to_weights,
+        get_cell_dof_ids(obsop.fe_space),
+        obsop.cell_to_points,
+        obsop.cells_w_points,
+        view(adjoint_parenṫ, :, j),
+        free_v̄als)
+      free_v̄alṡ[:, j] .= free_v̄als
+    end
+
+    return NoTangent(), _build_duals(T, free_v̄als_val, free_v̄alṡ)
+  end
+
+  return obs_valsᵋ, sequential_obs_operator_dual_pullback
+end
+
+function (obsop::SequentialFEObservationOperator)(
+  free_valsᵋ::AbstractVector{<:ForwardDiff.Dual{T,VT,PT}},
+  diri_valsᵋ::AbstractVector{<:ForwardDiff.Dual{T,VT,PT}}) where {T,VT,PT}
+
+  free_vals = ForwardDiff.value.(free_valsᵋ)
+  diri_vals = ForwardDiff.value.(diri_valsᵋ)
+  free_valṡ = _dual_partials_matrix(free_valsᵋ)
+  diri_valṡ = _dual_partials_matrix(diri_valsᵋ)
+
+  obs_vals = copy(obsop(free_vals, diri_vals))
+  obs_valṡ = Matrix{VT}(undef, length(obs_vals), PT)
+  for j in 1:PT
+    obs_valṡ[:, j] .= obsop(view(free_valṡ, :, j), view(diri_valṡ, :, j))
+  end
+  _build_duals(T, obs_vals, obs_valṡ)
+end
+
+function ChainRulesCore.rrule(
+  obsop::SequentialFEObservationOperator,
+  free_valsᵋ::AbstractVector{<:ForwardDiff.Dual{T,VT,PT}},
+  diri_valsᵋ::AbstractVector{<:ForwardDiff.Dual{T,VT,PT}}) where {T,VT,PT}
+
+  obs_valsᵋ = obsop(free_valsᵋ, diri_valsᵋ)
+
+  function sequential_obs_operator_dual_pullback(adjoint_parentᵋ)
+    adjoint_parent = ForwardDiff.value.(adjoint_parentᵋ)
+    adjoint_parenṫ = _dual_partials_matrix(adjoint_parentᵋ)
+
+    free_v̄als, diri_v̄als = obsop.cache[end-1], obsop.cache[end]
+    _compute_obs_op_adjoints!(
+      obsop.cell_to_weights,
+      get_cell_dof_ids(obsop.fe_space),
+      obsop.cell_to_points,
+      obsop.cells_w_points,
+      adjoint_parent,
+      free_v̄als,
+      diri_v̄als)
+
+    free_v̄als_val = copy(free_v̄als)
+    diri_v̄als_val = copy(diri_v̄als)
+    free_v̄alṡ = Matrix{VT}(undef, length(free_v̄als), PT)
+    diri_v̄alṡ = Matrix{VT}(undef, length(diri_v̄als), PT)
+    for j in 1:PT
+      _compute_obs_op_adjoints!(
+        obsop.cell_to_weights,
+        get_cell_dof_ids(obsop.fe_space),
+        obsop.cell_to_points,
+        obsop.cells_w_points,
+        view(adjoint_parenṫ, :, j),
+        free_v̄als,
+        diri_v̄als)
+      free_v̄alṡ[:, j] .= free_v̄als
+      diri_v̄alṡ[:, j] .= diri_v̄als
+    end
+
+    return NoTangent(), _build_duals(T, free_v̄als_val, free_v̄alṡ), _build_duals(T, diri_v̄als_val, diri_v̄alṡ)
+  end
+
+  return obs_valsᵋ, sequential_obs_operator_dual_pullback
 end
 
 struct DistributedFEObservationOperator <: FEObservationOperator
@@ -215,7 +339,7 @@ function ChainRulesCore.rrule(obsop::DistributedFEObservationOperator, free_vals
         adj_parent,
         free_v̄als)
     end
-    return NoTangent(), pfree_v̄als
+    return NoTangent(), copy(pfree_v̄als)
   end
 
   return obs_vals, distributed_obs_operator_pullback
@@ -245,7 +369,7 @@ function ChainRulesCore.rrule(obsop::DistributedFEObservationOperator, free_vals
         free_v̄als,
         diri_v̄als)
     end
-    return NoTangent(), pfree_v̄als, pdiri_v̄als
+    return NoTangent(), copy(pfree_v̄als), (pdiri_v̄als === nothing ? nothing : copy(pdiri_v̄als))
   end
 
   return obs_vals, distributed_obs_operator_pullback
